@@ -154,7 +154,7 @@ fn style(style: &mut Style) {
 
 /// The system's own fonts, then egui's for what they lack. Names and headings have a font that comes with the app, and
 /// fall back to the same ones.
-fn fonts() -> FontDefinitions {
+pub fn fonts() -> FontDefinitions {
 	let mut collection = Collection::new(CollectionOptions {
 		shared: false,
 		system_fonts: true,

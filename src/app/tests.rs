@@ -576,6 +576,124 @@ fn the_video_plugin_is_asked_for_once_and_again_after_a_restart() {
 }
 
 #[test]
+fn the_arrows_go_through_tiles_and_rows() {
+	let mut window = Window::new("playing");
+	window.press(Modifiers::COMMAND, Key::Num3);
+	window.until("all names", |w| {
+		w.shows("VitaShell, VITASHELL") && w.shows("Terminal, DEMO00008") && w.shows("DEMO00004, version")
+	});
+	let chosen = |w: &Window| w.harness.state().apps.chosen();
+	let go = |window: &mut Window, keys: &[(Key, &str)]| {
+		for (key, id) in keys {
+			window.press(Modifiers::NONE, *key);
+			window.harness.step();
+			assert_eq!(chosen(window).as_deref(), Some(*id), "{key:?}");
+		}
+	};
+	window.click("Harbour, DEMO00001, version 01.02");
+	window.harness.step();
+	// Five side by side, and four below.
+	go(
+		&mut window,
+		&[
+			(Key::ArrowDown, "DEMO00005"),
+			(Key::ArrowUp, "DEMO00001"),
+			(Key::ArrowLeft, "DEMO00001"),
+			(Key::ArrowRight, "DEMO00007"),
+			(Key::End, "DEMO00004"),
+			(Key::ArrowDown, "DEMO00004"),
+			(Key::ArrowRight, "DEMO00004"),
+			(Key::Home, "DEMO00001"),
+		],
+	);
+	window.click(text::LIST);
+	window.click("Harbour, DEMO00001, version 01.02");
+	window.harness.step();
+	go(
+		&mut window,
+		&[
+			(Key::ArrowDown, "DEMO00007"),
+			(Key::ArrowUp, "DEMO00001"),
+			(Key::End, "DEMO00004"),
+		],
+	);
+	assert!(
+		window
+			.harness
+			.get_by_label("星の旅, DEMO00004, version 01.00")
+			.rect()
+			.bottom()
+			< 680.0
+	);
+}
+
+#[test]
+fn the_rail_keeps_its_names_in_a_narrow_window() {
+	let mut window = Window::new("playing");
+	for width in [480.0, 980.0] {
+		window.harness.set_size([width, 360.0].into());
+		window.harness.run_steps(3);
+		for name in text::TABS {
+			window.click(name);
+			let rect = window.harness.get_by_label(name).rect();
+			assert!(rect.height() >= 28.0 && rect.bottom() < 360.0, "{name}: {rect:?}");
+		}
+	}
+}
+
+#[test]
+fn the_link_shows_how_much_was_sent() {
+	let mut window = Window::new("playing");
+	window.connected();
+	window.drop_file("big.bin", &vec![0; 16 << 20]);
+	window.until("a part of it", |w| {
+		w.harness
+			.state()
+			.transfers
+			.part()
+			.is_some_and(|part| part > 0.1 && part < 1.0)
+	});
+	window.wait_for("big.bin was sent.");
+	assert_eq!(window.harness.state().transfers.part(), None);
+}
+
+#[test]
+fn a_path_shows_its_end_and_what_was_clicked() {
+	use kit::PathClick;
+
+	let path = ["ux0:", "app", "PCSE00000", "sce_sys", "livearea", "contents"];
+	let mut before = path.len() + 1;
+	for width in [600.0, 300.0, 180.0] {
+		let mut harness = Harness::builder().with_size([width, 40.0]).build_ui_state(
+			|ui, clicked| *clicked = kit::path(ui, &path, "Type a path").or(*clicked),
+			None,
+		);
+		harness.ctx.set_fonts(look::fonts());
+		harness.run_steps(2);
+		let there = path.iter().filter(|name| harness.query_by_label(name).is_some());
+		let shown = there.count();
+		assert!(shown < before && shown >= 2, "{width}: {shown}");
+		assert_eq!(width == 600.0, shown == path.len());
+		before = shown;
+		harness.get_by_label("contents").click();
+		harness.run_steps(2);
+		assert_eq!(*harness.state(), Some(PathClick::Segment(5)));
+		// Behind the "…" is the last folder that found no room.
+		if shown < path.len() {
+			harness.get_by_label(path[path.len() - shown]).click();
+			harness.run_steps(2);
+			assert_eq!(*harness.state(), Some(PathClick::Segment(path.len() - shown)));
+		}
+		let free = harness.get_by_label("Type a path").rect().right_center();
+		harness.hover_at(free - eframe::egui::vec2(4.0, 0.0));
+		harness.drag_at(free - eframe::egui::vec2(4.0, 0.0));
+		harness.drop_at(free - eframe::egui::vec2(4.0, 0.0));
+		harness.run_steps(2);
+		assert_eq!(*harness.state(), Some(PathClick::Edit));
+	}
+}
+
+#[test]
 fn the_menu_of_sizes_stays_in_a_narrow_window() {
 	for width in [480.0, 660.0, 760.0, 980.0] {
 		let mut window = Window::new("playing");

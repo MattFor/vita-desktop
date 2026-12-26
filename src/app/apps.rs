@@ -92,6 +92,11 @@ impl Apps {
 		}
 	}
 
+	#[cfg(test)]
+	pub fn chosen(&self) -> Option<String> {
+		self.selected.as_ref().map(TitleId::to_string)
+	}
+
 	fn selected(&self) -> Option<&Row> {
 		let id = self.selected.as_ref()?;
 		self.rows.iter().flatten().find(|row| row.id == *id)
