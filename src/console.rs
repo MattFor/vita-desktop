@@ -292,6 +292,7 @@ impl Console {
 			controls: controls.clone(),
 			stop: stop.clone(),
 			vita: None,
+			mark: None,
 			port: Port::Unknown,
 			input: false,
 			paused: false,
@@ -404,6 +405,8 @@ struct Worker {
 	controls: Arc<Controls>,
 	stop: Arc<AtomicBool>,
 	vita: Option<Box<dyn Vita>>,
+	/// What tells this console from another one that gets its address on Wi-Fi.
+	mark: Option<Stamp>,
 	port: Port,
 	/// The console took the last input.
 	input: bool,
@@ -560,8 +563,10 @@ impl Worker {
 		};
 		let connected = (self.connect)(address.as_deref()).map(|mut vita| (vita.info(), vita));
 		let error = match connected {
-			Ok((Ok(mut info), vita)) => {
+			Ok((Ok(mut info), mut vita)) => {
 				info.companion = text::short(&info.companion);
+				self.mark = mark(vita.as_mut()).ok().filter(|_| info.link == Link::Net);
+				self.mark = self.mark.filter(|mark| mark.modified.is_some());
 				self.vita = Some(vita);
 				if self.is_dark() {
 					// It can be another console, and nobody asked for a dark panel on that one.
@@ -824,7 +829,24 @@ impl Worker {
 		});
 	}
 
+	/// The driver opens a lost session again without a word, and by then the address can be the one of another console.
+	fn recognise(&mut self) {
+		let (Some(known), Some(vita)) = (self.mark, self.vita.as_deref_mut()) else {
+			return;
+		};
+		let same = match mark(vita) {
+			Ok(now) => now == known,
+			Err(e) => !matches!(e, Error::NotFound(_)),
+		};
+		if !same {
+			self.lost(&Error::Disconnected(String::new()));
+		}
+	}
+
 	fn work(&mut self, number: u64, job: Job) {
+		if !matches!(job, Job::Connect(_) | Job::Inspect(_)) {
+			self.recognise();
+		}
 		// These are for whichever console is there.
 		let any = matches!(
 			job,
@@ -1064,6 +1086,12 @@ impl Worker {
 		}
 		self.check();
 	}
+}
+
+/// The size and the time of the file that every memory card has for its console. Its contents are private and not read.
+fn mark(vita: &mut dyn Vita) -> Result<Stamp, Error> {
+	vita.stat(&VitaPath::parse("ux0:id.dat")?)
+		.map(|entry| Stamp::from(&entry))
 }
 
 /// Ask for the smallest thing there is.

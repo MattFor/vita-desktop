@@ -25,10 +25,10 @@ png = "0.18"
 rawzip = "0.5"
 rfd = "0.18"
 thiserror = "2"
-vita-formats = { version = "1", features = ["install"] }
+vita-formats = { version = "1.0.1", features = ["install"] }
 # `sim` is for `--demo`.
-vita-link = { version = "1", features = ["sim"] }
-vitad = { version = "1", default-features = false }
+vita-link = { version = "1.0.1", features = ["sim"] }
+vitad = { version = "1.0.1", default-features = false }
 # For the photos of the console. `png` is there for the rest.
 zune-jpeg = "0.5"
 

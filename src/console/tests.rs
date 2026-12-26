@@ -2,8 +2,10 @@ use std::io::{Read, Write};
 use std::sync::Mutex;
 use std::sync::atomic::AtomicUsize;
 
+use vita_link::net::Net;
 use vita_link::sim::State;
-use vita_link::{Access, Entry, Info, Link};
+use vita_link::sim::net::Server;
+use vita_link::{Access, Device, Entry, Info, Link};
 
 use super::files::tests::{Happens, asks, moody, moody_on, names};
 use super::*;
@@ -243,8 +245,7 @@ pub fn package(dir: &Path, id: &str, version: &str, eboot: &[u8]) -> PathBuf {
 #[test]
 fn says_why_a_console_that_answers_has_no_files() {
 	use std::net::TcpListener;
-	use vita_link::net::{Net, Settings};
-	use vita_link::{Device, sim::net::Server};
+	use vita_link::net::Settings;
 
 	let server = Server::start(State::new()).unwrap();
 	let closes = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -835,6 +836,93 @@ fn an_installation_that_can_go_on_is_not_called_cancelled() {
 		bench.wait(|r| matches!(r, Report::Apps(_)).then_some(()));
 		assert_eq!(bench.inspect(&new).unwrap().installed.unwrap(), "09.99");
 	}
+}
+
+/// Another console gets the address of the first one, and the driver opens its lost session again without a word.
+#[test]
+fn another_console_at_the_same_address_is_another_one() {
+	let (here, away) = (State::new(), State::new());
+	for (state, what) in [(&here, "first"), (&away, "second")] {
+		let mut vita = state.lock();
+		vita.write("ux0:data/note", what.into()).unwrap();
+		vita.write("ux0:id.dat", b"the same size".to_vec()).unwrap();
+		vita.mkdir("ux0:app/ABCD00001").unwrap();
+	}
+	// Written at another time.
+	away.lock().write("ux0:id.dat", b"the same size".to_vec()).unwrap();
+	let server = Server::start(here.clone()).unwrap();
+	let settings = server.settings();
+	let connect: Connect =
+		Box::new(move |_| Ok(Box::new(Device::new(Net::connect_with("127.0.0.1", settings)?)) as Box<dyn Vita>));
+	let bench = Bench::to(here.clone(), connect, Target::Wifi(Ipv4Addr::LOCALHOST));
+	bench.ready();
+	let rename = |to: &str| {
+		let path = |name: &str| format!("ux0:data/{name}").parse().unwrap();
+		bench.console.send(Job::Rename(path("note"), path(to)));
+	};
+	// The same console after a break.
+	server.disconnect();
+	bench.console.send(Job::Folder("ux0:data/new".parse().unwrap()));
+	assert_eq!(bench.wait(changed), text::created("new"));
+
+	// From now on the address is the one of the second console.
+	std::mem::swap(&mut *here.lock(), &mut *away.lock());
+	server.disconnect();
+	rename("other");
+	bench.console.send(Job::Remove("ABCD00001".parse().unwrap()));
+	for _ in 0..2 {
+		let failed = |r| match r {
+			Report::Failed(why) => Some(why),
+			_ => None,
+		};
+		assert_eq!(bench.wait(failed), text::OTHER_CONNECTION);
+	}
+	assert!(bench.has("ux0:data/note") && !bench.commands().contains("uninstall"));
+	// What is asked for now is about this one.
+	bench.console.look(false);
+	bench.ready();
+	rename("other");
+	assert_eq!(bench.wait(changed), text::renamed("note", "other"));
+}
+
+fn changed(report: Report) -> Option<String> {
+	match report {
+		Report::Changed(_, _, text) => Some(text),
+		_ => None,
+	}
+}
+
+#[test]
+fn names_the_leftover_of_a_change_of_capitals_and_keeps_an_older_one() {
+	let vita = State::new();
+	let breaks = flag();
+	let cuts = breaks.clone();
+	let bench = uneasy(vita, move |request, path| {
+		match request == "rename" && path.ends_with(".vita-old") && cuts.load(Ordering::Relaxed) {
+			true => Err(Error::Disconnected("the cable".into())),
+			false => Ok(()),
+		}
+	});
+	let dir = tempfile::tempdir().unwrap();
+	let file = dir.path().join("a.txt");
+	fs::write(&file, "new").unwrap();
+	bench.vita.lock().mkdir("ux0:data/from_pc").unwrap();
+	bench.write("ux0:data/from_pc/a.txt", b"now");
+	bench.write("ux0:data/from_pc/a.txt.vita-old", b"the only good one");
+	assert_eq!(bench.send_over(upload(&file), false), done());
+	let kept = bench
+		.vita
+		.lock()
+		.read("ux0:data/from_pc/a.txt.vita-old-1")
+		.map(<[u8]>::to_vec);
+	assert_eq!(kept.unwrap(), b"the only good one");
+
+	breaks.store(true, Ordering::Relaxed);
+	bench.write("ux0:data/Save.bin", b"the only one");
+	let path = |name: &str| format!("ux0:data/{name}").parse().unwrap();
+	bench.console.send(Job::Rename(path("Save.bin"), path("save.bin")));
+	let said = bench.wait(changed);
+	assert!(said.contains("Save.bin.vita-old"), "{said}");
 }
 
 /// The panel was turned off on the first console. Nobody asked for it on the second one.
