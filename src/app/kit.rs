@@ -631,13 +631,16 @@ pub fn focus(ctx: &Context) {
 		control.interact_rect
 	};
 	let place = ctx.data(|d| d.get_temp(id)).unwrap_or(control.rect);
+	if place == Rect::NOTHING {
+		return;
+	}
 	let painter = ctx.layer_painter(control.layer_id).with_clip_rect(clip);
 	let around = place.expand(3.0).intersect(clip);
 	let gold = look::of(&ctx.global_style().visuals).gold;
 	painter.rect_stroke(around, 0.0, Stroke::new(2.0, gold), StrokeKind::Inside);
 }
 
-/// The line of `focus` goes around this place, and not around the whole control.
+/// The line of `focus` goes around this place, and not around the whole control. `Rect::NOTHING`: there is no line.
 pub fn focus_place(control: &Response, place: Rect) {
 	if control.has_focus() {
 		control.ctx.data_mut(|d| d.insert_temp(control.id, place));

@@ -2,7 +2,7 @@
 
 use std::time::Instant;
 
-use eframe::egui::{Align2, Color32, Id, Rect, Role, Sense, Ui, WidgetInfo, pos2, vec2};
+use eframe::egui::{Align2, Color32, Id, Rect, RectAlign, Role, Sense, Tooltip, Ui, WidgetInfo, pos2, vec2};
 
 use super::kit::{self, Flow, Glyph};
 use super::look::{self, board};
@@ -90,7 +90,12 @@ impl App {
 					kit::write(ui, rest, Align2::RIGHT_CENTER, &time, look::medium(15.0), board.fault);
 				}
 			}
-			let response = if narrow { response.on_hover_text(name) } else { response };
+			if narrow {
+				// Beside the rail, not on the next section.
+				let mut tip = Tooltip::for_enabled(&response);
+				tip.popup = tip.popup.align(RectAlign::RIGHT);
+				tip.show(|ui| ui.label(name));
+			}
 			if response.clicked() {
 				self.open_tab(tab);
 			}

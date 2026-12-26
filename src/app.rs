@@ -664,6 +664,8 @@ impl eframe::App for App {
 			self.let_go();
 		}
 		if full {
+			// The ground is black in both themes.
+			ui.set_style(ctx.style_of(Theme::Dark));
 			self.screen_tab(ui, full, window);
 		} else {
 			let mask = Room::new().fill(look::board(ui).mask);
