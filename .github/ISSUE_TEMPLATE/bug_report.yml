@@ -30,7 +30,7 @@ body:
     attributes:
       label: Log
       description: >-
-        On the Set-up tab, press Copy under Log. Its first line has the version of the app. It can show the network
+        Under Set-up, press Copy under Log. Its first line has the version of the app. It can show the network
         address of the console and names of files.
       render: text
     validations:

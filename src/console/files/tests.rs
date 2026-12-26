@@ -5,15 +5,15 @@ use vita_link::sim::{Memory, State};
 use vita_link::{Cancel, Device, Entry, Link, Transport};
 
 use super::*;
-use crate::demo;
+use crate::demo::{self, PHOTO};
 
 /// A simulated console where something happens before a request: `hook` gets its name and its path.
-struct Moody<F> {
+pub struct Moody<F> {
 	inner: Memory,
 	hook: F,
 }
 
-type Happens = Result<(), Error>;
+pub type Happens = Result<(), Error>;
 
 impl<F: FnMut(&str, &str) -> Happens + Send> Transport for Moody<F> {
 	fn link(&self) -> Link {
@@ -44,10 +44,12 @@ impl<F: FnMut(&str, &str) -> Happens + Send> Transport for Moody<F> {
 	}
 
 	fn put(&mut self, path: &str, size: u64, from: &mut dyn Read, sent: &mut dyn FnMut(u64)) -> Happens {
+		(self.hook)("put", path)?;
 		self.inner.put(path, size, from, sent)
 	}
 
 	fn mkdir(&mut self, path: &str) -> Happens {
+		(self.hook)("mkdir", path)?;
 		self.inner.mkdir(path)
 	}
 
@@ -57,6 +59,7 @@ impl<F: FnMut(&str, &str) -> Happens + Send> Transport for Moody<F> {
 	}
 
 	fn rename(&mut self, from: &str, to: &str) -> Happens {
+		(self.hook)("rename", from)?;
 		self.inner.rename(from, to)
 	}
 
@@ -92,7 +95,7 @@ fn console() -> State {
 	state
 }
 
-fn moody<F: FnMut(&str, &str) -> Happens + Send + 'static>(state: &State, hook: F) -> Device<Moody<F>> {
+pub fn moody<F: FnMut(&str, &str) -> Happens + Send + 'static>(state: &State, hook: F) -> Device<Moody<F>> {
 	Device::new(Moody {
 		inner: Memory::new(state.clone()),
 		hook,
@@ -391,8 +394,6 @@ fn want(path: &str, data: &[u8], large: bool) -> Look {
 	};
 	look(&want, data.to_vec())
 }
-
-const PHOTO: &[u8] = include_bytes!("../../demo/photo.jpg");
 
 #[test]
 fn shows_pictures() {

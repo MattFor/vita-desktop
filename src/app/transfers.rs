@@ -94,6 +94,12 @@ impl Transfers {
 		self.pick = Some(pick);
 	}
 
+	/// The dialog that would open now.
+	#[cfg(test)]
+	pub fn picked(&mut self) -> Option<Pick> {
+		self.pick.take()
+	}
+
 	/// What runs now, in words.
 	pub fn running(&self) -> Option<String> {
 		let running = |t: &&Transfer| matches!(t.step, Some(Step::Runs(..)));
@@ -434,16 +440,15 @@ impl App {
 				ui.colored_label(board(ui).fault, text::bad_folder(&e.to_string()));
 			}
 			ui.add_space(4.0);
-			self.failed_saves(ui);
-			if self.transfers.rows.is_empty() {
-				let how = if can_drop() { text::DROP_HERE } else { "" };
-				kit::empty(ui, Glyph::Transfers, text::NOTHING_SENT, how, |_| {});
-				return;
-			}
 			ScrollArea::vertical()
 				.animated(false)
 				.auto_shrink(false)
 				.show(ui, |ui| {
+					self.failed_saves(ui);
+					if self.transfers.rows.is_empty() {
+						let how = if can_drop() { text::DROP_HERE } else { "" };
+						kit::empty(ui, Glyph::Transfers, text::NOTHING_SENT, how, |_| {});
+					}
 					// The newest is on top.
 					for transfer in self.transfers.rows.iter().rev() {
 						// A new row on top must not give the focus or a click of this one to another.
@@ -551,6 +556,11 @@ fn entry(ui: &mut Ui, glyph: Glyph, add: impl FnOnce(&mut Ui)) {
 /// Text, and the buttons at its right.
 fn sides(ui: &mut Ui, text: impl FnOnce(&mut Ui), buttons: impl FnOnce(&mut Ui)) {
 	let sides = Sides::new().shrink_left().wrap_mode(TextWrapMode::Wrap);
+	let text = |ui: &mut Ui| {
+		// In line with the glyph and the buttons.
+		ui.add_space(4.0);
+		text(ui);
+	};
 	sides.show(ui, |ui| drop(ui.vertical(text)), buttons);
 }
 
@@ -566,7 +576,6 @@ fn row(ui: &mut Ui, transfer: &Transfer) -> Option<Act> {
 		sides(
 			ui,
 			|ui| {
-				ui.add_space(4.0);
 				ui.label(RichText::new(name).strong());
 				let colour = board(ui).silk_dim;
 				let dim = |text: String| RichText::new(text).color(colour);

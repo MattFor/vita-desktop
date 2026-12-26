@@ -359,6 +359,7 @@ impl App {
 			ui.painter().line_segment([from, to], stroke);
 		};
 		let way = Panel::top("files way")
+			.resizable(false)
 			.show_separator_line(false)
 			.frame(none.inner_margin(Margin::symmetric(kit::MARGIN as i8, 6)))
 			.show(ui, |ui| self.way(ui, wide));
@@ -366,6 +367,7 @@ impl App {
 		line(ui, place.left_bottom(), place.right_bottom());
 		what = what.or(way.inner);
 		let status = Panel::bottom("files status")
+			.resizable(false)
 			.show_separator_line(false)
 			.frame(none.inner_margin(Margin::symmetric(kit::MARGIN as i8, 6)))
 			.show(ui, |ui| self.status(ui));
@@ -374,6 +376,7 @@ impl App {
 		if wide {
 			let places = Panel::left("files places")
 				.exact_size(PLACES)
+				.resizable(false)
 				.show_separator_line(false)
 				.frame(none)
 				.show(ui, |ui| {
@@ -393,6 +396,7 @@ impl App {
 			wants.extend(self.files.preview_want());
 			let preview = Panel::right("files preview")
 				.exact_size(PREVIEW)
+				.resizable(false)
 				.show_separator_line(false)
 				.frame(none)
 				.show(ui, |ui| self.preview(ui));
@@ -724,12 +728,12 @@ impl App {
 					files.band = None;
 				}
 				if let Some(at) = position {
-					kit::focus_place(ui, list_id(), place(at).intersect(ground));
+					kit::focus_place(&list, place(at).intersect(ground).shrink(3.0));
 					if scroll {
 						ui.scroll_to_rect(place(at), None);
 					}
 				} else {
-					kit::focus_place(ui, list_id(), ground.shrink(3.0));
+					kit::focus_place(&list, ground.shrink(3.0));
 				}
 
 				let first = (view.top() / height).max(0.0) as usize * columns;

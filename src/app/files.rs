@@ -4,7 +4,6 @@
 mod view;
 
 use std::path::PathBuf;
-use std::process::Command;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -15,7 +14,7 @@ use vita_link::{TitleId, VitaPath};
 
 use super::kit::{self, Glyph};
 use super::transfers::{After, Pick, Work};
-use super::{App, Event, Tab, opener};
+use super::{App, Event, Tab};
 use crate::console::files::{Download, Look, amount};
 use crate::console::{Job, NotListed};
 use crate::files::{Area, Cache, Copies, Folder, History, Item, Kind, Settings, Sort, Tally, Want, within};
@@ -633,13 +632,9 @@ impl App {
 
 	/// Open a copy with the system's program.
 	pub fn open_copy(&self, name: String, file: PathBuf) {
-		let tell = self.tell.clone();
-		let mut command = Command::new(opener());
-		command.arg(&file);
+		let (tell, open) = (self.tell.clone(), self.open_file.clone());
 		thread::spawn(move || {
-			let status = command.status();
-			// Explorer always says that it failed.
-			if !cfg!(windows) && !status.is_ok_and(|status| status.success()) {
+			if !open(&file) {
 				tell.send(Event::NotOpened(name));
 			}
 		});

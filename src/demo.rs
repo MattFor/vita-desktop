@@ -10,12 +10,12 @@ use std::time::Duration;
 use vita_link::sim::{Memory, State};
 use vita_link::{Cancel, Device, Entry, Error, Link, Result, Transport, Vita};
 
-use crate::app::{Backend, UsbReport};
+use crate::app::{Backend, UsbReport, open_with_system};
 use crate::audio::AudioError;
 use crate::state::usb::Usb;
 use crate::video::synthetic::{Fault, Synthetic};
 #[cfg(test)]
-pub use files::{MANY, module, package};
+pub use files::{MANY, PHOTO, module, package};
 
 /// What the simulated console is like.
 #[derive(Clone, Copy)]
@@ -142,6 +142,7 @@ pub fn backend(name: Option<&str>, console: State) -> std::result::Result<Backen
 		captures: std::env::temp_dir().join("vita-desktop-demo"),
 		settings: std::env::temp_dir().join("vita-desktop-demo/files"),
 		copies: std::env::temp_dir().join("vita-desktop-demo/copies"),
+		open: Arc::new(open_with_system),
 	})
 }
 

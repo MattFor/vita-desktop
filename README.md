@@ -19,8 +19,8 @@ macOS without the drawing of the picture. `vita-desktop --demo` shows the app wi
 - Starts, ends and removes applications. Before it installs a VPK package, it says what the package can do, and it
   refuses one that can brick the console.
 - Drop files or folders on the window to send them. An existing file is replaced only after a question.
-- The Set-up tab checks the cable, the plugins, the picture and the sound. For each problem it says what to do.
-- Works without a mouse, and each control has a name for screen readers.
+- Set-up checks the cable, the plugins, the picture and the sound. For each problem it says what to do.
+- Light and dark by the system. Works without a mouse, and each control has a name for screen readers.
 
 PlayStation and PS Vita are trademarks of Sony Interactive Entertainment Inc. This project is not affiliated with or
 endorsed by Sony.
@@ -50,7 +50,7 @@ each system asks once: [docs/install.md](docs/install.md) says what to click.
 
 ## Usage
 
-Connect the Vita with a USB data cable and start the app. What is missing is on the Set-up tab.
+Connect the Vita with a USB data cable and start the app. What is missing is under Set-up.
 
 ```sh
 vita-desktop                      # the Vita on USB
@@ -60,7 +60,7 @@ vita-desktop --demo               # a simulated console
 
 VitaCompanion has no password and no encryption: use Wi-Fi only in a trusted network.
 
-Keys, tabs and problems: [docs/usage.md](docs/usage.md).
+Keys, sections and problems: [docs/usage.md](docs/usage.md).
 
 ## Building
 
@@ -79,7 +79,8 @@ Reports from real consoles help most at the moment; see [CONTRIBUTING.md](CONTRI
 
 ## License
 
-MIT, see [LICENSE](LICENSE). By [MattFor](https://github.com/MattFor).
+MIT, see [LICENSE](LICENSE). By [MattFor](https://github.com/MattFor). The font of headings and buttons is Barlow Semi
+Condensed, under the [SIL Open Font License](packaging/fonts/OFL.txt).
 
 Sound drift control, light-frame layout, recorder filters, the pad rules and the touch path of the lock screen follow
 [vita-pc](https://github.com/marcellomassardo-collab/vita-pc) ([MIT](LICENSE-VITA-PC), Marcello Massardo).

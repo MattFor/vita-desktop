@@ -15,7 +15,7 @@ const PLUGINS: &str = "# For all applications\n*KERNEL\nur0:tai/vitacompanion_ke
 	*DEMO00002\nur0:tai/night_colours.suprx\n";
 
 /// A picture that a camera took.
-const PHOTO: &[u8] = include_bytes!("photo.jpg");
+pub const PHOTO: &[u8] = include_bytes!("photo.jpg");
 
 /// Put the files on the console. The applications are there already.
 pub fn fill(console: &mut Console) {

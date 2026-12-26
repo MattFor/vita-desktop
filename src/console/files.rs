@@ -542,4 +542,4 @@ fn shrink(rgba: &[u8], [width, height]: [usize; 2], most: usize) -> ColorImage {
 }
 
 #[cfg(test)]
-mod tests;
+pub mod tests;

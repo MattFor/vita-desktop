@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <title>Vita Desktop</title>
+  <!-- The same for 16 pixels: the holes and the cut are whole pixels. -->
+  <path fill="#0f2a2e" d="M0 0H208L256 48V256H0Z"/>
+  <path fill="#e2b253" fill-rule="evenodd" d="
+    M48 91.71A32 32 0 1 1 80 91.71V121.37L128 169.37L176 121.37V91.71A32 32 0 1 1 208 91.71V134.63L128 214.63L48 134.63Z
+    M48 48V80H80V48Z
+    M176 48V80H208V48Z"/>
+</svg>

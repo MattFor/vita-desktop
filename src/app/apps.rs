@@ -103,6 +103,11 @@ impl Apps {
 		self.rows.iter().flatten().map(|row| (&row.id, row.name.as_str()))
 	}
 
+	#[cfg(test)]
+	pub fn chosen(&self) -> Option<String> {
+		self.selected.as_ref().map(TitleId::to_string)
+	}
+
 	fn selected(&self) -> Option<&Row> {
 		let id = self.selected.as_ref()?;
 		self.rows.iter().flatten().find(|row| row.id == *id)
@@ -182,6 +187,9 @@ impl App {
 				} else {
 					kit::tiles(ui.available_width() - 2.0 * MARGIN)
 				};
+				if !list {
+					ui.add_space(4.0);
+				}
 				let mut line = Rect::NOTHING;
 				for (i, row) in rows.iter().enumerate() {
 					// Like in any list, Tab goes to one row and the arrows go on from there.

@@ -65,6 +65,7 @@ fn vita(address: Option<String>) -> Backend {
 			.join("Vita"),
 		settings: own(dirs::config_dir()).join("files"),
 		copies: own(dirs::cache_dir()).join("copies"),
+		open: std::sync::Arc::new(app::open_with_system),
 	}
 }
 

@@ -34,7 +34,9 @@ A wrong name prints the list.
 | `src/capture/`               | the camera of each system; the only place with `unsafe`                 |
 | `src/video/`, `src/audio.rs` | the picture on the graphics card, the sound                             |
 | `src/console.rs`             | the one thread that talks to the console                                |
-| `src/app/`                   | the window, a file for each tab                                         |
+| `src/app/`                   | the window, a file for each section of the rail                         |
+| `src/app/look.rs`            | the colours of both themes and the fonts                                |
+| `src/app/kit.rs`, `glyph.rs` | the parts that every section is made of                                 |
 | `src/demo.rs`                | `--demo`, which the tests of the window use too                         |
 
 ## Rules
@@ -42,8 +44,25 @@ A wrong name prints the list.
 - A camera that is not the console's is never opened.
 - Every wait has an end, and data from the console never causes a panic.
 - A new text goes into `src/text.rs`, a problem says what to do next, and each control has a name for screen readers.
-- The look is plain: the system's font, light or dark by the system, square corners, no icons and no animation.
 - vitastream is GPL-3. Take facts from it, not code.
+
+## The look
+
+The window looks like a circuit board, because the app is the wire between a computer and a console.
+
+- Colours come from `look::board`, parts from `kit`. A test keeps every text at a contrast of 4.5:1 and every outline of a
+  control at 3:1.
+- Gold means one thing: live or chosen. A gold button is the one next step. Red is for errors and for what deletes.
+- Lines are straight or turn at 45 degrees. Sheets, tiles and pictures have one cut corner at the top right; all other
+  corners are square. A pad is a disc with a hole.
+- No shadow, no gradient, no transparency and no decoration. Only progress moves.
+- Names of sections, headings and buttons are in Barlow Semi Condensed. Everything that comes from the console, and
+  everything to read, is in the system's font. No text is smaller than 13 px, no control lower than 28 px.
+- A glyph is a few lines on a grid of 16 in `glyph.rs`. A button with only a glyph has a tooltip and a name.
+- A change is looked at in both themes, at 480x360 and at 980x680, and at a scale of 1.5.
+
+`packaging/fonts/` has the two weights of the font from [google/fonts](https://github.com/google/fonts), folder
+`ofl/barlowsemicondensed`, with their licence and checksums.
 
 ## Before a pull request
 
@@ -75,8 +94,8 @@ Put formatting-only changes in their own commit and user-visible changes under `
 
 The Linux program runs with the glibc of the system that built it, and newer ones. Build it on Ubuntu 24.04.
 
-`packaging/icon/vita-desktop.svg` is the icon. After a change, run `packaging/icon/make`: it draws the pictures that the
-window and the packages use.
+`packaging/icon/vita-desktop.svg` is the icon, and `vita-desktop-16.svg` the same for 16 pixels. After a change, run
+`packaging/icon/make`: it draws the pictures that the window and the packages use.
 
 To rehearse a release, run `release.yml` by hand (Actions ▸ Release ▸ Run workflow): it builds everything and publishes
 nothing. A release builds against the newest release of vita-driver, so release that one first.

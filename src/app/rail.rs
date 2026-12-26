@@ -2,7 +2,7 @@
 
 use std::time::Instant;
 
-use eframe::egui::{Align2, Color32, Id, Rect, Role, Sense, Ui, WidgetInfo, pos2, vec2};
+use eframe::egui::{Align2, Color32, Id, Rect, RectAlign, Role, Sense, Tooltip, Ui, WidgetInfo, pos2, vec2};
 
 use super::kit::{self, Flow, Glyph};
 use super::look::{self, board};
@@ -68,7 +68,7 @@ impl App {
 			let colour = if bright { board.silk } else { board.silk_dim };
 			let left = place.left() + if narrow { 9.0 } else { 14.0 };
 			let label = row.with_max_x(bus - 9.0).shrink2(vec2(2.0, 3.0));
-			kit::focus_place(ui, response.id, label);
+			kit::focus_place(&response, label);
 			let picture = Rect::from_min_size(pos2(left, at.y - 8.0), vec2(16.0, 16.0));
 			glyph(tab).paint(ui.painter(), picture, colour);
 			let ring = match (chosen, response.hovered()) {
@@ -90,7 +90,12 @@ impl App {
 					kit::write(ui, rest, Align2::RIGHT_CENTER, &time, look::medium(15.0), board.fault);
 				}
 			}
-			let response = if narrow { response.on_hover_text(name) } else { response };
+			if narrow {
+				// Beside the rail, not on the next section.
+				let mut tip = Tooltip::for_enabled(&response);
+				tip.popup = tip.popup.align(RectAlign::RIGHT);
+				tip.show(|ui| ui.label(name));
+			}
 			if response.clicked() {
 				self.open_tab(tab);
 			}

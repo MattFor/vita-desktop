@@ -3,7 +3,7 @@
 use std::time::Instant;
 
 use eframe::egui::{
-	Button, CentralPanel, Color32, ComboBox, EventFilter, Frame, Id, Label, Margin, Panel, RichText, Role, Sense,
+	Button, CentralPanel, Color32, ComboBox, EventFilter, Frame, Id, Label, Margin, Panel, Rect, RichText, Role, Sense,
 	TextStyle, Ui, ViewportCommand, WidgetInfo,
 };
 use eframe::egui_wgpu::Callback;
@@ -103,6 +103,8 @@ impl App {
 		let drawn = letterbox(space, size, ui.pixels_per_point());
 		let response = ui.interact(drawn, Id::unique("picture"), Sense::click_and_drag());
 		response.widget_info(|| WidgetInfo::labeled(Role::Canvas, true, text::PICTURE));
+		// Nothing is on or beside the picture in full screen.
+		kit::focus_place(&response, if full { Rect::NOTHING } else { drawn });
 		ui.painter()
 			.add(Callback::new_paint_callback(drawn, Paint(self.viewer.latest.clone())));
 
@@ -177,7 +179,8 @@ impl App {
 			ui.ctx().send_viewport_cmd(ViewportCommand::Fullscreen(true));
 		}
 		let line = self.state_line().picture();
-		if !line.is_empty() {
+		// It is not worth a second row.
+		if !line.is_empty() && ui.available_size_before_wrap().x > 120.0 {
 			ui.add(Label::new(RichText::new(line).color(board(ui).silk_dim)).truncate());
 		}
 	}

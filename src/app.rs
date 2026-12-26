@@ -13,7 +13,6 @@ mod sound;
 mod transfers;
 
 use std::collections::VecDeque;
-use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -47,6 +46,9 @@ type OpenSound = Box<dyn Fn(&Tap) -> Result<Option<Player>, AudioError> + Send>;
 
 type Daemon = Arc<dyn Fn() -> Option<vitad::Status> + Send + Sync>;
 
+/// Opens a file with the system's program for it. `false`: there is none.
+type OpenFile = Arc<dyn Fn(&Path) -> bool + Send + Sync>;
+
 /// Everything outside the window. `--demo` and the tests have their own.
 pub struct Backend {
 	/// The console's camera.
@@ -65,6 +67,8 @@ pub struct Backend {
 	pub settings: PathBuf,
 	/// The folder for copies that the system's programs open. Nothing else is in it.
 	pub copies: PathBuf,
+	/// Opens such a copy.
+	pub open: OpenFile,
 }
 
 /// What the threads tell the window.
@@ -246,6 +250,7 @@ pub struct App {
 	focus_tab: bool,
 	screen: screen::Screen,
 	files: files::Files,
+	open_file: OpenFile,
 	apps: apps::Apps,
 	transfers: transfers::Transfers,
 	/// Photos and screenshots that are being written.
@@ -309,6 +314,7 @@ impl App {
 			focus_tab: false,
 			screen: screen::Screen::default(),
 			files: files::Files::new(backend.settings, backend.copies),
+			open_file: backend.open,
 			apps: apps::Apps::default(),
 			transfers: transfers::Transfers::default(),
 			saves: 0,
@@ -691,11 +697,14 @@ impl eframe::App for App {
 			self.files_hidden();
 		}
 		if full {
+			// The ground is black in both themes.
+			ui.set_style(ctx.style_of(Theme::Dark));
 			self.screen_tab(ui, full, window);
 		} else {
 			let mask = Room::new().fill(look::board(ui).mask);
 			Panel::left("rail")
 				.exact_size(rail::width(ui.max_rect().width()))
+				.resizable(false)
 				.show_separator_line(false)
 				.frame(mask)
 				.show(ui, |ui| self.rail(ui));
@@ -749,22 +758,22 @@ fn live(ui: &Ui, label: &eframe::egui::Response) {
 		.accesskit_node_builder(label.id, |node| node.set_live(accesskit::Live::Polite));
 }
 
-/// What opens a folder in the system's file manager, and a file with the program for it.
-fn opener() -> &'static str {
-	match () {
+/// Open a folder in the system's file manager, or a file with the program for it. `false`: there is none.
+pub fn open_with_system(path: &Path) -> bool {
+	let program = match () {
 		() if cfg!(windows) => "explorer",
 		() if cfg!(target_os = "macos") => "open",
 		() => "xdg-open",
-	}
+	};
+	// It is waited for, so that it leaves no zombie. Explorer always says that it failed.
+	let status = Command::new(program).arg(path).status();
+	status.is_ok_and(|status| status.success() || cfg!(windows))
 }
 
 /// Show a folder in the system's file manager.
 fn open(folder: &Path) {
-	let folder: &OsStr = folder.as_ref();
-	let mut command = Command::new(opener());
-	command.arg(folder);
-	// It is waited for, so that it leaves no zombie.
-	thread::spawn(move || command.status());
+	let folder = folder.to_owned();
+	thread::spawn(move || open_with_system(&folder));
 }
 
 #[cfg(test)]
