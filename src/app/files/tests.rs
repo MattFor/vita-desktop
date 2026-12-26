@@ -15,13 +15,20 @@ use crate::app::Tab;
 use crate::app::tests::Window;
 use crate::console::Report;
 use crate::console::files::Look;
-use crate::console::files::tests::{Happens, moody};
+use crate::console::files::tests::{Happens, moody, untimed};
 use crate::demo::{MANY, PHOTO};
 
 const NONE: Modifiers = Modifiers::NONE;
 
 fn p(path: &str) -> VitaPath {
 	path.parse().unwrap()
+}
+
+fn copy(paths: &[&str]) -> Download {
+	Download {
+		from: paths.iter().map(|path| (p(path), p(path).name().to_owned())).collect(),
+		..Download::default()
+	}
 }
 
 impl Window {
@@ -120,10 +127,15 @@ impl Window {
 	/// Copy what is chosen into this folder, as the button and the dialog do.
 	fn copy_to(&mut self, folder: &Path) {
 		self.click(text::COPY_OUT);
-		let Some(Pick::Target(from)) = self.harness.state_mut().transfers.picked() else {
+		let Some(Pick::Target(copy)) = self.harness.state_mut().transfers.picked() else {
 			panic!("no dialog for the folder");
 		};
-		self.tell(Event::Target(from, Some(folder.to_owned())));
+		self.tell(Event::Target(copy, Some(folder.to_owned())));
+	}
+
+	/// Until nothing runs or waits for its turn.
+	fn idle(&mut self) {
+		self.until("everything is over", |w| !w.harness.state().transfers.unfinished());
 	}
 
 	/// Files that are let go at this place of the window.
@@ -617,17 +629,16 @@ fn a_transfer_that_waits_for_an_answer_stops_with_its_console() {
 	window.next(&gone);
 	window.harness.step();
 	assert!(
-		!window.shows(&text::replace(1)),
+		!window.shows(text::REPLACE_NOW),
 		"the answer would go to the next console"
 	);
 	assert!(window.shows(text::OTHER_CONNECTION));
 	let other = window.dir.path().join("other.bin");
 	fs::write(&other, "one").unwrap();
-	let from = vec![(p("ux0:data/game.srm"), "game.srm".to_owned())];
 	let out = window.dir.path().join("out");
 	for event in [
 		Event::Picked(vec![other], Some(p("ux0:data"))),
-		Event::Target(from, Some(out)),
+		Event::Target(copy(&["ux0:data/game.srm"]), Some(out)),
 	] {
 		window.harness.state_mut().message.text.clear();
 		window.tell(Event::About(number, Box::new(event)));
@@ -638,7 +649,7 @@ fn a_transfer_that_waits_for_an_answer_stops_with_its_console() {
 	window.click(text::TRY_AGAIN);
 	window.wait_for("exists on the Vita already");
 	assert_eq!(b.lock().read("ux0:data/game.srm").unwrap(), b"a save");
-	window.click(&text::replace(1));
+	window.click(text::REPLACE_NOW);
 	window.says("game.srm was sent.");
 	assert_eq!(b.lock().read("ux0:data/game.srm").unwrap(), b"from here");
 	assert_eq!(window.read_file("ux0:data/game.srm").unwrap(), b"a save");
@@ -782,6 +793,27 @@ fn licences_are_never_read() {
 	window.says("1 account or licence file was left out.");
 	assert!(to.join("DEMO00001/eboot.bin").is_file());
 	assert!(!to.join("DEMO00001/sce_sys/package/work.bin").exists());
+	// Also when it was chosen itself, with a name that only the console can use.
+	let folder = "ux0:app/DEMO00001/sce_sys/package";
+	for name in ["head.bin", "what?"] {
+		window
+			.vita
+			.lock()
+			.write(&format!("{folder}/{name}"), vec![1; 9])
+			.unwrap();
+	}
+	window.open(folder);
+	window.press(Modifiers::COMMAND, Key::A);
+	assert_eq!(window.chosen().len(), 3);
+	window.copy_to(&to);
+	window.says("head.bin was copied to");
+	assert!(
+		window
+			.message()
+			.contains("1 account or licence file was left out. 1 name only the Vita can use")
+	);
+	assert!(window.message().contains("/what?"), "{}", window.message());
+	assert!(to.join("head.bin").is_file() && !to.join("work.bin").exists());
 	assert!(!read.lock().unwrap().iter().any(|path| path.ends_with("work.bin")));
 }
 
@@ -810,8 +842,8 @@ fn copies_to_the_computer_and_replaces_only_after_a_question() {
 	// The dialog was closed without a folder.
 	window.click(text::COPY_OUT);
 	let picked = window.harness.state_mut().transfers.picked();
-	assert!(matches!(picked, Some(Pick::Target(from)) if from.len() == 1));
-	window.tell(Event::Target(Vec::new(), None));
+	assert!(matches!(picked, Some(Pick::Target(copy)) if copy.from.len() == 1));
+	window.tell(Event::Target(Download::default(), None));
 	assert!(!window.harness.state().transfers.unfinished());
 }
 
@@ -844,7 +876,9 @@ fn try_again_asks_again() {
 	window.click(text::TRY_AGAIN);
 	window.wait_for("exists on this computer already");
 	assert_eq!(fs::read(to.join("settings.ini")).unwrap(), b"a day of work");
-	window.click(text::SKIP);
+	assert!(!window.shows(text::SKIP), "there is nothing else to copy");
+	window.click(text::CANCEL);
+	window.click(text::CLEAR);
 
 	window.open("ux0:data/marbles");
 	window.choose("settings.ini");
@@ -884,14 +918,219 @@ fn a_file_that_comes_during_the_copy_gets_its_own_question() {
 		assert!(window.shows("settings.ini appeared during the transfer and was not replaced."));
 		assert_eq!(fs::read(&late).unwrap(), b"mine");
 		assert!(out.path().join("scores.bin").exists());
-		window.click(if replaces { text::REPLACE_NOW } else { text::CANCEL });
+		window.click(if replaces { text::REPLACE_NOW } else { text::SKIP });
 		window.says(" copied to ");
-		assert_eq!(window.message().contains("1 file was not replaced."), !replaces);
+		assert_eq!(window.message().contains(&text::kept(1)), !replaces);
 		assert_eq!(fs::read(&late).unwrap().starts_with(b"[sound]"), replaces);
 		for file in ["settings.ini", "scores.bin"] {
 			fs::remove_file(out.path().join(file)).unwrap();
 		}
 	}
+}
+
+/// Three answers in the question and in the row. The harmless one has the focus.
+#[test]
+fn files_that_exist_can_be_left() {
+	let mut window = Window::at("playing", "ux0:data/marbles");
+	let to = window.dir.path().join("out");
+	fs::create_dir(&to).unwrap();
+	let mine = to.join("settings.ini");
+	fs::write(&mine, b"mine").unwrap();
+	let buttons = [text::CANCEL, text::SKIP, text::REPLACE_NOW];
+	window.press(Modifiers::COMMAND, Key::A);
+	window.copy_to(&to);
+	window.wait_for("Replace settings.ini?");
+	window.read();
+	assert_eq!(window.focus().as_deref(), Some(text::CANCEL));
+	assert!(buttons.iter().all(|name| window.shows(name)));
+	// Both versions show, so that a person sees which one is newer.
+	assert!(window.shows("On this computer") && window.shows("4 bytes, 20") && window.shows("From the Vita"));
+	window.key(Key::Enter);
+	window.says("cancelled");
+	assert_eq!(fs::read_dir(&to).unwrap().count(), 1);
+
+	window.harness.state_mut().open_tab(Tab::Transfers);
+	window.harness.run_steps(2);
+	window.click(text::TRY_AGAIN);
+	window.wait_for("settings.ini exists on this computer already. 1 other is new.");
+	assert!(buttons.iter().all(|name| window.shows(name)) && window.shows("4 bytes, 20"));
+	window.harness.run_steps(2);
+	window.click(text::SKIP);
+	window.says(&text::kept(1));
+	assert!(window.message().contains("were copied to"), "{}", window.message());
+	assert_eq!(fs::read(&mine).unwrap(), b"mine");
+	assert!(to.join("scores.bin").exists());
+}
+
+/// Several transfers have one question. An answer that does not fit one of them does not say that it is done.
+#[test]
+fn one_answer_is_for_all_transfers_that_ask() {
+	let mut window = Window::at("playing", "ux0:data");
+	let folder = window.dir.path().join("marbles");
+	fs::create_dir(&folder).unwrap();
+	fs::write(folder.join("settings.ini"), "from here").unwrap();
+	fs::write(folder.join("new.bin"), "from here").unwrap();
+	let file = window.dir.path().join("game.srm");
+	fs::write(&file, "from here").unwrap();
+	window
+		.vita
+		.lock()
+		.write("ux0:data/game.srm", b"a save".to_vec())
+		.unwrap();
+	// This one shows first, so that the next two wait together.
+	window.choose("notes");
+	window.key(Key::Delete);
+	window.wait_for("Delete notes?");
+	window.tell(Event::Picked(vec![folder, file], Some(p("ux0:data"))));
+	window.idle();
+	window.click(text::CANCEL);
+	window.wait_for("Replace 2 files?");
+	assert!(window.shows("The folder marbles exists on the Vita already and is not empty. This adds 1 file"));
+	assert!(window.shows("marbles/settings.ini") && window.shows("game.srm"));
+	window.click(text::SKIP);
+	window.idle();
+	assert_eq!(window.read_file("ux0:data/marbles/new.bin").unwrap(), b"from here");
+	assert_ne!(window.read_file("ux0:data/marbles/settings.ini").unwrap(), b"from here");
+	assert_eq!(window.read_file("ux0:data/game.srm").unwrap(), b"a save");
+	window.harness.state_mut().open_tab(Tab::Transfers);
+	window.wait_for(text::CANCELLED_FILES);
+}
+
+#[test]
+fn asks_before_a_folder_gets_more_files() {
+	let mut window = Window::at("playing", "ux0:data");
+	let old = window.dir.path().join("out/marbles");
+	fs::create_dir_all(&old).unwrap();
+	fs::write(old.join("last year"), "old").unwrap();
+	let out = old.parent().unwrap().to_owned();
+	window.choose("marbles");
+	for name in [text::CANCEL, text::ADD_NOW] {
+		window.copy_to(&out);
+		window.wait_for("Add files to marbles?");
+		assert!(window.shows("This adds 2 files.") && !window.shows(text::SKIP) && !window.shows(text::REPLACE_NOW));
+		assert!(!old.join("scores.bin").exists());
+		window.click(name);
+		window.idle();
+	}
+	window.says("marbles was copied to");
+	assert!(old.join("scores.bin").exists() && old.join("last year").exists());
+}
+
+/// What is copied and then deleted at once has to be on this computer first.
+#[test]
+fn a_delete_waits_until_the_copy_is_whole() {
+	let go = Arc::new(AtomicBool::new(true));
+	let goes = go.clone();
+	let mut window = Window::moody("ux0:data/marbles", move |request, path| {
+		while request == "get" && path.ends_with("level 1.bin") && !goes.load(Ordering::Relaxed) {
+			thread::sleep(Duration::from_millis(2));
+		}
+		Ok(())
+	});
+	let out = |name: &str| window.dir.path().join(name);
+	let (to, stick, other) = (out("out"), out("stick"), out("other"));
+	for folder in [&to, &stick, &other] {
+		fs::create_dir(folder).unwrap();
+	}
+	fs::write(to.join("settings.ini"), b"a copy of last year").unwrap();
+	let level = |to| Download {
+		to,
+		..copy(&["ux0:data/levels/level 1.bin"])
+	};
+	let refused = |window: &mut Window, name: &str, why: &str| {
+		window.choose(name);
+		window.harness.state_mut().message.text.clear();
+		window.key(Key::Delete);
+		assert!(window.message().contains(why), "{:?}", window.message());
+		assert!(window.harness.state().questions.is_empty());
+	};
+	let marbles = "ux0:data/marbles";
+
+	// It waits for its turn, then for an answer, and then it was cancelled.
+	go.store(false, Ordering::Relaxed);
+	window.harness.state_mut().fetch(level(other.clone()));
+	window.press(Modifiers::COMMAND, Key::A);
+	window.copy_to(&to);
+	refused(&mut window, "scores.bin", "is not done yet");
+	go.store(true, Ordering::Relaxed);
+	window.wait_for("Replace settings.ini?");
+	let asks = window.harness.state().transfers.uncopied(&[p(marbles)]);
+	assert!(asks.unwrap().contains("waits for an answer"));
+	window.click(text::CANCEL);
+	refused(&mut window, "scores.bin", "is not complete");
+	assert!(window.message().contains(text::CLEAR));
+	// Nothing else is held up.
+	window.open("ux0:data/notes");
+	window.choose("empty.txt");
+	window.key(Key::Delete);
+	window.wait_for("Delete empty.txt?");
+	window.click(text::CANCEL);
+
+	// A later copy that is whole settles it, for what it has.
+	window.open(marbles);
+	window.choose("scores.bin");
+	window.copy_to(&other);
+	window.says("was copied to");
+	window.key(Key::Delete);
+	window.wait_for("Delete scores.bin?");
+	window.click(text::CANCEL);
+	refused(&mut window, "settings.ini", "is not complete");
+	window.open("ux0:data");
+	refused(&mut window, "marbles", "is not complete");
+
+	// The stick was pulled.
+	fs::remove_dir(&stick).unwrap();
+	window.open(marbles);
+	window.choose("scores.bin");
+	window.copy_to(&stick);
+	window.says("scores.bin:");
+	refused(&mut window, "scores.bin", "is not complete");
+	// The user knows better.
+	window.harness.state_mut().open_tab(Tab::Transfers);
+	window.harness.run_steps(2);
+	window.click(text::CLEAR);
+	window.open(marbles);
+	window.choose("scores.bin");
+	window.key(Key::Delete);
+	window.wait_for("1 file, 3 kB go from the Vita");
+
+	// The dialog for the folder was still open, and the copy starts behind the question.
+	go.store(false, Ordering::Relaxed);
+	fs::create_dir(&stick).unwrap();
+	window.harness.state_mut().fetch(level(stick.clone()));
+	window.tell(Event::Target(copy(&["ux0:data/marbles/scores.bin"]), Some(stick)));
+	window.click(text::DELETE_NOW);
+	window.says("is not done yet");
+	go.store(true, Ordering::Relaxed);
+	window.idle();
+	assert!(window.read_file("ux0:data/marbles/scores.bin").is_some());
+}
+
+#[test]
+fn an_application_stays_until_its_copy_is_whole() {
+	let mut window = Window::at("playing", "ux0:user/00/savedata");
+	window.harness.state_mut().fetch(Download {
+		to: window.dir.path().join("nothing"),
+		..copy(&["ux0:user/00/savedata/DEMO00001"])
+	});
+	window.idle();
+	window.press(Modifiers::COMMAND, Key::Num3);
+	window.click("Harbour, DEMO00001, version 01.02");
+	window.click(text::REMOVE);
+	window.says("is not complete");
+	assert!(window.harness.state().questions.is_empty());
+}
+
+#[test]
+fn a_question_over_usb_says_what_the_app_cannot_see() {
+	let mut window = Window::with("playing", |backend, vita| {
+		backend.connect = Box::new(move |_| Ok(Box::new(untimed(&vita, |_, _| Ok(())))));
+	});
+	window.open("ux0:data/marbles");
+	window.choose("scores.bin");
+	window.key(Key::Delete);
+	window.wait_for("go from the Vita");
+	assert!(window.shows(text::UNTIMED));
 }
 
 #[test]
@@ -981,6 +1220,14 @@ fn sends_into_the_open_folder_and_into_the_one_under_the_pointer() {
 		w.read_file("ux0:data/nowhere.vpk").is_some()
 	});
 	assert!(window.read_file("ux0:data/from_pc/in.txt").is_none());
+	// One drop can come in parts.
+	window.drop_file("one.txt", b"1");
+	window.drop_at("two.txt", Some(folder));
+	window.until("both are in the folder", |w| {
+		["one.txt", "two.txt"]
+			.iter()
+			.all(|name| w.read_file(&format!("ux0:data/marbles/{name}")).is_some())
+	});
 }
 
 #[test]

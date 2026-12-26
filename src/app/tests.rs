@@ -275,7 +275,7 @@ fn a_dropped_file_is_sent_and_replaced_only_after_a_question() {
 	let read = |w: &Window| w.vita.lock().read("ux0:data/from_pc/save.bin").unwrap().to_vec();
 	window.wait_for("exists on the Vita already");
 	assert_eq!(read(&window), b"one");
-	window.click(&text::replace(1));
+	window.click(text::REPLACE_NOW);
 	window.wait_for("save.bin was sent.");
 	assert_eq!(read(&window), b"two");
 	window.drop_file("text.vpk", b"no package");

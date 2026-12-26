@@ -7,11 +7,13 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use eframe::egui::Key;
+use jiff::tz::TimeZone;
 use vita_formats::Level;
 use vita_link::command::Button;
 use vita_link::{Error, Info, Link, VitaPath};
 
 use crate::capture::Size;
+use crate::console::files::{Found, Stamp};
 use crate::files::{Area, Kind, Tally};
 use crate::state::{Check, Problem, Status};
 
@@ -523,55 +525,113 @@ pub fn bad_folder(why: &str) -> String {
 	format!("This folder cannot be used: {}", full_stop(why))
 }
 
-pub fn exists(paths: &[String]) -> String {
-	match paths {
-		[path] => format!("{} exists on the Vita already. Nothing was replaced.", name(path)),
-		_ => format!(
-			"{} files exist on the Vita already, such as {}. Nothing was replaced.",
-			paths.len(),
-			paths.first().map_or(String::new(), |path| name(path))
+/// These one after the other, without the empty ones.
+pub fn sentences<const N: usize>(parts: [&str; N]) -> String {
+	let parts: Vec<_> = parts.into_iter().filter(|part| !part.is_empty()).collect();
+	parts.join(" ")
+}
+
+/// What a transfer found where it goes: `here`, or on the console.
+pub fn exists(found: &Found, here: bool) -> String {
+	let first = found.files.first().map_or("", |clash| last_part(&clash.name));
+	let first = short(&name(first));
+	let (files, others) = (found.files.len(), found.others);
+	if found.came {
+		let came = match files {
+			1 => format!("{first} appeared during the transfer and was not replaced."),
+			_ => format!(
+				"{} files appeared during the transfer and were not replaced, such as {first}.",
+				number(files)
+			),
+		};
+		return sentences([&came, "All others are done.", &found.more]);
+	}
+	let place = if here { "on this computer" } else { "on the Vita" };
+	let folder = found.folders.first().map(|folder| short(&name(folder)));
+	let there = match (folder, found.folders.len()) {
+		(None, _) if files == 1 => format!("{first} exists {place} already."),
+		(None, _) => format!("{} files exist {place} already, such as {first}.", number(files)),
+		(Some(folder), 1) => format!("The folder {folder} exists {place} already and is not empty."),
+		(Some(folder), count) => format!(
+			"{} folders exist {place} already and are not empty, such as {folder}.",
+			number(count)
 		),
+	};
+	let count = |files| plural(files, "file", "files");
+	let effect = match (found.folders.is_empty(), files, others) {
+		(true, _, 0) => String::new(),
+		(true, ..) => format!("{} new.", plural(others, "other is", "others are")),
+		(false, 0, _) => format!("This adds {}.", count(others)),
+		(false, _, 0) => format!("This replaces {}.", count(files)),
+		(false, ..) => format!("This adds {} and replaces {}.", count(others), count(files)),
+	};
+	let stays = if found.folders.is_empty() {
+		""
+	} else {
+		"Older files that are only there stay."
+	};
+	let nothing = if here {
+		"Nothing was copied yet."
+	} else {
+		"Nothing was sent yet."
+	};
+	let again = if found.again {
+		"The files changed since the last answer."
+	} else {
+		""
+	};
+	sentences([again, &there, &effect, stays, nothing])
+}
+
+/// The name in a path of this computer or of the console.
+fn last_part(path: &str) -> &str {
+	path.rsplit(['/', '\\']).next().unwrap_or(path)
+}
+
+/// Where the two versions of a file are. The first one is there already, and the second one comes.
+pub fn sides(here: bool) -> [&'static str; 2] {
+	if here {
+		["On this computer", "From the Vita"]
+	} else {
+		["On the Vita", "From this computer"]
 	}
 }
 
-pub fn exists_here(paths: &[String]) -> String {
-	match paths {
-		[path] => format!("{} exists on this computer already. Nothing was replaced.", name(path)),
-		_ => format!(
-			"{} files exist on this computer already, such as {}. Nothing was replaced.",
-			paths.len(),
-			paths.first().map_or(String::new(), |path| name(path))
-		),
+/// The size of a file, and when it was changed: by the clock of this computer, or by the one of the console.
+pub fn stamp(stamp: &Stamp, here: bool) -> String {
+	let zone = if here { TimeZone::system() } else { TimeZone::UTC };
+	let size = match usize::try_from(stamp.size) {
+		Ok(size @ 0..10_000) => plural(size, "byte", "bytes"),
+		_ => bytes(stamp.size),
+	};
+	match stamp.modified {
+		Some(time) => format!("{size}, {}", time.to_zoned_datetime(zone).strftime(DATE)),
+		None => size,
 	}
 }
 
-/// Files that came while others were sent or copied.
-pub fn came(paths: &[String]) -> String {
-	match paths {
-		[path] => format!(
-			"{} appeared during the transfer and was not replaced. The rest is done.",
-			name(path)
-		),
-		_ => format!(
-			"{} files appeared during the transfer and were not replaced, such as {}. The rest is done.",
-			paths.len(),
-			paths.first().map_or(String::new(), |path| name(path))
-		),
-	}
-}
+pub const OWN_CLOCK: &str = "Each time is by the clock of that device.";
 
-/// The files that came stay.
+/// Files that stay as they are.
 pub fn kept(files: usize) -> String {
 	match files {
-		1 => "1 file was not replaced.".to_owned(),
-		_ => format!("{} files were not replaced.", number(files)),
+		0 => String::new(),
+		_ => format!(
+			"{} not replaced.",
+			plural(files, "file that exists was", "files that exist were")
+		),
 	}
 }
 
-pub fn replace(files: usize) -> String {
+/// Large files that an application can have changed during the copy.
+pub fn read_once(files: usize) -> String {
+	let them = if files == 1 { "it" } else { "them" };
 	match files {
-		1 => "Replace the file".to_owned(),
-		_ => format!("Replace all {files} files"),
+		0 => String::new(),
+		_ => format!(
+			"{} read only once over USB. If an application wrote to {them} meanwhile, copy {them} again.",
+			plural(files, "large file was", "large files were"),
+		),
 	}
 }
 
@@ -589,7 +649,7 @@ pub fn unchecked(name: &str, why: &str) -> String {
 }
 
 /// The last line of a long list of findings.
-pub fn more_findings(count: usize) -> String {
+pub fn more(count: usize) -> String {
 	format!("{} more", number(count))
 }
 
@@ -615,6 +675,9 @@ pub fn sent(name: &str) -> String {
 pub fn installed(name: &str) -> String {
 	format!("{name} was installed.")
 }
+
+pub const MAY_INSTALL: &str = "The Vita had the whole package already and may still install it. To see it, refresh the \
+	Apps tab in a minute.";
 
 /// `count`: how many entries `name` names.
 pub fn cancelled(name: &str, count: usize) -> String {
@@ -880,14 +943,36 @@ pub fn goes(all: &Tally) -> String {
 	format!("{} go from the Vita. This cannot be undone.", tally(all))
 }
 
-pub fn replace_title(files: &[String]) -> String {
-	match files {
-		[file] => {
-			let name = file.rsplit(['/', '\\']).next().unwrap_or(file);
-			format!("Replace {}?", short(name))
-		}
-		_ => format!("Replace {} files?", number(files.len())),
+/// About files that were counted over USB.
+pub const UNTIMED: &str = "Over USB the app does not see every change to a file. If an application still uses these \
+	files, end it first.";
+
+pub fn replace_title(found: &Found) -> String {
+	match (found.files.as_slice(), found.folders.as_slice()) {
+		([], [folder]) => format!("Add files to {}?", short(&name(folder))),
+		([], folders) => format!("Add files to {} folders?", number(folders.len())),
+		([file], _) => format!("Replace {}?", short(&name(last_part(&file.name)))),
+		(files, _) => format!("Replace {} files?", number(files.len())),
 	}
+}
+
+pub const ADD_NOW: &str = "Add";
+pub const SKIP_HINT: &str = "Leaves the files that exist and transfers all others.";
+
+/// Deleting has to wait for a copy with this name.
+pub fn copy_runs(name: &str) -> String {
+	format!("Nothing was deleted, because the copy of {name} to this computer is not done yet. Wait for it first.")
+}
+
+pub fn copy_asks(name: &str) -> String {
+	format!("Nothing was deleted, because the copy of {name} waits for an answer on the Transfers tab.")
+}
+
+pub fn copy_failed(name: &str) -> String {
+	format!(
+		"Nothing was deleted, because the last copy of {name} to this computer is not complete. Copy it again, or click \
+		 {CLEAR} on the Transfers tab."
+	)
 }
 
 pub const ONLY_THE_VITA: &str = "Only the Vita itself can use this name.";
@@ -922,9 +1007,11 @@ pub fn closed(folder: &str) -> String {
 /// The day and the time that the console wrote, by its own clock.
 pub fn date(seconds: i64) -> String {
 	jiff::Timestamp::from_second(seconds)
-		.map(|time| time.strftime("%Y-%m-%d %H:%M").to_string())
+		.map(|time| time.strftime(DATE).to_string())
 		.unwrap_or_default()
 }
+
+const DATE: &str = "%Y-%m-%d %H:%M";
 
 /// A number with a space between its thousands.
 pub fn number(count: usize) -> String {

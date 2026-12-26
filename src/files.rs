@@ -659,6 +659,8 @@ pub struct Tally {
 	pub files: usize,
 	pub folders: usize,
 	pub bytes: u64,
+	/// The console did not tell when a file was changed.
+	pub untimed: bool,
 	/// Changes with every path, size and time, in whatever order they come.
 	print: u64,
 }
@@ -670,6 +672,7 @@ impl Tally {
 		} else {
 			self.files += 1;
 			self.bytes = self.bytes.saturating_add(entry.size);
+			self.untimed |= entry.modified.is_none();
 		}
 		let mut hash = DefaultHasher::new();
 		(path, entry.is_dir, entry.size, entry.modified).hash(&mut hash);

@@ -3,7 +3,7 @@
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
-use eframe::egui::{Button, Context, Id as WidgetId, Key, RichText, ScrollArea, Ui};
+use eframe::egui::{Button, Context, Grid, Id as WidgetId, Key, RichText, ScrollArea, Ui};
 use vita_formats::{Finding, Level};
 use vita_link::{TitleId, VitaPath};
 
@@ -11,10 +11,10 @@ use super::App;
 use super::kit::{self, Glyph, Kind};
 use super::look::board;
 use super::transfers::Work;
-use crate::console::files::Removal;
-use crate::console::{Id, Job, Package, Step};
+use crate::console::files::{Clash, Found, Removal};
+use crate::console::{FINDINGS, Id, Job, Package, Step};
 use crate::files::Tally;
-use crate::state::Wifi as Choice;
+use crate::state::Wifi;
 use crate::text;
 
 /// How many seconds a question shows before an answer counts. A second click or a held key is for what was there before.
@@ -41,28 +41,17 @@ pub enum Question {
 	/// Connect to a console on Wi-Fi.
 	Wifi,
 	Delete(Doomed),
-	/// Replace these files with the ones that the transfers bring.
-	Replace(Vec<Id>, Vec<String>, There),
+	/// What becomes of the files that these transfers found, on this computer or on the console.
+	Replace(Vec<Id>, Found, bool),
 }
 
-/// The files that a transfer found.
+/// An answer.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum There {
-	/// On this computer.
-	Here,
-	OnTheVita,
-	/// They came while the transfer ran.
-	Meanwhile,
-}
-
-impl There {
-	pub fn words(self, files: &[String]) -> String {
-		match self {
-			Self::Here => text::exists_here(files),
-			Self::OnTheVita => text::exists(files),
-			Self::Meanwhile => text::came(files),
-		}
-	}
+pub enum Choice {
+	Yes,
+	/// Leave the files that exist, and transfer all others.
+	Skip,
+	No,
 }
 
 /// What the user wants to delete.
@@ -101,6 +90,9 @@ impl Doomed {
 					text.push(text::RECOUNT.to_owned());
 				}
 				text.push(text::goes(&self.tally));
+				if self.tally.untimed {
+					text.push(text::UNTIMED.to_owned());
+				}
 				yes = Some(text::DELETE_NOW);
 			}
 			Some(Err(why)) => text.push(text::not_counted(why)),
@@ -111,10 +103,8 @@ impl Doomed {
 		Words {
 			title: text::delete_title(names),
 			text,
-			findings: &[],
 			yes,
-			no: text::CANCEL,
-			kind: Kind::Danger,
+			..Words::default()
 		}
 	}
 }
@@ -130,9 +120,28 @@ struct Words<'a> {
 	title: String,
 	text: Vec<String>,
 	findings: &'a [Finding],
+	/// The files that exist, and whether that is on this computer.
+	clashes: (&'a [Clash], bool),
 	yes: Option<&'static str>,
+	/// It can be answered with [`Choice::Skip`] too.
+	skip: bool,
 	no: &'static str,
 	kind: Kind,
+}
+
+impl Default for Words<'_> {
+	fn default() -> Self {
+		Self {
+			title: String::new(),
+			text: Vec::new(),
+			findings: &[],
+			clashes: (&[], false),
+			yes: None,
+			skip: false,
+			no: text::CANCEL,
+			kind: Kind::Danger,
+		}
+	}
 }
 
 impl Question {
@@ -140,10 +149,8 @@ impl Question {
 		let plain = |title: String, text: String, yes| Words {
 			title,
 			text: vec![text],
-			findings: &[],
 			yes: Some(yes),
-			no: text::CANCEL,
-			kind: Kind::Danger,
+			..Words::default()
 		};
 		match self {
 			Self::Remove(id, name) => plain(
@@ -155,30 +162,32 @@ impl Question {
 			Self::Quit => plain(text::QUIT_TITLE.into(), text::QUIT_TEXT.into(), text::QUIT),
 			Self::Wifi => Words {
 				title: text::WIFI.into(),
-				text: Vec::new(),
-				findings: &[],
 				yes: Some(text::CONNECT),
-				no: text::CANCEL,
 				kind: Kind::Gold,
+				..Words::default()
 			},
 			Self::Unsafe(_, name, findings) => Words {
 				title: text::send_title(name),
 				text: vec![text::UNSAFE.into()],
 				findings,
 				yes: Some(text::SEND_ANYWAY),
-				no: text::CANCEL,
-				kind: Kind::Danger,
+				..Words::default()
 			},
 			Self::Package(package, _) => package_words(package),
 			Self::Delete(doomed) => doomed.words(),
-			Self::Replace(_, files, there) => Words {
-				title: text::replace_title(files),
-				text: vec![there.words(files)],
-				findings: &[],
-				yes: Some(text::REPLACE_NOW),
-				no: text::CANCEL,
-				kind: Kind::Danger,
-			},
+			Self::Replace(_, found, here) => {
+				let adds = found.files.is_empty();
+				Words {
+					title: text::replace_title(found),
+					text: vec![text::exists(found, *here)],
+					clashes: (&found.files, *here),
+					yes: Some(if adds { text::ADD_NOW } else { text::REPLACE_NOW }),
+					skip: found.can_skip(),
+					no: if found.came { text::SKIP } else { text::CANCEL },
+					kind: if adds { Kind::Gold } else { Kind::Danger },
+					..Words::default()
+				}
+			}
 		}
 	}
 }
@@ -213,6 +222,39 @@ fn package_words(package: &Package) -> Words<'_> {
 		no: if yes.is_some() { text::CANCEL } else { text::CLOSE },
 		yes,
 		kind: Kind::Gold,
+		..Words::default()
+	}
+}
+
+/// Write both versions of the files that exist, and how many more there are.
+pub fn clashes(ui: &mut Ui, files: &[Clash], here: bool, most: usize) {
+	for (i, clash) in files.iter().take(most).enumerate() {
+		ui.add_space(2.0);
+		if files.len() > 1 {
+			ui.label(RichText::new(text::name(&clash.name)).strong());
+		}
+		let versions = [(clash.old, here), (clash.new, !here)];
+		ui.push_id(i, |ui| {
+			Grid::new("versions")
+				.num_columns(2)
+				.spacing([12.0, 2.0])
+				.show(ui, |ui| {
+					for (side, (stamp, here)) in text::sides(here).into_iter().zip(versions) {
+						ui.label(RichText::new(side).color(board(ui).silk_dim));
+						ui.label(text::stamp(&stamp, here));
+						ui.end_row();
+					}
+				});
+		});
+	}
+	if files.len() > most {
+		ui.label(text::more(files.len() - most));
+	}
+	if files
+		.iter()
+		.any(|clash| clash.old.modified.is_some() && clash.new.modified.is_some())
+	{
+		ui.label(RichText::new(text::OWN_CLOCK).color(board(ui).silk_dim));
 	}
 }
 
@@ -262,6 +304,9 @@ impl App {
 
 	/// Ask before these are deleted. The question can be answered when everything is counted.
 	pub fn ask_to_delete(&mut self, paths: Vec<VitaPath>) {
+		if let Some(why) = self.transfers.uncopied(&paths) {
+			return self.say(why);
+		}
 		self.questions.push_back(Question::Delete(Doomed {
 			paths,
 			ticket: 0,
@@ -296,16 +341,16 @@ impl App {
 		true
 	}
 
-	/// Ask before these files are replaced, together with the ones that wait for the same answer.
-	pub fn ask_to_replace(&mut self, id: Id, files: Vec<String>, there: There) {
+	/// Ask before files are replaced, together with the ones that wait for the same answer.
+	pub fn ask_to_replace(&mut self, id: Id, found: Found, here: bool) {
 		let shows = self.shown.is_some() && self.questions.len() == 1;
-		if let Some(Question::Replace(ids, all, t)) = self.questions.back_mut().filter(|_| !shows)
-			&& *t == there
+		if let Some(Question::Replace(ids, all, side)) = self.questions.back_mut().filter(|_| !shows)
+			&& (*side, all.came) == (here, found.came)
 		{
 			ids.push(id);
-			all.extend(files);
+			all.add(found);
 		} else {
-			self.questions.push_back(Question::Replace(vec![id], files, there));
+			self.questions.push_back(Question::Replace(vec![id], found, here));
 		}
 	}
 
@@ -345,7 +390,7 @@ impl App {
 		});
 		let wifi = matches!(question, Question::Wifi);
 		let address = match self.facts.wifi {
-			Choice::On(address) if wifi => Some(address),
+			Wifi::On(address) if wifi => Some(address),
 			_ => None,
 		};
 		let tries = address.is_some();
@@ -360,11 +405,20 @@ impl App {
 					.max_height(height)
 					.show(ui, |ui| findings(ui, words.findings));
 			}
+			let (files, here) = words.clashes;
+			if !files.is_empty() {
+				let height = (ctx.content_rect().height() - 300.0).max(60.0);
+				ScrollArea::vertical()
+					.animated(false)
+					.max_height(height)
+					.show(ui, |ui| clashes(ui, files, here, FINDINGS));
+			}
 			let go = wifi && self.wifi.form(ui, address, first);
 			kit::answers(ui, |ui| {
 				let yes = words
 					.yes
 					.map(|yes| kit::button(ui, words.kind, !tries, Button::new(yes)));
+				let skip = words.skip.then(|| kit::plain(ui, true, text::SKIP));
 				let no = kit::plain(ui, true, words.no);
 				// The harmless answer has the focus first. All of Wi-Fi is harmless, and an empty field comes before it.
 				if ui.memory(|m| m.focused().is_none()) || first && !(wifi && self.wifi.is_empty()) {
@@ -373,11 +427,20 @@ impl App {
 				if wifi {
 					self.wifi.again(ui, tries);
 				}
-				let yes = go || yes.is_some_and(|yes| yes.clicked());
-				if yes { Some(true) } else { no.clicked().then_some(false) }
+				if go || yes.is_some_and(|yes| yes.clicked()) {
+					Some(Choice::Yes)
+				} else if skip.is_some_and(|skip| skip.on_hover_text(text::SKIP_HINT).clicked()) {
+					Some(Choice::Skip)
+				} else {
+					no.clicked().then_some(Choice::No)
+				}
 			})
 		});
-		let answer = if modal.should_close() { Some(false) } else { modal.inner };
+		let choice = if modal.should_close() {
+			Some(Choice::No)
+		} else {
+			modal.inner
+		};
 		if !shown.ready {
 			// Only now, so that the end of an earlier click is no answer.
 			let keys = [Key::Enter, Key::Space, Key::Escape];
@@ -385,7 +448,8 @@ impl App {
 			shown.ready = idle && now - shown.since >= READ;
 			return ctx.request_repaint_after(Duration::from_secs_f64(READ));
 		}
-		let Some(answer) = answer else { return };
+		let Some(choice) = choice else { return };
+		let answer = choice == Choice::Yes;
 		if wifi && answer {
 			// It stays until the console answers.
 			return self.answer_wifi();
@@ -403,19 +467,22 @@ impl App {
 				}
 				self.answer(id, answer);
 			}
-			Question::Replace(ids, ..) => ids.into_iter().for_each(|id| self.replace(id, answer)),
+			Question::Replace(ids, ..) => ids.into_iter().for_each(|id| self.replace(id, choice)),
 			Question::Delete(doomed) if !answer => {
 				self.console.count(Vec::new());
 				if let Some(id) = doomed.row {
 					self.step(id, Step::Cancelled);
 				}
 			}
-			Question::Delete(Doomed { paths, tally, row, .. }) => match row {
-				Some(id) => {
+			Question::Delete(Doomed { paths, tally, row, .. }) => match (row, self.transfers.uncopied(&paths)) {
+				(Some(id), Some(why)) => self.step(id, Step::Failed(why)),
+				// The dialog for the folder of a copy can stay open behind the question.
+				(None, Some(why)) => self.say(why),
+				(Some(id), None) => {
 					self.transfers.agree_to_delete(id, tally);
 					self.answer(id, true);
 				}
-				None => {
+				(None, None) => {
 					let name = text::names(paths.iter().map(VitaPath::name));
 					self.queue(name, Glyph::Close, Work::Delete(Removal { paths, tally }));
 				}

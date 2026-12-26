@@ -29,6 +29,7 @@ use eframe::{CreationContext, egui_wgpu, wgpu};
 use vita_link::{Link, VitaPath};
 
 use crate::audio::{AudioError, Player, Tap};
+use crate::console::files::Download;
 use crate::console::{Connect, Console, Job, Report, Target};
 use crate::frame::Frame;
 use crate::input::Controls;
@@ -95,7 +96,7 @@ enum Event {
 	/// The user chose these files or folders to send, to this folder if it is not the usual one.
 	Picked(Vec<PathBuf>, Option<VitaPath>),
 	/// The user chose the folder on this computer for these, or none.
-	Target(Vec<(VitaPath, String)>, Option<PathBuf>),
+	Target(Download, Option<PathBuf>),
 	/// The user chose this in a dialog about the console of the connection with this number.
 	About(u64, Box<Event>),
 	/// The system has no program for the copy with this name.
@@ -453,7 +454,7 @@ impl App {
 			}
 			Event::Console(report) => self.report(report),
 			Event::Picked(paths, to) => self.receive(paths, to),
-			Event::Target(from, Some(to)) => self.fetch(from, to),
+			Event::Target(download, Some(to)) => self.fetch(Download { to, ..download }),
 			Event::Target(_, None) => {}
 			Event::About(number, event) if number == self.console.known() => self.event(*event),
 			Event::About(..) => self.say(text::OTHER_CONNECTION),

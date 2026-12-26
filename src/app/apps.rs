@@ -4,7 +4,7 @@ use eframe::egui::{
 	Align2, Button, Context, EventFilter, Id, Key, Modifiers, Rect, Response, Role, ScrollArea, Sense, TextureHandle,
 	TextureOptions, Ui, WidgetInfo, pos2, vec2,
 };
-use vita_link::TitleId;
+use vita_link::{TitleId, VitaPath};
 
 use super::kit::{self, Glyph, Kind, Mark, Thumb};
 use super::look::{self, board};
@@ -150,7 +150,15 @@ impl App {
 			} else if quit.clicked() {
 				self.console.send(Job::Quit(id));
 			} else if remove.clicked() {
-				self.questions.push_back(Question::Remove(id, name));
+				let folders = ["app", "patch", "addcont", "user/00/savedata"];
+				let parts = folders.map(|folder| VitaPath::parse(&format!("ux0:{folder}/{id}")));
+				match self
+					.transfers
+					.uncopied(&parts.into_iter().flatten().collect::<Vec<_>>())
+				{
+					Some(why) => self.say(why),
+					None => self.questions.push_back(Question::Remove(id, name)),
+				}
 			}
 		}
 		ui.add_space(8.0);

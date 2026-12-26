@@ -1,26 +1,34 @@
 //! The files of the console: copies to this computer, deleting, counting, and a look into a file.
 
 use std::collections::HashSet;
-use std::fs::{self, File};
-use std::io::{self, Cursor, Write};
+use std::fs::{self, File, Metadata, OpenOptions};
+use std::io::{self, Cursor, Read, Seek, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
+use std::thread;
 use std::time::Instant;
 
 use eframe::egui::{Color32, ColorImage};
+use jiff::Timestamp;
 use vita_formats::dump::Dump;
 use vita_formats::{Finding, Sfo, Vpk, tai};
 use vita_link::path::private;
-use vita_link::{Error, Progress, Vita, VitaPath, ops};
+use vita_link::{Entry, Error, Progress, Vita, VitaPath, ops};
 use zune_jpeg::JpegDecoder;
 use zune_jpeg::zune_core::bytestream::ZCursor;
 use zune_jpeg::zune_core::colorspace::ColorSpace;
 use zune_jpeg::zune_core::options::DecoderOptions;
 
 use super::{Step, few, title};
-use crate::files::{Kind, Tally, Want, locked};
+use crate::files::{Kind, Tally, Want, locked, within};
 use crate::text;
 
+/// Over USB a file up to this size is read twice, because only its contents tell that an application wrote it
+/// meanwhile. A save is read twice at any size.
+const TWICE: u64 = 4 << 20;
+/// How many files are forced to the disk at once. The disk takes them together: 2,000 small files need 1 s, and 12 s one
+/// by one.
+const SYNCS: usize = 32;
 /// The start of a text.
 const TEXT: u64 = 16 << 10;
 /// The most that is read for a picture, and for what `vita-formats` explains.
@@ -32,24 +40,142 @@ const PIXELS: usize = 24_000_000;
 const SMALL: usize = 160;
 const LARGE: usize = 640;
 
-/// Files and folders on their way to this computer.
+/// What tells two versions of a file apart. Over USB the console does not say when it was changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Stamp {
+	pub size: u64,
+	pub modified: Option<Timestamp>,
+}
+
+impl Stamp {
+	/// Whether nothing tells the two apart.
+	pub fn is(&self, other: &Self) -> bool {
+		self.size == other.size && self.modified.zip(other.modified).is_none_or(|(a, b)| a == b)
+	}
+}
+
+impl From<&Entry> for Stamp {
+	fn from(entry: &Entry) -> Self {
+		Self {
+			size: entry.size,
+			modified: entry.modified.and_then(|time| Timestamp::from_second(time).ok()),
+		}
+	}
+}
+
+impl From<&Metadata> for Stamp {
+	fn from(meta: &Metadata) -> Self {
+		Self {
+			size: meta.len(),
+			modified: meta.modified().ok().and_then(|time| time.try_into().ok()),
+		}
+	}
+}
+
+/// A file that is where a transfer puts one.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Download {
-	/// On the console, each with its name on this computer.
-	pub from: Vec<(VitaPath, String)>,
-	/// A folder that is there.
-	pub to: PathBuf,
-	/// The files on this computer that the user agreed to replace, in order.
-	pub replace: Vec<String>,
-	/// Copy only those. The others are there already.
+pub struct Clash {
+	/// Its path in the folder that the transfer goes to.
+	pub name: String,
+	/// The one that is there.
+	pub old: Stamp,
+	/// The one that comes.
+	pub new: Stamp,
+}
+
+/// What a transfer found where it goes. The user decides what becomes of it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Found {
+	/// In the order of their names.
+	pub files: Vec<Clash>,
+	/// The folders to transfer that are there and not empty.
+	pub folders: Vec<String>,
+	/// How many files are not there yet.
+	pub others: usize,
+	/// The files came while the transfer ran. All others are done.
+	pub came: bool,
+	/// The user agreed already, but to something else.
+	pub again: bool,
+	/// What there is to say about the others when they are done.
+	pub more: String,
+}
+
+impl Found {
+	/// Ask about both together.
+	pub fn add(&mut self, other: Self) {
+		self.files.extend(other.files);
+		self.folders.extend(other.folders);
+		self.others += other.others;
+		self.again |= other.again;
+		self.more = text::sentences([&self.more, &other.more]);
+	}
+
+	/// Whether files are left when the ones that are there stay as they are.
+	pub fn can_skip(&self) -> bool {
+		!self.files.is_empty() && self.others > 0
+	}
+}
+
+/// What the user decided about the files that are there.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Answer {
+	/// These are replaced, as long as they are what the user saw. In the order of their names.
+	pub replace: Vec<Clash>,
+	/// These folders get files, though they are not empty.
+	pub folders: Vec<String>,
+	/// Files that are there stay as they are.
+	pub skip: bool,
+	/// Only the files to replace are transferred. The others are done.
 	pub only: bool,
 }
 
+impl Answer {
+	pub fn new(found: &Found, skip: bool) -> Self {
+		Self {
+			replace: if skip { Vec::new() } else { found.files.clone() },
+			folders: found.folders.clone(),
+			skip,
+			only: found.came,
+		}
+	}
+
+	/// What the user agreed to replace under this name.
+	pub fn agreed(&self, name: &str) -> Option<&Clash> {
+		let at = self.replace.binary_search_by(|clash| clash.name.as_str().cmp(name));
+		at.ok().map(|at| &self.replace[at])
+	}
+
+	/// Whether it says what to do with all of this.
+	pub fn covers(&self, found: &Found) -> bool {
+		let agreed = |clash: &Clash| self.agreed(&clash.name).is_some_and(|seen| seen.old.is(&clash.old));
+		let nothing = found.files.is_empty() && found.others == 0;
+		(self.skip || found.files.iter().all(agreed))
+			&& (self.only || nothing || found.folders.iter().all(|folder| self.folders.contains(folder)))
+	}
+}
+
+/// Files and folders on their way to this computer.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Download {
+	/// On the console, each with its name on this computer. Account and licence files are left out.
+	pub from: Vec<(VitaPath, String)>,
+	/// What the user chose too, and only the console can name.
+	pub strange: Vec<String>,
+	/// A folder that is there.
+	pub to: PathBuf,
+	pub answer: Answer,
+}
+
 impl Download {
+	/// The entries that are copied.
+	pub fn open(&self) -> impl Iterator<Item = &(VitaPath, String)> {
+		self.from.iter().filter(|(path, _)| !private(path))
+	}
+
 	/// Where the first one goes.
 	pub fn first(&self) -> PathBuf {
-		self.from
-			.first()
+		self.open()
+			.next()
 			.map_or_else(|| self.to.clone(), |(_, name)| self.to.join(name))
 	}
 }
@@ -78,7 +204,8 @@ pub fn fetch(
 	download: &Download,
 	progress: &mut dyn FnMut(&str, Progress),
 ) -> Result<Step, vita_formats::Error> {
-	let (mut plan, mut strange, mut secret) = (Vec::new(), Vec::new(), 0);
+	let answer = &download.answer;
+	let (mut plan, mut strange, mut secret) = (Vec::new(), download.strange.clone(), 0);
 	for (from, name) in &download.from {
 		let tree = ops::walk(vita, from)?;
 		strange.extend(tree.skipped);
@@ -93,9 +220,10 @@ pub fn fetch(
 			plan.push((path, entry, local));
 		}
 	}
-	let agreed = |file: &Path| download.replace.binary_search(&file.display().to_string()).is_ok();
-	plan.retain(|(_, entry, local)| !download.only || entry.is_dir || agreed(local));
-	let (mut names, mut there) = (HashSet::new(), Vec::new());
+	let left_out = text::left_out(secret, &strange);
+	let name = |local: &Path| local.strip_prefix(&download.to).unwrap_or(local).display().to_string();
+	plan.retain(|(_, entry, local)| !answer.only || entry.is_dir || answer.agreed(&name(local)).is_some());
+	let (mut names, mut found) = (HashSet::new(), Found::default());
 	for (_, entry, local) in &plan {
 		if !names.insert(local.to_string_lossy().to_lowercase()) {
 			return Err(invalid(text::same_name(local)));
@@ -103,24 +231,39 @@ pub fn fetch(
 		// A link counts as a file here: nothing is written through it.
 		match local.symlink_metadata() {
 			Ok(meta) if meta.is_dir() != entry.is_dir => return Err(invalid(text::other_kind(local))),
-			Ok(meta) if !meta.is_dir() => there.push(local.display().to_string()),
-			_ => {}
+			Ok(meta) if !meta.is_dir() => found.files.push(Clash {
+				name: name(local),
+				old: (&meta).into(),
+				new: entry.into(),
+			}),
+			Ok(_) if local.parent() == Some(&download.to) && !is_empty(local) => found.folders.push(name(local)),
+			_ => found.others += usize::from(!entry.is_dir),
 		}
 	}
-	there.sort();
-	if !there.iter().all(|file| agreed(Path::new(file))) {
-		return Ok(Step::Exists(there));
+	found.files.sort_by(|a, b| a.name.cmp(&b.name));
+	if !answer.covers(&found) {
+		return Ok(Step::Exists(Found {
+			came: answer.only,
+			again: *answer != Answer::default(),
+			more: if answer.only { left_out } else { String::new() },
+			..found
+		}));
 	}
 
 	let all = plan.iter().filter(|(_, entry, _)| !entry.is_dir).count();
 	let total = plan
 		.iter()
 		.fold(0, |sum: u64, (_, entry, _)| sum.saturating_add(entry.size));
-	let (mut before, mut failed, mut came) = (0_u64, Vec::new(), Vec::new());
+	let (mut before, mut failed, mut why) = (0_u64, 0, None);
+	let (mut came, mut written, mut kept, mut once) = (Vec::new(), Vec::new(), 0, 0);
 	for (path, entry, local) in &plan {
 		if entry.is_dir {
 			match fs::create_dir(local) {
 				Err(_) if local.symlink_metadata().is_ok_and(|meta| meta.is_dir()) => {}
+				// Then each file in it has a name that is too long for this computer too.
+				Err(e) if e.kind() == io::ErrorKind::InvalidFilename => {
+					why.get_or_insert(at(local)(e).to_string());
+				}
 				result => result.map_err(at(local))?,
 			}
 			continue;
@@ -130,39 +273,103 @@ pub fn fetch(
 			progress(path.as_str(), Progress { done, total });
 		};
 		report(0);
-		match receive(vita, path, local, agreed(local), &mut report) {
-			Ok(()) => {}
+		let name = name(local);
+		let got = match local.symlink_metadata() {
+			Ok(meta) if answer.skip => Ok(Some((&meta).into())),
+			_ => receive(vita, path, local, answer.agreed(&name), &mut report),
+		};
+		match got {
+			Ok(None) => {
+				written.push(local.as_path());
+				once += usize::from(entry.modified.is_none() && !twice(path, entry.size));
+			}
+			Ok(Some(_)) if answer.skip => kept += 1,
 			// Somebody wrote it meanwhile, and nobody was asked about it.
-			Err(vita_formats::Error::Vita(Error::AlreadyExists(file))) => came.push(file),
+			Ok(Some(old)) => came.push(Clash {
+				name,
+				old,
+				new: entry.into(),
+			}),
 			// Only this file. The others are still worth having.
 			Err(
-				vita_formats::Error::Invalid(why)
-				| vita_formats::Error::Vita(Error::NotFound(why) | Error::Refused(why) | Error::Protocol(why)),
-			) if all > 1 => failed.push(why),
+				vita_formats::Error::Invalid(first)
+				| vita_formats::Error::Vita(Error::NotFound(first) | Error::Refused(first) | Error::Protocol(first)),
+			) if all > 1 => {
+				failed += 1;
+				why.get_or_insert(first);
+			}
+			Err(vita_formats::Error::Io(e)) if all > 1 && e.kind() == io::ErrorKind::InvalidFilename => {
+				failed += 1;
+				why.get_or_insert(e.to_string());
+			}
 			Err(e) => return Err(e),
 		}
 		before = before.saturating_add(entry.size);
 	}
-	let left_out = text::left_out(secret, &strange);
-	came.sort();
-	Ok(match failed.first() {
-		Some(first) => {
-			let failed = text::partly_copied(failed.len() + came.len(), all, &text::short(first));
-			Step::Failed(format!("{failed} {left_out}").trim_end().to_owned())
+	let folders: HashSet<_> = plan.iter().filter_map(|(_, _, local)| local.parent()).collect();
+	settle(&written, &folders.into_iter().collect::<Vec<_>>())?;
+	let more = text::sentences([&text::kept(kept), &left_out, &text::read_once(once)]);
+	Ok(match why {
+		Some(why) => {
+			let failed = text::partly_copied(failed + came.len(), all, &text::short(&why));
+			Step::Failed(text::sentences([&failed, &more]))
 		}
-		None if came.is_empty() => Step::Done(left_out),
-		None => Step::Came(came),
+		None => over(came, more),
 	})
 }
 
-/// Copy one file under a temporary name beside `to`, and rename it when it is whole.
+/// How a transfer ends: with a question about the files that came while it ran, or without one.
+pub fn over(mut came: Vec<Clash>, more: String) -> Step {
+	if came.is_empty() {
+		return Step::Done(more);
+	}
+	came.sort_by(|a, b| a.name.cmp(&b.name));
+	Step::Exists(Found {
+		files: came,
+		came: true,
+		more,
+		..Found::default()
+	})
+}
+
+fn is_empty(folder: &Path) -> bool {
+	fs::read_dir(folder).is_ok_and(|mut entries| entries.next().is_none())
+}
+
+/// Wait until these files are on the disk, with their names in these folders. Before that a power cut can take them.
+fn settle(files: &[&Path], folders: &[&Path]) -> Result<(), vita_formats::Error> {
+	let sync = |paths: &[&Path], open: fn(&Path) -> io::Result<File>| {
+		let next = AtomicUsize::new(0);
+		let some = || {
+			while let Some(path) = paths.get(next.fetch_add(1, Ordering::Relaxed)) {
+				open(path).and_then(|file| file.sync_all()).map_err(at(path))?;
+			}
+			Ok::<_, vita_formats::Error>(())
+		};
+		thread::scope(|scope| {
+			let threads: Vec<_> = (0..paths.len().min(SYNCS)).map(|_| scope.spawn(some)).collect();
+			let mut results = threads
+				.into_iter()
+				.map(|thread| thread.join().expect("nothing in it panics"));
+			results.try_for_each(|result| result)
+		})
+	};
+	// Windows does this only for a file that is open for writing.
+	sync(files, |file| OpenOptions::new().write(true).open(file))?;
+	// Not every system can do it for a folder.
+	let _ = sync(folders, |folder| File::open(folder));
+	Ok(())
+}
+
+/// Copy one file under a temporary name beside `to`, and rename it when it is whole. When another file is there than the
+/// one that the user agreed to replace, that one stays, and is the answer.
 fn receive(
 	vita: &mut dyn Vita,
 	from: &VitaPath,
 	to: &Path,
-	replace: bool,
+	replace: Option<&Clash>,
 	report: &mut dyn FnMut(u64),
-) -> Result<(), vita_formats::Error> {
+) -> Result<Option<Stamp>, vita_formats::Error> {
 	static NEXT: AtomicU32 = AtomicU32::new(0);
 	let (part, mut file) = loop {
 		let n = NEXT.fetch_add(1, Ordering::Relaxed);
@@ -181,21 +388,27 @@ fn receive(
 		}
 	}
 	let result = result.and_then(|()| {
-		if replace {
+		if replace.is_some() {
 			file.sync_all().map_err(at(to))?;
 		}
 		// Windows does not rename an open file.
 		drop(file);
 		// Somebody may have written one meanwhile.
-		if !replace && to.symlink_metadata().is_ok() {
-			return Err(Error::AlreadyExists(to.display().to_string()).into());
+		let there = to.symlink_metadata().ok().map(|meta| Stamp::from(&meta));
+		match there {
+			Some(there) if !replace.is_some_and(|seen| seen.old.is(&there)) => Ok(Some(there)),
+			_ => fs::rename(&part, to).map_err(at(to)).map(|()| None),
 		}
-		fs::rename(&part, to).map_err(at(to))
 	});
-	if result.is_err() {
+	if !matches!(result, Ok(None)) {
 		let _ = fs::remove_file(&part);
 	}
 	result
+}
+
+/// Whether a file without a time is read again to see that nobody wrote it meanwhile.
+fn twice(path: &VitaPath, size: u64) -> bool {
+	size <= TWICE || VitaPath::parse("ux0:user").is_ok_and(|saves| within(path, &saves))
 }
 
 /// Write the whole file from its start. When it changed on the way, that is [`vita_formats::Error::Invalid`].
@@ -205,14 +418,19 @@ fn whole(
 	file: &mut File,
 	report: &mut dyn FnMut(u64),
 ) -> Result<(), vita_formats::Error> {
-	use std::io::Seek;
-
 	file.set_len(0)?;
 	file.rewind()?;
 	let before = vita.stat(from)?;
-	let read = vita.read(from, 0, before.size, &mut Counted { file, done: 0, report });
+	let mut read = vita.read(from, 0, before.size, &mut Counted { file, done: 0, report });
+	let mut same = true;
+	if read.is_ok() && before.modified.is_none() && twice(from, before.size) {
+		file.rewind()?;
+		let mut again = Compared { file, same };
+		read = vita.read(from, 0, before.size, &mut again);
+		same = again.same;
+	}
 	let after = vita.stat(from)?;
-	let same = (before.size, before.modified) == (after.size, after.modified);
+	let same = same && (before.size, before.modified) == (after.size, after.modified);
 	match read {
 		Ok(got) if same && got == before.size => Ok(()),
 		Ok(_) => Err(invalid(text::changes(from.as_str()))),
@@ -237,6 +455,24 @@ impl Write for Counted<'_> {
 
 	fn flush(&mut self) -> io::Result<()> {
 		self.file.flush()
+	}
+}
+
+/// Compares what comes with what is in the file.
+struct Compared<'a> {
+	file: &'a mut File,
+	same: bool,
+}
+
+impl Write for Compared<'_> {
+	fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+		let mut there = vec![0; data.len()];
+		self.same = self.same && self.file.read_exact(&mut there).is_ok() && there == data;
+		Ok(data.len())
+	}
+
+	fn flush(&mut self) -> io::Result<()> {
+		Ok(())
 	}
 }
 

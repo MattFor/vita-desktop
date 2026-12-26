@@ -365,9 +365,14 @@ impl App {
 			}
 			Do::Open => self.open_entry(),
 			Do::Copy => {
-				let readable = self.files.chosen().filter(|item| item.unreadable().is_none());
-				let from = readable.filter_map(named).collect();
-				self.transfers.pick(Pick::Target(from));
+				let folder = self.files.path();
+				let strange = self.files.chosen().filter(|item| item.path.is_none());
+				let download = Download {
+					from: self.files.chosen().filter_map(named).collect(),
+					strange: strange.map(|item| format!("{folder}/{}", item.label)).collect(),
+					..Download::default()
+				};
+				self.transfers.pick(Pick::Target(download));
 			}
 			Do::Send => {
 				let to = self.files.history.path().clone();
@@ -633,8 +638,7 @@ impl App {
 				let download = Download {
 					from: vec![(path, name)],
 					to,
-					replace: Vec::new(),
-					only: false,
+					..Download::default()
 				};
 				self.queue(label, glyph, Work::Fetch(download, after));
 			}
@@ -642,15 +646,10 @@ impl App {
 		}
 	}
 
-	/// Copy entries into the folder that the user chose.
-	pub fn fetch(&mut self, from: Vec<(VitaPath, String)>, to: PathBuf) {
-		let names = text::names(from.iter().map(|(path, _)| path.name()));
-		let download = Download {
-			from,
-			to,
-			replace: Vec::new(),
-			only: false,
-		};
+	/// Copy entries to this computer, into the folder that the user chose.
+	pub fn fetch(&mut self, download: Download) {
+		let names: Vec<_> = download.open().map(|(path, _)| path.name()).collect();
+		let names = text::names(names.into_iter());
 		self.queue(names, Glyph::Fetch, Work::Fetch(download, After::Keep));
 	}
 
@@ -708,7 +707,10 @@ impl App {
 	/// Files were let go on the tab. The window library does not tell where, but the pointer moves right after it.
 	pub fn drop_into(&mut self, ctx: &Context, paths: Vec<PathBuf>) {
 		if !paths.is_empty() {
-			self.files.dropped = Some((paths, Instant::now()));
+			// The pointer did not move since the files that wait, so all of them were let go in one place.
+			let (mut all, _) = self.files.dropped.take().unwrap_or((Vec::new(), Instant::now()));
+			all.extend(paths);
+			self.files.dropped = Some((all, Instant::now()));
 			return ctx.request_repaint_after(DROP);
 		}
 		let Some((_, since)) = &self.files.dropped else { return };

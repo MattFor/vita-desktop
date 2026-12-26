@@ -1,5 +1,7 @@
 //! The Transfers tab: files and packages on their way, and what is being deleted.
 
+use std::collections::HashSet;
+use std::iter::successors;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -14,15 +16,17 @@ use vita_link::VitaPath;
 
 use super::kit::{self, Flow, Glyph, Kind};
 use super::look::{self, board};
-use super::questions::{Doomed, Question, There};
+use super::questions::{Choice, Doomed, Question, clashes};
 use super::{App, Event, Tab, open};
-use crate::console::files::{Download, Removal};
+use crate::console::files::{Answer, Download, Removal};
 use crate::console::{Id, Job, Package, Step, Upload};
 use crate::files::{Copies, Tally};
 use crate::text;
 
 /// How often the daemon is asked.
 const ASK: Duration = Duration::from_secs(3);
+/// How many of the files that exist a row lists.
+const SHOWN: usize = 3;
 
 /// What to choose in the system's file dialog.
 pub enum Pick {
@@ -30,8 +34,8 @@ pub enum Pick {
 	Files(Option<VitaPath>),
 	Folder(Option<VitaPath>),
 	Package,
-	/// The folder on this computer for these, each with its name there.
-	Target(Vec<(VitaPath, String)>),
+	/// The folder on this computer for this copy.
+	Target(Download),
 }
 
 /// What to do with a copy once it is on this computer.
@@ -56,7 +60,7 @@ impl Work {
 	fn count(&self) -> usize {
 		match self {
 			Self::Send(_) | Self::Install(_) => 1,
-			Self::Fetch(download, _) => download.from.len(),
+			Self::Fetch(download, _) => download.open().count(),
 			Self::Delete(removal) => removal.paths.len(),
 		}
 	}
@@ -161,9 +165,7 @@ impl Transfers {
 	pub fn forget_questions(&mut self) -> bool {
 		let mut asked = false;
 		for transfer in &mut self.rows {
-			if let Some(Step::Exists(_) | Step::Came(_) | Step::Recount(_) | Step::Unsafe(_) | Step::Ask(_)) =
-				transfer.step
-			{
+			if let Some(Step::Exists(_) | Step::Recount(_) | Step::Unsafe(_) | Step::Ask(_)) = transfer.step {
 				transfer.step = Some(Step::Failed(text::OTHER_CONNECTION.to_owned()));
 				asked = true;
 			}
@@ -176,14 +178,58 @@ impl Transfers {
 			transfer.cancel.store(true, Ordering::Relaxed);
 		}
 	}
+
+	/// Why these must stay on the console: they, or something above or below them, were to be copied to this computer, and
+	/// the copy is not whole. A later copy that is whole settles that.
+	pub fn uncopied(&self, paths: &[VitaPath]) -> Option<String> {
+		let doomed: HashSet<_> = paths.iter().map(folded).collect();
+		self.rows.iter().find_map(|transfer| {
+			let Work::Fetch(download, after) = &transfer.work else {
+				return None;
+			};
+			let keep = *after == After::Keep;
+			let why = match transfer.step {
+				None | Some(Step::Runs(..)) => text::copy_runs(&transfer.name),
+				Some(Step::Exists(_)) => text::copy_asks(&transfer.name),
+				Some(Step::Failed(_) | Step::Cancelled) if keep => text::copy_failed(&transfer.name),
+				_ => return None,
+			};
+			let copied: HashSet<_> = download.from.iter().map(|(path, _)| folded(path)).collect();
+			let later = self.rows.iter().filter(|later| later.id > transfer.id);
+			let whole: HashSet<_> = later
+				.filter_map(|later| match (&later.work, &later.step) {
+					(Work::Fetch(download, After::Keep), Some(Step::Done(_))) => Some(&download.from),
+					_ => None,
+				})
+				.flatten()
+				.map(|(path, _)| folded(path))
+				.collect();
+			let above = download
+				.from
+				.iter()
+				.map(|(path, _)| path)
+				.filter(|path| under(path, &doomed));
+			let mut both = paths.iter().filter(|path| under(path, &copied)).chain(above);
+			both.any(|path| !under(path, &whole)).then_some(why)
+		})
+	}
+}
+
+fn folded(path: &VitaPath) -> String {
+	path.as_str().to_lowercase()
+}
+
+/// Whether this path, or a folder that it is in, is one of these.
+fn under(path: &VitaPath, tops: &HashSet<String>) -> bool {
+	successors(Some(path.clone()), VitaPath::parent).any(|path| tops.contains(&folded(&path)))
 }
 
 /// What a click on a row asks for.
 enum Act {
 	Cancel,
 	Again,
-	Replace,
-	Forget,
+	/// The answer about files that exist.
+	Answer(Choice),
 }
 
 impl App {
@@ -207,8 +253,7 @@ impl App {
 						from: path.clone(),
 						folder,
 						create,
-						replace: Vec::new(),
-						only: false,
+						answer: Answer::default(),
 						accepted: false,
 					};
 					self.queue(file_name(&path), glyph, Work::Send(upload));
@@ -279,8 +324,8 @@ impl App {
 	fn again(&mut self, id: Id) {
 		let Some(transfer) = self.transfers.get(id) else { return };
 		match &mut transfer.work {
-			Work::Send(upload) => (upload.replace, upload.only, upload.accepted) = (Vec::new(), false, false),
-			Work::Fetch(download, _) => (download.replace, download.only) = (Vec::new(), false),
+			Work::Send(upload) => (upload.answer, upload.accepted) = (Answer::default(), false),
+			Work::Fetch(download, _) => download.answer = Answer::default(),
 			Work::Install(package) => (package.installed, package.findings) = (None, Vec::new()),
 			Work::Delete(removal) => {
 				let paths = removal.paths.clone();
@@ -304,24 +349,24 @@ impl App {
 		}
 	}
 
-	/// The user said whether the files that a transfer found are replaced.
-	pub fn replace(&mut self, id: Id, yes: bool) {
+	/// The user said what becomes of the files that a transfer found.
+	pub fn replace(&mut self, id: Id, choice: Choice) {
 		let Some(transfer) = self.transfers.get(id) else { return };
-		if !yes {
-			// All others are there.
-			let step = match &transfer.step {
-				Some(Step::Came(paths)) => Step::Done(text::kept(paths.len())),
-				_ => Step::Cancelled,
-			};
+		let Some(Step::Exists(found)) = &transfer.step else {
+			return;
+		};
+		if found.came && choice != Choice::Yes {
+			let left = text::kept(found.files.len());
+			let step = Step::Done(text::sentences([&left, &found.more]));
 			return self.step(id, step);
 		}
-		if let (
-			Work::Send(Upload { replace, only, .. }) | Work::Fetch(Download { replace, only, .. }, _),
-			Some(step @ (Step::Exists(paths) | Step::Came(paths))),
-		) = (&mut transfer.work, &transfer.step)
-		{
-			replace.clone_from(paths);
-			*only = matches!(step, Step::Came(_));
+		// It can be asked together with another one that has more files.
+		let nothing = choice == Choice::Skip && found.others == 0;
+		if choice == Choice::No || nothing {
+			return self.step(id, Step::Cancelled);
+		}
+		if let Work::Send(Upload { answer, .. }) | Work::Fetch(Download { answer, .. }, _) = &mut transfer.work {
+			*answer = Answer::new(found, choice == Choice::Skip);
 		}
 		self.start(id);
 	}
@@ -330,7 +375,7 @@ impl App {
 		let Some(transfer) = self.transfers.get(id) else { return };
 		let (name, count) = (transfer.name.clone(), transfer.work.count());
 		let (mut file, mut package, mut opens, mut changed) = (None, None, None, Vec::new());
-		let there = there(&transfer.work, &step);
+		let here = is_here(&transfer.work);
 		let message = match (&step, &transfer.work) {
 			(Step::Runs(..), _) => None,
 			(Step::Done(more), Work::Send(_)) => Some(format!("{} {more}", text::sent(&name)).trim_end().to_owned()),
@@ -356,7 +401,7 @@ impl App {
 			(Step::Done(more), Work::Delete(_)) => {
 				Some(format!("{} {more}", text::deleted(&name, count)).trim_end().to_owned())
 			}
-			(Step::Exists(paths) | Step::Came(paths), _) => Some(there.words(paths)),
+			(Step::Exists(found), _) => Some(text::exists(found, here)),
 			(Step::Recount(_), _) => Some(text::RECOUNT.to_owned()),
 			(Step::Unsafe(_), _) => Some(text::unsafe_programs(&name)),
 			(Step::Ask(_), _) => Some(text::not_installed_yet(&name)),
@@ -373,9 +418,7 @@ impl App {
 			}
 		}
 		match &step {
-			Step::Exists(paths) | Step::Came(paths) if self.tab == Tab::Files => {
-				self.ask_to_replace(id, paths.clone(), there);
-			}
+			Step::Exists(found) if self.tab == Tab::Files => self.ask_to_replace(id, found.clone(), here),
 			Step::Recount(tally) => {
 				if let Work::Delete(removal) = &transfer.work {
 					let doomed = Doomed::again(id, removal.paths.clone(), *tally);
@@ -516,8 +559,7 @@ impl App {
 				}
 			}
 			Act::Again => self.again(id),
-			Act::Replace => self.replace(id, true),
-			Act::Forget => self.transfers.rows.retain(|t| t.id != id),
+			Act::Answer(choice) => self.replace(id, choice),
 		}
 	}
 
@@ -591,13 +633,9 @@ fn file_name(path: &Path) -> String {
 	text::name(&path.file_name().unwrap_or(path.as_os_str()).to_string_lossy())
 }
 
-/// Where the files are that a transfer found.
-fn there(work: &Work, step: &Step) -> There {
-	match (step, work) {
-		(Step::Came(_), _) => There::Meanwhile,
-		(_, Work::Fetch(..)) => There::Here,
-		_ => There::OnTheVita,
-	}
+/// Whether its files come to this computer.
+fn is_here(work: &Work) -> bool {
+	matches!(work, Work::Fetch(..))
 }
 
 /// The window library does not take files that are dropped under Wayland.
@@ -631,9 +669,11 @@ fn sides(ui: &mut Ui, text: impl FnOnce(&mut Ui), buttons: impl FnOnce(&mut Ui))
 fn row(ui: &mut Ui, transfer: &Transfer) -> Option<Act> {
 	let mut act = None;
 	let mut offer = |ui: &mut Ui, kind, name: &str, what| {
-		if kit::button(ui, kind, true, Button::new(name)).clicked() {
+		let button = kit::button(ui, kind, true, Button::new(name));
+		if button.clicked() {
 			act = Some(what);
 		}
+		button
 	};
 	let name = &transfer.name;
 	entry(ui, transfer.glyph, |ui| {
@@ -655,8 +695,10 @@ fn row(ui: &mut Ui, transfer: &Transfer) -> Option<Act> {
 						}));
 					}
 					Some(Step::Done(more)) => drop(ui.label(dim(format!("{} {more}", text::DONE)))),
-					Some(step @ (Step::Exists(paths) | Step::Came(paths))) => {
-						ui.label(there(&transfer.work, step).words(paths));
+					Some(Step::Exists(found)) => {
+						let here = is_here(&transfer.work);
+						ui.label(text::exists(found, here));
+						clashes(ui, &found.files, here, SHOWN);
 					}
 					Some(Step::Recount(_)) => drop(ui.label(text::RECOUNT)),
 					Some(Step::Unsafe(_)) => drop(ui.label(text::unsafe_programs(name))),
@@ -674,12 +716,25 @@ fn row(ui: &mut Ui, transfer: &Transfer) -> Option<Act> {
 				}
 			},
 			|ui| match &transfer.step {
-				None | Some(Step::Runs(..)) => offer(ui, Kind::Plain, text::CANCEL, Act::Cancel),
-				Some(Step::Exists(paths) | Step::Came(paths)) => {
-					offer(ui, Kind::Plain, text::SKIP, Act::Forget);
-					offer(ui, Kind::Gold, &text::replace(paths.len()), Act::Replace);
+				None | Some(Step::Runs(..)) => drop(offer(ui, Kind::Plain, text::CANCEL, Act::Cancel)),
+				// The harmless answer takes the place of the button that ended the transfer.
+				Some(Step::Exists(found)) => {
+					if !found.came {
+						offer(ui, Kind::Plain, text::CANCEL, Act::Answer(Choice::No));
+					}
+					if found.came || found.can_skip() {
+						offer(ui, Kind::Plain, text::SKIP, Act::Answer(Choice::Skip)).on_hover_text(text::SKIP_HINT);
+					}
+					let yes = if found.files.is_empty() {
+						text::ADD_NOW
+					} else {
+						text::REPLACE_NOW
+					};
+					offer(ui, Kind::Gold, yes, Act::Answer(Choice::Yes));
 				}
-				Some(Step::Cancelled | Step::Failed(_)) => offer(ui, Kind::Plain, text::TRY_AGAIN, Act::Again),
+				Some(Step::Cancelled | Step::Failed(_)) => {
+					offer(ui, Kind::Plain, text::TRY_AGAIN, Act::Again);
+				}
 				Some(Step::Done(_) | Step::Recount(_) | Step::Unsafe(_) | Step::Ask(_)) => {}
 			},
 		);

@@ -5,7 +5,7 @@ use std::sync::atomic::AtomicUsize;
 use vita_link::sim::State;
 use vita_link::{Access, Entry, Info, Link};
 
-use super::files::tests::{Happens, moody, moody_on};
+use super::files::tests::{Happens, asks, moody, moody_on, names};
 use super::*;
 use crate::demo;
 
@@ -212,9 +212,17 @@ fn upload(from: &Path) -> Upload {
 		from: from.to_owned(),
 		folder: "ux0:data/from_pc".parse().unwrap(),
 		create: true,
-		replace: Vec::new(),
-		only: false,
+		answer: Answer::default(),
 		accepted: false,
+	}
+}
+
+impl Bench {
+	/// Send this with the answer to everything that it asks.
+	fn send_over(&self, mut upload: Upload, skip: bool) -> Step {
+		let found = asks(self.send(upload.clone()));
+		upload.answer = Answer::new(&found, skip);
+		self.send(upload)
 	}
 }
 
@@ -260,14 +268,23 @@ fn asks_before_it_replaces_a_file() {
 	fs::write(&file, "one").unwrap();
 	assert_eq!(bench.send(upload(&file)), done());
 	fs::write(&file, "two").unwrap();
-	assert_eq!(bench.send(upload(&file)), Step::Exists(vec![on_vita.into()]));
-	assert_eq!(bench.vita.lock().read(on_vita).unwrap(), b"one");
-	let replace = Upload {
-		replace: vec![on_vita.into()],
-		..upload(&file)
-	};
+	let read = || bench.vita.lock().read(on_vita).unwrap().to_vec();
+	let mut replace = upload(&file);
+	let found = asks(bench.send(replace.clone()));
+	assert_eq!(
+		(names(&found), found.others, found.again),
+		(vec!["notes.txt"], 0, false)
+	);
+	assert_eq!(read(), b"one");
+	// Somebody plays on. The answer was about the file before that.
+	replace.answer = Answer::new(&found, false);
+	bench.write(on_vita, b"an hour of play");
+	let found = asks(bench.send(replace.clone()));
+	assert_eq!((found.again, found.files[0].old.size), (true, 15));
+	assert_eq!(read(), b"an hour of play");
+	replace.answer = Answer::new(&found, false);
 	assert_eq!(bench.send(replace), done());
-	assert_eq!(bench.vita.lock().read(on_vita).unwrap(), b"two");
+	assert_eq!(read(), b"two");
 	let missing = bench.send(upload(&dir.path().join("none")));
 	assert!(
 		matches!(&missing, Step::Failed(why) if why.contains("none")),
@@ -289,7 +306,10 @@ fn a_program_that_can_brick_the_console_is_never_sent() {
 		for accepted in [false, true] {
 			let step = bench.send(Upload {
 				folder: "ux0:app/DEMO00001".parse().unwrap(),
-				replace: vec!["ux0:app/DEMO00001/eboot.bin".into()],
+				answer: Answer {
+					skip: true,
+					..Answer::default()
+				},
 				accepted,
 				..upload(from)
 			});
@@ -723,24 +743,127 @@ fn counts_every_file_that_an_upload_would_replace() {
 	}
 	assert_eq!(bench.send(upload(&folder)), done());
 	fs::write(folder.join("new.bin"), "two").unwrap();
-	let paths = ["a.bin", "b.bin", "deep/c.bin"].map(|name| format!("ux0:data/from_pc/saves/{name}"));
-	assert_eq!(bench.send(upload(&folder)), Step::Exists(paths.to_vec()));
+	let found = asks(bench.send(upload(&folder)));
+	assert_eq!(names(&found), ["saves/a.bin", "saves/b.bin", "saves/deep/c.bin"]);
+	assert_eq!((found.folders.as_slice(), found.others), (&["saves".to_owned()][..], 1));
 	assert!(
 		!bench.has("ux0:data/from_pc/saves/new.bin"),
 		"a part was sent before the question"
 	);
 	// Agreed to fewer files than there are now.
-	let two = Upload {
-		replace: paths[..2].to_vec(),
-		..upload(&folder)
-	};
-	assert_eq!(bench.send(two), Step::Exists(paths.to_vec()));
-	let all = Upload {
-		replace: paths.to_vec(),
-		..upload(&folder)
-	};
-	assert_eq!(bench.send(all), done());
+	let mut two = upload(&folder);
+	two.answer = Answer::new(&found, false);
+	two.answer.replace.truncate(2);
+	assert_eq!(names(&asks(bench.send(two))), names(&found));
+	assert_eq!(bench.send_over(upload(&folder), false), done());
 	assert!(bench.has("ux0:data/from_pc/saves/new.bin"));
+}
+
+#[test]
+fn skip_sends_the_files_that_are_not_there() {
+	let bench = Bench::new();
+	let dir = tempfile::tempdir().unwrap();
+	let folder = dir.path().join("saves");
+	fs::create_dir(&folder).unwrap();
+	fs::write(folder.join("a.bin"), "one").unwrap();
+	assert_eq!(bench.send(upload(&folder)), done());
+	fs::write(folder.join("a.bin"), "two").unwrap();
+	fs::write(folder.join("new.bin"), "two").unwrap();
+	assert_eq!(bench.send_over(upload(&folder), true), Step::Done(text::kept(1)));
+	let read = |name: &str| {
+		bench
+			.vita
+			.lock()
+			.read(&format!("ux0:data/from_pc/saves/{name}"))
+			.unwrap()
+			.to_vec()
+	};
+	assert_eq!([read("a.bin"), read("new.bin")], [b"one", b"two"]);
+}
+
+#[test]
+fn asks_before_it_adds_to_a_folder_of_the_console() {
+	let bench = Bench::new();
+	let dir = tempfile::tempdir().unwrap();
+	let folder = dir.path().join("saves");
+	fs::create_dir_all(folder.join("deep")).unwrap();
+	fs::write(folder.join("deep/new.bin"), "new").unwrap();
+	let path = "ux0:data/from_pc/saves";
+	for folder in ["ux0:data/from_pc", path] {
+		bench.vita.lock().mkdir(folder).unwrap();
+	}
+	// An empty one is nobody's.
+	assert_eq!(bench.send(upload(&folder)), done());
+	bench.vita.lock().remove(&format!("{path}/deep/new.bin")).unwrap();
+	bench.write(&format!("{path}/last year"), b"old");
+	let found = asks(bench.send(upload(&folder)));
+	assert_eq!((found.folders.as_slice(), found.others), (&["saves".to_owned()][..], 1));
+	assert!(found.files.is_empty() && !bench.has(&format!("{path}/deep/new.bin")));
+	assert_eq!(bench.send_over(upload(&folder), false), done());
+	assert!(bench.has(&format!("{path}/deep/new.bin")) && bench.has(&format!("{path}/last year")));
+}
+
+/// The console has the order to install already when the user cancels, or when the connection breaks.
+#[test]
+fn an_installation_that_can_go_on_is_not_called_cancelled() {
+	for cancels in [true, false] {
+		let vita = State::new();
+		demo::fill(&vita);
+		let (backend, cancel) = (vita.clone(), flag());
+		let late = cancel.clone();
+		let connect: Connect = Box::new(move |_| {
+			let late = late.clone();
+			Ok(demo::device(&backend, Link::Net, move |line, reply| {
+				if !line.starts_with("promote") {
+					return reply;
+				}
+				late.store(cancels, Ordering::Relaxed);
+				if cancels {
+					reply
+				} else {
+					Err(Error::Disconnected("asleep".into()))
+				}
+			}))
+		});
+		let bench = Bench::with(vita, connect);
+		bench.ready();
+		let dir = tempfile::tempdir().unwrap();
+		let new = package(dir.path(), "DEMO00001", "09.99", &demo::module("SceLibKernel", 1));
+		let seen = bench.inspect(&new).unwrap();
+		bench.console.send(Job::Install(1, seen, cancel));
+		assert_eq!(bench.end(), Step::Failed(text::MAY_INSTALL.into()), "{cancels}");
+		bench.wait(|r| matches!(r, Report::Apps(_)).then_some(()));
+		assert_eq!(bench.inspect(&new).unwrap().installed.unwrap(), "09.99");
+	}
+}
+
+/// The panel was turned off on the first console. Nobody asked for it on the second one.
+#[test]
+fn the_next_console_keeps_its_panel_on() {
+	let (first, second, gone) = (State::new(), State::new(), flag());
+	let (a, b, away) = (first.clone(), second.clone(), gone.clone());
+	let connect: Connect = Box::new(move |_| {
+		if away.load(Ordering::Relaxed) {
+			return Ok(demo::device(&b, Link::Net, |_, reply| reply));
+		}
+		let away = away.clone();
+		Ok(Box::new(moody(&a, move |_, _| match away.load(Ordering::Relaxed) {
+			true => Err(Error::Disconnected("it went".into())),
+			false => Ok(()),
+		})))
+	});
+	let bench = Bench::with(first, connect);
+	bench.ready();
+	bench.console.send(Job::Dark(true));
+	bench.wait(|r| (r == Report::Dark(true)).then_some(()));
+	gone.store(true, Ordering::Relaxed);
+	bench.console.look(false);
+	bench.wait(|r| matches!(r, Report::Port(_, 0)).then_some(()));
+	bench.console.look(false);
+	bench.wait(|r| (r == Report::Dark(false)).then_some(()));
+	bench.ready();
+	let asked = second.lock().commands.join("; ");
+	assert!(!asked.contains("panel off"), "{asked}");
 }
 
 #[test]
@@ -977,12 +1100,15 @@ fn a_console_on_wifi_is_tried_again_only_when_somebody_asks() {
 	awake.store(true, Ordering::Relaxed);
 	bench.console.send(Job::Connect(Target::Wifi(here)));
 	bench.ready();
+	bench.console.send(Job::Dark(true));
 	bench.console.send(Job::Unlock);
 	bench.console.send(Job::Connect(Target::Usb));
-	assert_eq!(
-		bench.wait(|r| matches!(r, Report::Done(_)).then_some(r)),
-		Report::Done(text::UNLOCKED.into())
-	);
+	for done in [text::PANEL_DARK, text::UNLOCKED] {
+		assert_eq!(
+			bench.wait(|r| matches!(r, Report::Done(_)).then_some(r)),
+			Report::Done(done.into())
+		);
+	}
 	bench.wait(|r| (r == Report::Port(Port::Unknown, 0)).then_some(()));
 	assert!(bench.commands().ends_with("panel on"), "{}", bench.commands());
 	assert_eq!(bench.answer(Job::Unlock), text::NOT_CONNECTED);
@@ -1167,8 +1293,7 @@ fn work_for_a_console_that_went_away_is_not_done_on_the_next_one() {
 	let download = Download {
 		from: vec![(path("big"), "big".to_owned())],
 		to: dir.path().to_owned(),
-		replace: Vec::new(),
-		only: false,
+		..Download::default()
 	};
 	bench.console.send(Job::Fetch(7, download, flag()));
 	let removal = Removal { paths, tally };
@@ -1226,22 +1351,37 @@ fn an_upload_replaces_only_the_files_that_the_user_agreed_to() {
 	fs::create_dir(&tree).unwrap();
 	names.iter().for_each(|name| fs::write(tree.join(name), "new").unwrap());
 	let read = |path: &str| bench.vita.lock().read(path).unwrap().to_vec();
+	let folder = "ux0:data".parse().unwrap();
 	let mut agreed = Upload {
-		folder: "ux0:data".parse().unwrap(),
-		replace: vec![target(names[0])],
+		folder,
 		..upload(&tree)
 	};
-	let Step::Came(came) = bench.send(agreed.clone()) else {
-		panic!("nothing came")
-	};
-	assert!(!came.is_empty() && came.is_sorted() && !came.contains(&target(names[0])));
-	for path in names.map(target) {
-		let expected: &[u8] = if came.contains(&path) { b"mine" } else { b"new" };
-		assert_eq!(read(&path), expected, "{path}");
+	agreed.answer = Answer::new(&asks(bench.send(agreed.clone())), false);
+	let found = asks(bench.send(agreed.clone()));
+	let came: Vec<_> = found.files.iter().map(|clash| clash.name.as_str()).collect();
+	assert!(found.came && !came.is_empty() && came.is_sorted() && !came.contains(&"tree/a.txt"));
+	assert!(
+		found
+			.files
+			.iter()
+			.all(|clash| (clash.old.size, clash.new.size) == (4, 3))
+	);
+	assert!(found.files.iter().all(|clash| clash.new.modified.is_some()));
+	for name in names {
+		let expected: &[u8] = if came.contains(&format!("tree/{name}").as_str()) {
+			b"mine"
+		} else {
+			b"new"
+		};
+		assert_eq!(read(&target(name)), expected, "{name}");
 	}
-	// The next answer is about those only.
-	bench.vita.lock().write(&target(names[0]), b"played".to_vec()).unwrap();
-	(agreed.replace, agreed.only) = (came, true);
+	// The next answer is about those only, and as they are.
+	bench.write(&target(names[0]), b"played");
+	bench.write(&format!("ux0:data/{}", came[0]), b"played too");
+	agreed.answer = Answer::new(&found, false);
+	let again = asks(bench.send(agreed.clone()));
+	assert!(again.came && again.files.len() == 1 && again.files[0].name == came[0]);
+	agreed.answer = Answer::new(&again, false);
 	assert_eq!(bench.send(agreed), done());
 	assert_eq!(names.map(|name| read(&target(name))), [&b"played"[..], b"new", b"new"]);
 }
@@ -1263,13 +1403,7 @@ fn a_folder_that_is_gone_is_not_created_again() {
 	);
 	assert!(!bench.has("ux0:data/from_pc"));
 	assert_eq!(bench.send(upload(&file)), done());
-	assert_eq!(
-		bench.send(Upload {
-			replace: vec!["ux0:data/from_pc/a.bin".into()],
-			..open
-		}),
-		done()
-	);
+	assert_eq!(bench.send_over(open, false), done());
 }
 
 #[test]
@@ -1347,8 +1481,7 @@ fn copies_from_the_console_and_can_be_cancelled() {
 	let download = Download {
 		from: vec![("ux0:data/big".parse().unwrap(), "big".to_owned())],
 		to: dir.path().to_owned(),
-		replace: Vec::new(),
-		only: false,
+		..Download::default()
 	};
 	let cancel = flag();
 	bench.console.send(Job::Fetch(1, download.clone(), cancel.clone()));
@@ -1357,7 +1490,7 @@ fn copies_from_the_console_and_can_be_cancelled() {
 	assert_eq!(bench.end(), Step::Cancelled);
 	assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
 	bench.console.send(Job::Fetch(1, download, flag()));
-	assert_eq!(bench.end(), done());
+	assert_eq!(bench.end(), Step::Done(text::read_once(1)));
 	assert_eq!(fs::metadata(dir.path().join("big")).unwrap().len(), 20 << 20);
 }
 

@@ -3,7 +3,7 @@
 
 pub mod files;
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, VecDeque};
 use std::fs::{self, File};
 use std::io::{self, Read, Seek, Write};
 use std::net::Ipv4Addr;
@@ -26,7 +26,7 @@ use crate::files::{Area, Item, Kind, Tally, Want, locked};
 use crate::input::{Controls, HOLD};
 use crate::state::Port;
 use crate::text;
-use files::{Count, Download, Look, Removal, at};
+use files::{Answer, Clash, Count, Download, Found, Look, Removal, Stamp, at};
 
 /// Connects to the console with this address or name, or to the one on USB.
 pub type Connect = Box<dyn FnMut(Option<&str>) -> Result<Box<dyn Vita>, Error> + Send>;
@@ -51,7 +51,7 @@ const PAUSED: Duration = Duration::from_millis(500);
 const TRIES: u8 = 3;
 /// The most findings that go to the window, which lays all of them out in each pass. A file can have one for each of
 /// its parts.
-const FINDINGS: usize = 100;
+pub const FINDINGS: usize = 100;
 /// The time between two reports of progress.
 const REPORT: Duration = Duration::from_millis(50);
 /// Far more than an icon of 128 x 128 pixels or a `param.sfo` has.
@@ -111,19 +111,9 @@ pub struct Upload {
 	pub folder: VitaPath,
 	/// The folder is created. Without it a missing one is an error: the user saw it, and it was renamed or deleted.
 	pub create: bool,
-	/// The files on the console that the user agreed to replace, in order.
-	pub replace: Vec<String>,
-	/// Send only those. The others are there already.
-	pub only: bool,
+	pub answer: Answer,
 	/// The user saw what is unsafe about it. A file that can brick the console is refused all the same.
 	pub accepted: bool,
-}
-
-impl Upload {
-	/// Whether the user agreed to replace this file on the console.
-	fn replaces(&self, path: &str) -> bool {
-		self.replace.binary_search_by(|p| p.as_str().cmp(path)).is_ok()
-	}
 }
 
 /// What became of a transfer.
@@ -133,10 +123,8 @@ pub enum Step {
 	Runs(String, Progress),
 	/// It is done; the text says more, if there is more to say.
 	Done(String),
-	/// These files exist already, in order. Nothing was replaced.
-	Exists(Vec<String>),
-	/// These files came while it ran, in order, and were not replaced. All others are there now.
-	Came(Vec<String>),
+	/// This is there already, and the user has to decide about it. Nothing of it was replaced.
+	Exists(Found),
 	/// The files to delete are others than those that the user saw. Nothing was deleted.
 	Recount(Tally),
 	/// The user has to see the package like this first. Nothing was sent.
@@ -539,6 +527,11 @@ impl Worker {
 	fn leave(&mut self) {
 		self.controls.pause();
 		self.send_input();
+		self.light();
+	}
+
+	/// Turn the panel on again, if it is dark.
+	fn light(&mut self) {
 		if self.is_dark()
 			&& let Some(vita) = &mut self.vita
 			&& vita.run(&[Command::Panel(true)]).is_ok()
@@ -567,12 +560,14 @@ impl Worker {
 		};
 		let connected = (self.connect)(address.as_deref()).map(|mut vita| (vita.info(), vita));
 		let error = match connected {
-			Ok((Ok(mut info), mut vita)) => {
+			Ok((Ok(mut info), vita)) => {
 				info.companion = text::short(&info.companion);
-				if self.is_dark() {
-					let _ = vita.run(&[Command::Panel(false)]);
-				}
 				self.vita = Some(vita);
+				if self.is_dark() {
+					// It can be another console, and nobody asked for a dark panel on that one.
+					self.light();
+					(self.report)(Report::Dark(self.is_dark()));
+				}
 				self.tell_port(Port::Ready(info));
 				return self.start_input();
 			}
@@ -878,9 +873,16 @@ impl Worker {
 					if let Ok(app) = now.id.parse() {
 						end_app(vita, &app);
 					}
+					let mut watched = Watched::new(vita, None);
 					// Never a package that can brick the console.
-					vita_formats::install(vita, &vpk, false, progress)?;
-					Ok(Step::Done(String::new()))
+					match vita_formats::install(&mut watched, &vpk, false, progress) {
+						Err(vita_formats::Error::Vita(Error::Cancelled | Error::Disconnected(_)))
+							if watched.promoted =>
+						{
+							Ok(Step::Failed(text::MAY_INSTALL.to_owned()))
+						}
+						result => result.map(|_| Step::Done(String::new())),
+					}
 				});
 				(self.report)(Report::Step(id, step));
 				self.jobs.push_back((self.number, Job::Apps));
@@ -1124,34 +1126,69 @@ fn send(
 	} else if !vita.stat(&upload.folder)?.is_dir {
 		return Err(Error::NotDirectory(upload.folder.to_string()).into());
 	}
-	if !upload.only {
-		let there = existing(vita, &upload.from, &to, cancelled)?;
-		if !there.iter().all(|path| upload.replaces(path)) {
-			return Ok(Step::Exists(there));
+	let answer = &upload.answer;
+	if !answer.only {
+		let found = existing(vita, upload, &to, cancelled)?;
+		if !answer.covers(&found) {
+			return Ok(Step::Exists(Found {
+				again: *answer != Answer::default(),
+				..found
+			}));
 		}
 	}
-	let mut asks = Asks {
-		vita,
-		upload,
-		came: Vec::new(),
-	};
-	let skipped = ops::upload_tree(&mut asks, &upload.from, &to, WriteOptions::default(), progress)?;
-	if asks.came.is_empty() {
-		return Ok(Step::Done(text::skipped(&skipped)));
-	}
-	asks.came.sort();
-	Ok(Step::Came(asks.came))
+	let mut watched = Watched::new(vita, Some(upload));
+	let skipped = ops::upload_tree(&mut watched, &upload.from, &to, WriteOptions::default(), progress)?;
+	let (came, kept) = (watched.came, watched.kept);
+	let more = text::sentences([&text::kept(kept), &text::skipped(&skipped)]);
+	Ok(files::over(came, more))
 }
 
-/// A console that gets an upload. It replaces only the files that the user agreed to: another one can come at any time.
-struct Asks<'a> {
+/// The path of a file below the folder that an upload goes to.
+fn below(path: &VitaPath, folder: &VitaPath) -> String {
+	let rest = path.as_str().get(folder.as_str().len()..).unwrap_or_default();
+	rest.trim_start_matches('/').to_owned()
+}
+
+/// A console that gets files. Of an upload it replaces only what the user agreed to: another file can come at any time.
+struct Watched<'a> {
 	vita: &'a mut dyn Vita,
-	upload: &'a Upload,
-	/// The files that came, and were left as they are.
-	came: Vec<String>,
+	upload: Option<&'a Upload>,
+	/// Files that came, and were left as they are.
+	came: Vec<Clash>,
+	/// How many files were left because the user wants that.
+	kept: usize,
+	/// It was asked to install a package.
+	promoted: bool,
 }
 
-impl Vita for Asks<'_> {
+impl<'a> Watched<'a> {
+	fn new(vita: &'a mut dyn Vita, upload: Option<&'a Upload>) -> Self {
+		Self {
+			vita,
+			upload,
+			came: Vec::new(),
+			kept: 0,
+			promoted: false,
+		}
+	}
+
+	/// The file that is there now stays.
+	fn leave(&mut self, upload: &Upload, name: String, size: u64, old: &Entry) {
+		if upload.answer.skip {
+			self.kept += 1;
+			return;
+		}
+		let local = upload.from.parent().unwrap_or(&upload.from).join(&name);
+		let modified = fs::metadata(local).ok().and_then(|meta| Stamp::from(&meta).modified);
+		self.came.push(Clash {
+			name,
+			old: old.into(),
+			new: Stamp { size, modified },
+		});
+	}
+}
+
+impl Vita for Watched<'_> {
 	fn write(
 		&mut self,
 		path: &VitaPath,
@@ -1160,14 +1197,30 @@ impl Vita for Asks<'_> {
 		options: WriteOptions,
 		progress: &mut dyn FnMut(Progress),
 	) -> Result<(), Error> {
-		let overwrite = self.upload.replaces(path.as_str());
-		if self.upload.only && !overwrite {
+		let Some(upload) = self.upload else {
+			return self.vita.write(path, size, source, options, progress);
+		};
+		let name = below(path, &upload.folder);
+		let agreed = upload.answer.agreed(&name);
+		if upload.answer.only && agreed.is_none() {
 			return Ok(());
 		}
+		if let Some(seen) = agreed {
+			match self.vita.stat(path) {
+				Ok(now) if !seen.old.is(&(&now).into()) => {
+					self.leave(upload, name, size, &now);
+					return Ok(());
+				}
+				Ok(_) | Err(Error::NotFound(_)) => {}
+				Err(e) => return Err(e),
+			}
+		}
+		let overwrite = agreed.is_some();
 		let options = WriteOptions { overwrite, ..options };
 		match self.vita.write(path, size, source, options, progress) {
 			Err(Error::AlreadyExists(there)) if there == path.as_str() => {
-				self.came.push(there);
+				let now = self.vita.stat(path)?;
+				self.leave(upload, name, size, &now);
 				Ok(())
 			}
 			result => result,
@@ -1207,6 +1260,7 @@ impl Vita for Asks<'_> {
 	}
 
 	fn run(&mut self, commands: &[Command]) -> Result<String, Error> {
+		self.promoted |= commands.iter().any(|command| matches!(command, Command::Promote(_)));
 		self.vita.run(commands)
 	}
 
@@ -1219,45 +1273,56 @@ impl Vita for Asks<'_> {
 	}
 }
 
-/// The files on the console that an upload would replace, in order.
-fn existing(vita: &mut dyn Vita, from: &Path, to: &VitaPath, cancelled: &Cancel) -> Result<Vec<String>, Error> {
-	if fs::metadata(from)?.is_file() {
-		return match vita.stat(to) {
-			Ok(entry) if !entry.is_dir => Ok(vec![to.to_string()]),
-			Ok(_) | Err(Error::NotFound(_)) => Ok(Vec::new()),
-			Err(e) => Err(e),
-		};
-	}
-	let mut found = Vec::new();
-	let mut left = vec![(from.to_owned(), to.clone())];
-	while let Some((folder, target)) = left.pop() {
-		let there: HashSet<_> = match vita.list(&target) {
-			Ok(entries) => entries.into_iter().map(|e| (e.is_dir, e.name.to_lowercase())).collect(),
-			Err(Error::NotFound(_)) => continue,
+/// What is on the console where an upload goes.
+fn existing(vita: &mut dyn Vita, upload: &Upload, to: &VitaPath, cancelled: &Cancel) -> Result<Found, Error> {
+	let mut found = Found::default();
+	let clash = |target: &VitaPath, old: &Entry, new: &fs::Metadata| Clash {
+		name: below(target, &upload.folder),
+		old: old.into(),
+		new: new.into(),
+	};
+	let meta = fs::metadata(&upload.from)?;
+	if meta.is_file() {
+		match vita.stat(to) {
+			Ok(old) if !old.is_dir => found.files.push(clash(to, &old, &meta)),
+			Ok(_) | Err(Error::NotFound(_)) => found.others = 1,
 			Err(e) => return Err(e),
+		}
+		return Ok(found);
+	}
+	let mut left = vec![(upload.from.clone(), to.clone(), true)];
+	while let Some((folder, target, listed)) = left.pop() {
+		let entries = match listed.then(|| vita.list(&target)) {
+			None | Some(Err(Error::NotFound(_))) => Vec::new(),
+			Some(entries) => entries?,
 		};
+		if target == *to && !entries.is_empty() {
+			found.folders.push(to.name().to_owned());
+		}
+		let there: HashMap<_, _> = entries
+			.into_iter()
+			.map(|entry| ((entry.is_dir, entry.name.to_lowercase()), entry))
+			.collect();
 		for child in fs::read_dir(&folder)? {
 			if cancelled() {
 				return Err(Error::Cancelled);
 			}
 			let child = child?;
-			let (is_dir, name) = (child.metadata()?.is_dir(), child.file_name());
-			// The upload itself refuses a name that is not UTF-8.
-			let Some(name) = name
-				.to_str()
-				.filter(|name| there.contains(&(is_dir, name.to_lowercase())))
-			else {
+			let (meta, name) = (child.metadata()?, child.file_name());
+			// A link is not sent, and the upload itself refuses a name that is not UTF-8.
+			let Some(name) = name.to_str().filter(|_| meta.is_dir() || meta.is_file()) else {
 				continue;
 			};
 			let target = target.join(name)?;
-			if is_dir {
-				left.push((child.path(), target));
-			} else {
-				found.push(target.to_string());
+			let old = there.get(&(meta.is_dir(), name.to_lowercase()));
+			match old {
+				_ if meta.is_dir() => left.push((child.path(), target, old.is_some())),
+				Some(old) => found.files.push(clash(&target, old, &meta)),
+				None => found.others += 1,
 			}
 		}
 	}
-	found.sort();
+	found.files.sort_by(|a, b| a.name.cmp(&b.name));
 	Ok(found)
 }
 
@@ -1324,7 +1389,7 @@ fn few(mut findings: Vec<Finding>) -> Vec<Finding> {
 	}
 	findings.iter_mut().for_each(brief);
 	if let Some(last) = findings.get_mut(FINDINGS) {
-		(last.line, last.text) = (None, text::more_findings(more));
+		(last.line, last.text) = (None, text::more(more));
 	}
 	findings
 }
