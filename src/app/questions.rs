@@ -13,6 +13,7 @@ use super::transfers::Work;
 use crate::console::files::Removal;
 use crate::console::{Id, Job, Package, Step};
 use crate::files::Tally;
+use crate::state::Wifi as Choice;
 use crate::text;
 
 /// How many seconds a question shows before an answer counts. A second click or a held key is for what was there before.
@@ -36,6 +37,8 @@ pub enum Question {
 	Unsafe(Id, String, Vec<Finding>),
 	/// Quit while files are sent.
 	Quit,
+	/// Connect to a console on Wi-Fi.
+	Wifi,
 	Delete(Doomed),
 	/// Replace these files with the ones that the transfers bring, on this computer or on the console.
 	Replace(Vec<Id>, Vec<String>, bool),
@@ -129,6 +132,14 @@ impl Question {
 			),
 			Self::Restart => plain(text::RESTART_TITLE.into(), text::RESTART_TEXT.into(), text::RESTART_NOW),
 			Self::Quit => plain(text::QUIT_TITLE.into(), text::QUIT_TEXT.into(), text::QUIT),
+			Self::Wifi => Words {
+				title: text::WIFI.into(),
+				text: Vec::new(),
+				findings: &[],
+				yes: Some(text::CONNECT),
+				no: text::CANCEL,
+				kind: Kind::Gold,
+			},
 			Self::Unsafe(_, name, findings) => Words {
 				title: text::send_title(name),
 				text: vec![text::UNSAFE.into()],
@@ -291,6 +302,12 @@ impl App {
 			since: now,
 			ready: false,
 		});
+		let wifi = matches!(question, Question::Wifi);
+		let address = match self.facts.wifi {
+			Choice::On(address) if wifi => Some(address),
+			_ => None,
+		};
+		let tries = address.is_some();
 		let modal = kit::question(ctx, WidgetId::unique("question"), &words.title, |ui| {
 			for text in &words.text {
 				ui.label(text);
@@ -302,15 +319,20 @@ impl App {
 					.max_height(height)
 					.show(ui, |ui| findings(ui, words.findings));
 			}
+			let go = wifi && self.wifi.form(ui, address, first);
 			kit::answers(ui, |ui| {
 				let yes = words
 					.yes
-					.is_some_and(|yes| kit::button(ui, words.kind, true, Button::new(yes)).clicked());
+					.map(|yes| kit::button(ui, words.kind, !tries, Button::new(yes)));
 				let no = kit::plain(ui, true, words.no);
-				// The harmless answer has the focus first.
-				if ui.memory(|m| m.focused().is_none()) || first {
-					no.request_focus();
+				// The harmless answer has the focus first. All of Wi-Fi is harmless, and an empty field comes before it.
+				if ui.memory(|m| m.focused().is_none()) || first && !(wifi && self.wifi.is_empty()) {
+					yes.as_ref().filter(|_| wifi && !tries).unwrap_or(&no).request_focus();
 				}
+				if wifi {
+					self.wifi.again(ui, tries);
+				}
+				let yes = go || yes.is_some_and(|yes| yes.clicked());
 				if yes { Some(true) } else { no.clicked().then_some(false) }
 			})
 		});
@@ -323,6 +345,10 @@ impl App {
 			return ctx.request_repaint_after(Duration::from_secs_f64(READ));
 		}
 		let Some(answer) = answer else { return };
+		if wifi && answer {
+			// It stays until the console answers.
+			return self.answer_wifi();
+		}
 		self.shown = None;
 		ctx.request_repaint();
 		let Some(question) = self.questions.pop_front() else {
@@ -355,6 +381,8 @@ impl App {
 			},
 			// Its copy is not needed any more.
 			Question::Package(package, None) if !answer => self.files.copies.discard(&package.path),
+			Question::Wifi if tries => self.leave_wifi(),
+			Question::Wifi => {}
 			_ if !answer => {}
 			Question::Remove(id, _) => self.console.send(Job::Remove(id)),
 			Question::Restart => self.console.send(Job::Restart),

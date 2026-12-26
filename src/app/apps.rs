@@ -125,7 +125,7 @@ impl App {
 				Glyph::App,
 				text::NOT_CONNECTED,
 				text::APPS_OFFLINE,
-				|_| {},
+				|ui| drop(ui.horizontal_wrapped(|ui| self.wifi_buttons(ui))),
 			)),
 			Some(rows) if rows.is_empty() => drop(kit::empty(ui, Glyph::App, text::NO_APPS, "", |_| {})),
 			Some(_) => self.app_list(ui),

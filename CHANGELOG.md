@@ -22,5 +22,5 @@ picture.
 - Sending of files and folders. An existing file is replaced only after a question, and a package that can brick the
   console is not sent.
 - Checks of the cable, the plugins, the picture and the sound, each with what to do when it fails.
-- `--vita ADDRESS` for a console on Wi-Fi, without picture and sound.
+- A connection over Wi-Fi for files and applications, with a search for the console. `--vita ADDRESS` starts with it.
 - `--demo`, the app with a simulated console.

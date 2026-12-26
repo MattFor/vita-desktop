@@ -745,7 +745,9 @@ impl App {
 	pub fn files_tab(&mut self, ui: &mut Ui) {
 		let Some(info) = self.facts.info() else {
 			kit::header(ui, text::FILES, |_| {});
-			kit::empty(ui, Glyph::Folder, text::NOT_CONNECTED, text::FILES_OFFLINE, |_| {});
+			kit::empty(ui, Glyph::Folder, text::NOT_CONNECTED, text::FILES_OFFLINE, |ui| {
+				ui.horizontal_wrapped(|ui| self.wifi_buttons(ui));
+			});
 			return;
 		};
 		let partitions = info.partitions.clone();

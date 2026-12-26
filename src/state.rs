@@ -3,6 +3,7 @@
 
 pub mod usb;
 
+use std::net::Ipv4Addr;
 use std::time::{Duration, Instant};
 
 use vita_link::{Info, Link};
@@ -49,6 +50,18 @@ pub enum Port {
 	Failed(String),
 }
 
+/// The connection over Wi-Fi that the user chose in the window.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum Wifi {
+	/// The console on USB is the one.
+	#[default]
+	Off,
+	/// This address is in use, or tried.
+	On(Ipv4Addr),
+	/// Nothing answers there any more. The reason, if it is another one than silence.
+	Gone(Ipv4Addr, Option<String>),
+}
+
 /// What became of `usb video`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum VideoStart {
@@ -86,6 +99,8 @@ pub struct Facts {
 	pub camera: Camera,
 	/// VitaCompanion.
 	pub port: Port,
+	/// How it is to be reached.
+	pub wifi: Wifi,
 	/// The start of the video plugin.
 	pub video: VideoStart,
 	/// The sound.
@@ -145,6 +160,25 @@ pub enum Problem {
 	NoFfmpeg,
 	/// Connected over Wi-Fi only.
 	NetworkOnly,
+	/// This address on Wi-Fi is tried.
+	Connecting(Ipv4Addr),
+	/// Nothing answers at this address on Wi-Fi. The reason, if it is another one than silence.
+	NoAnswer(Ipv4Addr, Option<String>),
+}
+
+impl Problem {
+	/// Whether something is broken. The rest is how things are, and what could be done next.
+	pub fn is_fault(&self) -> bool {
+		!matches!(
+			self,
+			Self::NoConsole
+				| Self::StockUsb
+				| Self::CompanionOnly
+				| Self::NoSerial
+				| Self::NetworkOnly
+				| Self::Connecting(_)
+		)
+	}
 }
 
 /// One line of the list on the Set-up tab, in the order in which they are found.
@@ -258,6 +292,7 @@ impl Facts {
 			(None, Some(info)) if info.link == Link::Net => Bad(Problem::NetworkOnly),
 			// The port noticed the console before the list of USB devices did.
 			(None, Some(_)) => Open,
+			(None, None) if let Some(problem) = self.wifi() => Bad(problem),
 			(None, None) if self.played => Bad(Problem::Stopped),
 			// Over Wi-Fi there is a reason, and a cable would not help.
 			(None, None) => Bad(match &self.port {
@@ -265,6 +300,15 @@ impl Facts {
 				Port::Busy => Problem::PortBusy,
 				_ => Problem::NoConsole,
 			}),
+		}
+	}
+
+	/// What to say about a connection over Wi-Fi that does not work now.
+	fn wifi(&self) -> Option<Problem> {
+		match &self.wifi {
+			Wifi::Off => None,
+			Wifi::On(address) => Some(Problem::Connecting(*address)),
+			Wifi::Gone(address, why) => Some(Problem::NoAnswer(*address, why.clone())),
 		}
 	}
 
@@ -295,6 +339,9 @@ impl Facts {
 	fn companion(&self) -> Status {
 		if self.info().is_some() {
 			return Good;
+		}
+		if let Some(problem) = self.wifi().filter(|_| self.usb.is_some()) {
+			return Bad(problem);
 		}
 		let video = match self.usb {
 			Some(usb) if usb.product == Usb::VIDEO => {
@@ -369,6 +416,7 @@ mod tests {
 
 	const VIDEO: Option<Usb> = Some(Usb::new(Usb::VIDEO, 0x0101));
 	const COMPANION: Option<Usb> = Some(Usb::new(Usb::COMPANION, 0x0100));
+	const HERE: Ipv4Addr = Ipv4Addr::new(192, 168, 1, 20);
 
 	fn info(link: Link) -> Info {
 		Info {
@@ -592,6 +640,34 @@ mod tests {
 				"Connected over Wi-Fi. Files and apps work.",
 				"Connect the cable for picture and sound.",
 			),
+			(
+				Facts {
+					wifi: Wifi::On(HERE),
+					played: true,
+					..Facts::default()
+				},
+				0,
+				"Connecting to 192.168.1.20.",
+				"",
+			),
+			(
+				Facts {
+					wifi: Wifi::Gone(HERE, None),
+					..Facts::default()
+				},
+				0,
+				"No Vita answers at 192.168.1.20.",
+				"Wake the Vita and check that its Wi-Fi is on.",
+			),
+			(
+				Facts {
+					wifi: Wifi::Gone(HERE, Some("It is too old.".into())),
+					..facts(VIDEO, Camera::Playing(start), Port::Unknown)
+				},
+				0,
+				"It is too old.",
+				"",
+			),
 		];
 		for (facts, seconds, what, fix) in rows {
 			let problem = facts.problem(later(seconds)).expect(what);
@@ -639,6 +715,29 @@ mod tests {
 			..playing
 		};
 		assert_eq!(elsewhere.problem(start), None);
+	}
+
+	#[test]
+	fn a_state_is_not_a_fault() {
+		use Problem as P;
+		let states = [
+			P::NoConsole,
+			P::StockUsb,
+			P::CompanionOnly,
+			P::NoSerial,
+			P::NetworkOnly,
+			P::Connecting(HERE),
+		];
+		assert!(!states.iter().any(P::is_fault));
+		let faults = [
+			P::Stopped,
+			P::VideoRefused,
+			P::Silent { video: true },
+			P::PortBusy,
+			P::CameraDenied,
+			P::NoAnswer(HERE, None),
+		];
+		assert!(faults.iter().all(P::is_fault));
 	}
 
 	#[test]

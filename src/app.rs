@@ -11,6 +11,7 @@ mod screen;
 mod setup;
 mod sound;
 mod transfers;
+mod wifi;
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
@@ -25,15 +26,15 @@ use eframe::egui::{
 	RichText, Sides, TextWrapMode, Theme, Ui, ViewportCommand, accesskit,
 };
 use eframe::{CreationContext, egui_wgpu, wgpu};
-use vita_link::VitaPath;
+use vita_link::{Link, VitaPath};
 
 use crate::audio::{AudioError, Player, Tap};
-use crate::console::{Connect, Console, Job, Report};
+use crate::console::{Connect, Console, Job, Report, Target};
 use crate::frame::Frame;
 use crate::input::Controls;
 use crate::record::{self, RecordError, Recorder};
 use crate::state::usb::Usb;
-use crate::state::{Camera, Facts, Port, Problem, Sound, VideoStart};
+use crate::state::{self, Camera, Facts, Port, Problem, Sound, VideoStart};
 use crate::text::{self, StateLine};
 use crate::video::paint::Painter;
 use crate::video::{self, Listener, Viewer};
@@ -55,6 +56,10 @@ pub struct Backend {
 	pub camera: video::Open,
 	/// VitaCompanion.
 	pub connect: Connect,
+	/// The console to connect to first.
+	pub target: Target,
+	/// Looks for consoles on Wi-Fi.
+	pub find: wifi::Find,
 	/// Starts to watch USB.
 	pub usb: Box<dyn FnOnce(UsbReport)>,
 	/// The console's sound.
@@ -63,7 +68,7 @@ pub struct Backend {
 	pub daemon: Daemon,
 	/// The folder for photos and recordings.
 	pub captures: PathBuf,
-	/// The file for what the Files tab remembers.
+	/// The file for what the Files tab remembers. The one for Wi-Fi is beside it.
 	pub settings: PathBuf,
 	/// The folder for copies that the system's programs open. Nothing else is in it.
 	pub copies: PathBuf,
@@ -93,6 +98,10 @@ enum Event {
 	Target(Vec<(VitaPath, String)>, Option<PathBuf>),
 	/// The system has no program for the copy with this name.
 	NotOpened(String),
+	/// The consoles on Wi-Fi that answered a search.
+	Found(Vec<vita_link::net::Found>),
+	/// The settings cannot be written.
+	NotSaved(String),
 	Daemon(Option<vitad::Status>),
 }
 
@@ -184,6 +193,8 @@ enum Remedy {
 	StartVideo,
 	Restart,
 	CopyRule,
+	/// Whatever [`App::wifi_buttons`] offers.
+	Wifi,
 }
 
 /// Pictures a second, counted anew every second.
@@ -253,6 +264,7 @@ pub struct App {
 	open_file: OpenFile,
 	apps: apps::Apps,
 	transfers: transfers::Transfers,
+	wifi: wifi::Wifi,
 	/// Photos and screenshots that are being written.
 	saves: usize,
 	/// The window closes as soon as nothing would be lost.
@@ -288,12 +300,21 @@ impl App {
 		(backend.usb)(Box::new(move |console| usb.send(Event::Usb(console))));
 		tell.run(|| Event::Ffmpeg(record::available()));
 		let tap = Tap::new();
+		let mut wifi = wifi::Wifi::new(tell.clone(), backend.find, backend.settings.with_file_name("wifi"));
+		// The command line knows better.
+		wifi.start &= backend.target == Target::Usb;
 		let mut app = Self {
 			inbox,
-			facts: Facts::default(),
+			facts: Facts {
+				wifi: match backend.target {
+					Target::Wifi(address) => state::Wifi::On(address),
+					Target::Usb | Target::Named(_) => state::Wifi::Off,
+				},
+				..Facts::default()
+			},
 			problem: None,
 			viewer: Viewer::new(backend.camera, camera),
-			console: Console::new(backend.connect, move |report| {
+			console: Console::new(backend.connect, backend.target, move |report| {
 				reports.send(Event::Console(report));
 			}),
 			sound: sound::Handle::new(backend.sound, tap.clone(), tell.clone()),
@@ -317,6 +338,7 @@ impl App {
 			open_file: backend.open,
 			apps: apps::Apps::default(),
 			transfers: transfers::Transfers::default(),
+			wifi,
 			saves: 0,
 			quit: false,
 			present: look::present_mode(cc),
@@ -375,6 +397,14 @@ impl App {
 					None => {}
 				}
 				self.console.look(product == Some(Usb::VIDEO));
+				let port = usb.is_some_and(Usb::has_port);
+				self.wifi.cable = port && self.facts.wifi != state::Wifi::Off;
+				if std::mem::take(&mut self.wifi.start)
+					&& !port
+					&& let Some(last) = self.wifi.settings.last
+				{
+					self.connect_wifi(last);
+				}
 			}
 			Event::Camera(camera) => {
 				if matches!(camera, Camera::Playing(_)) {
@@ -424,6 +454,8 @@ impl App {
 			Event::Target(from, Some(to)) => self.fetch(from, to),
 			Event::Target(_, None) => {}
 			Event::NotOpened(name) => self.say(text::no_program(&name)),
+			Event::Found(found) => self.wifi.found(found),
+			Event::NotSaved(why) => self.say(text::not_saved(&why)),
 			Event::Daemon(status) => self.transfers.daemon = status,
 		}
 	}
@@ -437,6 +469,10 @@ impl App {
 						self.note(&line);
 						self.console.send(Job::Apps);
 						self.files.arrived(&info.partitions);
+						if let (state::Wifi::On(address), Link::Net) = (&self.facts.wifi, info.link) {
+							self.wifi.works(*address);
+						}
+						self.close_wifi(info.link);
 					}
 					_ => {
 						self.apps.forget();
@@ -445,6 +481,7 @@ impl App {
 				}
 				self.facts.port = port;
 			}
+			Report::NoAnswer(address, why, silent) => self.no_answer(address, why, silent),
 			Report::Paused(paused) => self.paused = paused,
 			Report::VideoAsked => {
 				self.facts.video = VideoStart::Asked(Instant::now());
@@ -476,6 +513,7 @@ impl App {
 	/// Bring everything up to the present: time passes without events.
 	fn refresh(&mut self, ctx: &Context) {
 		let now = Instant::now();
+		self.prefer_cable();
 		if let Camera::Playing(last) = &mut self.facts.camera {
 			let (count, at) = self.viewer.latest.count();
 			*last = at.unwrap_or(*last);
@@ -584,8 +622,8 @@ impl App {
 	}
 
 	/// How the console is reached, if it is.
-	fn link_kind(&self) -> Option<vita_link::Link> {
-		let usb = self.facts.usb.is_some().then_some(vita_link::Link::Usb);
+	fn link_kind(&self) -> Option<Link> {
+		let usb = self.facts.usb.is_some().then_some(Link::Usb);
 		usb.or(self.facts.info().map(|info| info.link))
 	}
 
@@ -598,14 +636,23 @@ impl App {
 		};
 		if let Some(problem) = self.problem.clone().filter(|_| !elsewhere) {
 			let words = text::problem(&problem);
+			// It is in the middle of these, when they have nothing else to show.
+			let there = matches!(self.tab, Tab::Files | Tab::Apps) && self.facts.info().is_none();
 			ui.horizontal_wrapped(|ui| {
-				let what = ui.label(RichText::new(&*words.what).color(look::board(ui).fault));
+				let board = look::board(ui);
+				let colour = if problem.is_fault() { board.fault } else { board.silk };
+				let what = ui.label(RichText::new(&*words.what).color(colour));
 				live(ui, &what);
-				ui.label(words.fix);
-				self.remedy_button(ui, &problem);
+				if !words.fix.is_empty() {
+					ui.label(words.fix);
+				}
+				if !(there && matches!(self.remedy(&problem), Some(Remedy::Wifi))) {
+					self.remedy_button(ui, &problem);
+				}
 			});
 		}
 		let message = match self.transfers.running() {
+			Some(what) if self.wifi.cable => format!("{} {}", text::buttons_paused(&what), text::CABLE_WAITS),
 			Some(what) => text::buttons_paused(&what),
 			None if self.paused => text::OTHERS_PAUSE.to_owned(),
 			None => self.message.text.clone(),
@@ -636,6 +683,7 @@ impl App {
 			Problem::CompanionOnly | Problem::VideoRefused => Some(Remedy::StartVideo),
 			Problem::NoPicture if self.facts.info().is_some() => Some(Remedy::Restart),
 			Problem::PortDenied(_) if cfg!(target_os = "linux") => Some(Remedy::CopyRule),
+			Problem::NoConsole | Problem::NetworkOnly | Problem::NoAnswer(..) => Some(Remedy::Wifi),
 			_ => None,
 		}
 	}
@@ -646,6 +694,7 @@ impl App {
 			Remedy::StartVideo => text::START_VIDEO,
 			Remedy::Restart => text::RESTART,
 			Remedy::CopyRule => text::COPY_RULE,
+			Remedy::Wifi => return self.wifi_buttons(ui),
 		};
 		if kit::button(ui, kit::Kind::Gold, true, Button::new(name)).clicked() {
 			match remedy {
@@ -655,6 +704,7 @@ impl App {
 				}
 				Remedy::Restart => self.ask_to_restart(),
 				Remedy::CopyRule => self.copy(text::UDEV_RULE),
+				Remedy::Wifi => {}
 			}
 		}
 	}

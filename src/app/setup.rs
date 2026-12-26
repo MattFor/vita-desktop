@@ -4,9 +4,9 @@ use std::time::Instant;
 
 use eframe::egui::{Align, Button, Frame, Grid, Label, Layout, Margin, RichText, ScrollArea, Ui, pos2, vec2};
 
-use super::App;
 use super::kit::{self, Kind, heading};
 use super::look::board;
+use super::{App, Remedy};
 use crate::console::Job;
 use crate::input::BUTTONS;
 use crate::state::Status;
@@ -78,10 +78,10 @@ impl App {
 			ui.horizontal_top(|ui| {
 				ui.add_space(kit::GUTTER - ui.spacing().item_spacing.x);
 				cell(ui, NAME, RichText::new(text::check(check)));
-				let colour = match status {
-					Status::Good => board.silk,
+				let colour = match &status {
 					Status::Open => board.silk_dim,
-					Status::Bad(_) => board.fault,
+					Status::Bad(problem) if problem.is_fault() => board.fault,
+					Status::Good | Status::Bad(_) => board.silk,
 				};
 				cell(ui, WORD, RichText::new(text::status(&status)).color(colour));
 				if let Some(problem) = bad.filter(|_| wide) {
@@ -95,10 +95,11 @@ impl App {
 				});
 			}
 			let at = pos2(ui.min_rect().left() + 6.0, top + 12.0);
-			let colour = match status {
+			let colour = match &status {
 				Status::Good => board.gold,
 				Status::Open => board.edge,
-				Status::Bad(_) => board.fault,
+				Status::Bad(problem) if problem.is_fault() => board.fault,
+				Status::Bad(_) => board.silk,
 			};
 			if let Some((from, over)) = above {
 				let live = colour == board.gold && over == board.gold;
@@ -119,7 +120,10 @@ impl App {
 			ui.set_max_width(ui.available_width().min(MEASURE));
 			ui.add_space(3.0);
 			ui.label(format!("{} {}", words.what, words.fix));
-			self.remedy_button(ui, problem);
+			// The heading below has these for every state.
+			if !matches!(self.remedy(problem), Some(Remedy::Wifi)) {
+				self.remedy_button(ui, problem);
+			}
 		});
 	}
 
@@ -136,7 +140,11 @@ impl App {
 			if kit::button(ui, Kind::Danger, connected, Button::new(text::RESTART)).clicked() {
 				self.ask_to_restart();
 			}
+			self.wifi_buttons(ui);
 		});
+		if self.wifi.settings.last.is_some() {
+			self.wifi.at_start(ui);
+		}
 	}
 
 	/// Text to copy as it is.

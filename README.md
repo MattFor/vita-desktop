@@ -51,17 +51,17 @@ each system asks once: [docs/install.md](docs/install.md) says what to click.
 
 ## Usage
 
-Connect the Vita with a USB data cable and start the app. Set-up shows what is missing.
+Start the app, then connect the USB cable or click `Connect over Wi-Fi…`. Set-up shows what is missing.
 
 ```sh
 vita-desktop                      # the Vita on USB
-vita-desktop --vita 192.168.1.20  # files and applications over Wi-Fi; picture and sound need the cable
+vita-desktop --vita 192.168.1.20  # files and applications over Wi-Fi, without picture and sound
 vita-desktop --demo               # a simulated console
 ```
 
 VitaCompanion has no password and no encryption: use Wi-Fi only in a trusted network.
 
-Keys, sections and problems: [docs/usage.md](docs/usage.md).
+Keys and problems: [docs/usage.md](docs/usage.md).
 
 ## Building
 

@@ -12,8 +12,25 @@ The rail at the left has the sections: Screen, Files, Apps, Transfers and Set-up
 pictures, with the names as tooltips.
 
 The two points at the foot of the rail are the computer and the Vita. The line between them says how they are connected,
-`USB` or `Wi-Fi`. It is broken while there is no Vita. While files travel, it fills up with their progress. The pointer on
-it shows the rest: the size of the picture, the pictures a second, the time of a recording.
+`USB` or `Wi-Fi`. It has a gap while there is no Vita, and is red when something is wrong. While files travel, it fills up
+with their progress. The pointer on it shows the rest: the size of the picture, the pictures a second, the time of a
+recording.
+
+## Connecting over Wi-Fi
+
+Files and applications also work over Wi-Fi. The picture and the sound need the cable.
+
+Click `Connect over Wi-Fi…` in Screen, Files, Apps or Set-up. The app searches the network for 3 seconds and lists each
+Vita that answers. Choose one, or type its address, then click `Connect`.
+
+- The search asks each address around the one of the computer, in private networks only. It runs when the question opens
+  and after `Search again`, never by itself.
+- Some networks keep their devices apart, and a search finds nothing there. The router lists the addresses of its devices.
+- Only addresses of private networks are allowed, such as `192.168.1.20`: VitaCompanion has no password and no encryption.
+- The last address that worked comes first the next time. The app connects to it by itself only with `Connect at start`,
+  which is also in Set-up.
+- When a Vita is connected with the cable, the app changes to it as soon as nothing is being transferred.
+- When the Vita does not answer any more, the app tries it once more. Then it offers `Connect again`.
 
 ## Keys of the app
 
@@ -173,6 +190,7 @@ the screen of the Vita on again. If the Vita is busy, this can take up to 15 sec
 | `--demo STATE`            | the same with a problem, such as `no-console` or `camera-busy`   |
 | `--version`               | prints the version                                               |
 
+`--vita` also takes a name in the network. The app looks for this Vita until it answers, and does not change to the cable.
 VitaCompanion has no password and no encryption. Use Wi-Fi only in a trusted network.
 
 On Windows and macOS, start the app from a terminal to give it options:
@@ -191,6 +209,7 @@ open -a "Vita Desktop" --args --theme dark
 | The video plugin is not running          | Press `Start video`. It needs `ur0:tai/vitastream.skprx` on the Vita.       |
 | Picture and sound only                   | In `ur0:tai/vitastream.cfg`, set `serial=on`. Restart the Vita.             |
 | VitaCompanion does not answer            | Check that `ur0:tai/vitacompanion_usb.txt` exists, then restart the Vita.   |
+| No Vita answers at this address          | Wake the Vita, and check that its Wi-Fi is on and in the same network.      |
 | No permission to open the Vita's port    | Linux: add the [udev rule](install.md#access-to-the-vita).                  |
 | Windows or macOS blocks the camera       | Allow the camera: [Windows](install.md#windows), [macOS](install.md#macos). |
 | Another program shows the Vita's picture | Close OBS, the browser or the other viewer.                                 |

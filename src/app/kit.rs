@@ -40,6 +40,9 @@ pub enum Flow {
 	Live,
 	/// From 0 to 1.
 	Part(f32),
+	/// Nothing is connected.
+	Open,
+	/// Something is wrong with it.
 	Broken,
 }
 
@@ -59,7 +62,11 @@ pub fn link(ui: &Ui, [from, to]: [Pos2; 2], flow: Flow, ground: Color32) {
 				pads[1] = board.edge;
 			}
 		}
-		Flow::Broken => {
+		Flow::Open | Flow::Broken => {
+			let colour = match flow {
+				Flow::Broken => board.fault,
+				_ => board.edge,
+			};
 			// The ends at the gap turn away from each other.
 			let (middle, side) = (from + (to - from) / 2.0, along.rot90());
 			for (end, way) in [(from, -1.0), (to, 1.0)] {
@@ -67,10 +74,10 @@ pub fn link(ui: &Ui, [from, to]: [Pos2; 2], flow: Flow, ground: Color32) {
 				trace(
 					painter,
 					vec![end, turn, turn - along * 6.0 * way + side * 6.0 * way],
-					board.fault,
+					colour,
 				);
 			}
-			pads = [board.edge, board.fault];
+			pads = [board.edge, colour];
 		}
 	}
 	for (at, colour) in [from, to].into_iter().zip(pads) {

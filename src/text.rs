@@ -2,6 +2,7 @@
 
 use std::borrow::Cow;
 use std::fmt;
+use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -128,6 +129,12 @@ pub fn problem(problem: &Problem) -> Words {
 			"Connected over Wi-Fi. Files and apps work.",
 			"Connect the cable for picture and sound.",
 		),
+		Problem::Connecting(address) => failed(connecting(*address), ""),
+		Problem::NoAnswer(address, None) => failed(
+			format!("No Vita answers at {address}."),
+			"Wake the Vita and check that its Wi-Fi is on.",
+		),
+		Problem::NoAnswer(_, Some(why)) => failed(why.clone(), ""),
 	}
 }
 
@@ -158,7 +165,8 @@ pub fn status(status: &Status) -> &'static str {
 	match status {
 		Status::Good => "OK",
 		Status::Open => "Not checked",
-		Status::Bad(_) => "Problem",
+		Status::Bad(problem) if problem.is_fault() => "Problem",
+		Status::Bad(_) => "To do",
 	}
 }
 
@@ -620,6 +628,44 @@ pub const QUIT_TEXT: &str = "All transfers are cancelled, also those that wait. 
 	sent is not kept on the Vita.";
 
 // The Files tab.
+// Wi-Fi.
+pub const WIFI: &str = "Connect over Wi-Fi";
+pub const WIFI_OPEN: &str = "Connect over Wi-Fi…";
+pub const WIFI_TRUST: &str = "VitaCompanion has no password and no encryption: use Wi-Fi only in a trusted network.";
+pub const SEARCHES: &str = "Searching this network.";
+pub const SEARCH_AGAIN: &str = "Search again";
+pub const FOUND: &str = "Choose a Vita, or type its address.";
+/// Where the console itself shows its address is not certain, so only the router is named.
+pub const FOUND_NONE: &str = "No Vita answered. It must be awake, in this network, and run VitaCompanion. If a search \
+                              does not find it, type its address below. The router lists the addresses of its devices.";
+pub const ADDRESS: &str = "Address";
+pub const ADDRESS_HINT: &str = "like 192.168.1.20";
+pub const NO_ADDRESS: &str = "This is not an address. An address is like 192.168.1.20.";
+pub const AT_START: &str = "Connect at start";
+pub const CONNECT: &str = "Connect";
+pub const CONNECT_AGAIN: &str = "Connect again";
+pub const DISCONNECT: &str = "Disconnect";
+pub const DISCONNECTED: &str = "The connection over Wi-Fi is closed.";
+pub const CABLE_COMES: &str = "A Vita is on USB. The app uses the cable now.";
+pub const CABLE_WAITS: &str = "A Vita is on USB. The app changes to the cable after the transfers.";
+
+pub fn public_address(address: Ipv4Addr) -> String {
+	format!(
+		"{address} is not in a private network. VitaCompanion has no password, so only private addresses are allowed."
+	)
+}
+
+pub fn connecting(address: Ipv4Addr) -> String {
+	format!("Connecting to {address}.")
+}
+
+/// What is known about a console on Wi-Fi.
+pub fn found(companion: Option<&str>, last: bool) -> String {
+	let companion = companion.map(|version| format!("VitaCompanion {}", short(version)));
+	let last = last.then(|| "used last".to_owned());
+	companion.into_iter().chain(last).collect::<Vec<_>>().join(", ")
+}
+
 pub const FILES_OFFLINE: &str = "The files appear when the Vita is connected.";
 pub const COPY_OUT: &str = "Copy to computer…";
 pub const NEW_FOLDER: &str = "New folder";

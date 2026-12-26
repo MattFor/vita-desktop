@@ -3,15 +3,19 @@
 mod files;
 
 use std::io::{Read, Write};
+use std::net::Ipv4Addr;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
+use vita_link::net::Found;
 use vita_link::sim::{Memory, State};
 use vita_link::{Cancel, Device, Entry, Error, Link, Result, Transport, Vita};
 
 use crate::app::{Backend, UsbReport, open_with_system};
 use crate::audio::AudioError;
+use crate::console::Target;
 use crate::state::usb::Usb;
 use crate::video::synthetic::{Fault, Synthetic};
 #[cfg(test)]
@@ -40,6 +44,8 @@ enum Line {
 }
 
 const VIDEO: Option<Usb> = Some(Usb::new(Usb::VIDEO, 0x0101));
+/// Where the simulated console is on Wi-Fi.
+pub const HERE: Ipv4Addr = Ipv4Addr::new(192, 168, 1, 20);
 
 const WORKS: World = World {
 	usb: VIDEO,
@@ -109,13 +115,33 @@ pub fn backend(name: Option<&str>, console: State) -> std::result::Result<Backen
 	fill(&console);
 	let watched = console.clone();
 	let fault = Arc::new(Mutex::new(world.picture));
+	let searches = AtomicUsize::new(0);
 	Ok(Backend {
 		camera: Box::new(move |size| Synthetic::open(size, fault.clone())),
-		connect: Box::new(move || match world.line {
+		target: match world.line {
+			Line::Net => Target::Wifi(HERE),
+			_ => Target::Usb,
+		},
+		// One, two, none, and from the start.
+		find: Arc::new(move || {
+			thread::sleep(Duration::from_secs(1));
+			let found = |address, companion: &str| Found {
+				address,
+				companion: companion.to_owned(),
+			};
+			let mut all = vec![found(HERE, "1.13"), found(Ipv4Addr::new(192, 168, 1, 34), "1.08")];
+			all.truncate([1, 2, 0][searches.fetch_add(1, Ordering::Relaxed) % 3]);
+			all
+		}),
+		connect: Box::new(move |address| match world.line {
+			_ if address == Some(HERE.to_string().as_str()) => Ok(device(&console, Link::Net, |_, reply| reply)),
+			_ if let Some(address) = address => {
+				thread::sleep(Duration::from_secs(1));
+				Err(Error::Disconnected(format!("no answer at {address}")))
+			}
 			Line::Works => Ok(device(&console, Link::Usb, |_, reply| reply)),
-			Line::Net => Ok(device(&console, Link::Net, |_, reply| reply)),
 			Line::Old => Ok(device(&console, Link::Usb, old)),
-			Line::Nothing => Err(Error::Disconnected("no console".into())),
+			Line::Net | Line::Nothing => Err(Error::Disconnected("no console".into())),
 			Line::Denied => Err(Error::PermissionDenied("/dev/ttyACM0".into())),
 			Line::Busy => Err(Error::Busy("/dev/ttyACM0".into())),
 			Line::Silent => Err(Error::Timeout("/dev/ttyACM0".into())),

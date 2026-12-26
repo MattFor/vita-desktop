@@ -148,7 +148,7 @@ fn answers(
 	vita: State,
 	answer: impl Fn(&str) -> Option<vita_link::Result<String>> + Clone + Send + 'static,
 ) {
-	backend.connect = Box::new(move || {
+	backend.connect = Box::new(move |_| {
 		let answer = answer.clone();
 		Ok(demo::device(&vita, vita_link::Link::Usb, move |line, reply| {
 			answer(line).unwrap_or(reply)
@@ -301,7 +301,7 @@ fn quitting_waits_for_an_answer_while_files_are_sent() {
 fn quitting_waits_for_an_answer_while_a_file_waits() {
 	for name in ["save.bin", "game.vpk"] {
 		let mut window = Window::with("playing", |backend, _| {
-			backend.connect = Box::new(|| {
+			backend.connect = Box::new(|_| {
 				thread::sleep(Duration::from_secs(1));
 				Err(vita_link::Error::Timeout("/dev/ttyACM0".into()))
 			});
@@ -363,7 +363,7 @@ fn a_package_replaces_an_application_only_after_a_question() {
 	let there = Arc::new(AtomicBool::new(false));
 	let flag = there.clone();
 	let mut window = Window::with("playing", |backend, vita| {
-		backend.connect = Box::new(move || {
+		backend.connect = Box::new(move |_| {
 			if flag.load(Ordering::Relaxed) {
 				Ok(demo::device(&vita, vita_link::Link::Usb, |_, reply| reply))
 			} else {

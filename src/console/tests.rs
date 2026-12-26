@@ -1,8 +1,10 @@
 use std::io::{Read, Write};
+use std::sync::Mutex;
 
 use vita_link::sim::State;
 use vita_link::{Access, Entry, Info, Link};
 
+use super::files::tests::moody_on;
 use super::*;
 use crate::demo;
 
@@ -20,15 +22,19 @@ impl Bench {
 		let backend = vita.clone();
 		let bench = Self::with(
 			vita,
-			Box::new(move || Ok(demo::device(&backend, Link::Usb, |_, reply| reply))),
+			Box::new(move |_| Ok(demo::device(&backend, Link::Usb, |_, reply| reply))),
 		);
 		bench.ready();
 		bench
 	}
 
 	fn with(vita: State, connect: Connect) -> Self {
+		Self::to(vita, connect, Target::Usb)
+	}
+
+	fn to(vita: State, connect: Connect, target: Target) -> Self {
 		let (tell, reports) = channel();
-		let console = Console::new(connect, move |report| {
+		let console = Console::new(connect, target, move |report| {
 			let _ = tell.send(report);
 		});
 		Self { console, reports, vita }
@@ -110,7 +116,7 @@ fn shared() -> (Bench, Arc<AtomicBool>) {
 	let (vita, busy) = (State::new(), Arc::new(AtomicBool::new(false)));
 	demo::fill(&vita);
 	let (backend, flag) = (vita.clone(), busy.clone());
-	let connect: Connect = Box::new(move || {
+	let connect: Connect = Box::new(move |_| {
 		Ok(Box::new(Shared {
 			inner: demo::device(&backend, Link::Usb, |_, reply| reply),
 			busy: flag.clone(),
@@ -232,7 +238,8 @@ fn says_why_a_console_that_answers_has_no_files() {
 		..server.settings()
 	};
 	thread::spawn(move || closes.incoming().for_each(drop));
-	let connect = move || Ok(Box::new(Device::new(Net::connect_with("127.0.0.1", settings)?)) as Box<dyn Vita>);
+	let connect =
+		move |_: Option<&str>| Ok(Box::new(Device::new(Net::connect_with("127.0.0.1", settings)?)) as Box<dyn Vita>);
 	let bench = Bench::with(State::new(), Box::new(connect));
 	assert!(bench.failed().contains("out of memory"));
 }
@@ -624,7 +631,7 @@ fn the_panel_is_what_the_console_says() {
 	let refuses = refuse.clone();
 	let bench = Bench::with(
 		vita,
-		Box::new(move || {
+		Box::new(move |_| {
 			let refuse = refuse.clone();
 			Ok(demo::device(&backend, Link::Usb, move |line, reply| {
 				if line.starts_with("panel") && refuse.load(Ordering::Relaxed) {
@@ -654,7 +661,7 @@ fn slow(seconds: u64) -> Bench {
 	let vita = State::new();
 	demo::fill(&vita);
 	let backend = vita.clone();
-	let connect: Connect = Box::new(move || {
+	let connect: Connect = Box::new(move |_| {
 		Ok(demo::device(&backend, Link::Usb, move |line, reply| {
 			if line.starts_with("launch") {
 				thread::sleep(Duration::from_secs(seconds));
@@ -690,7 +697,7 @@ fn closing_waits_only_for_what_has_to_be_put_right() {
 	// Nothing answers behind the port.
 	let mut silent = Bench::with(
 		State::new(),
-		Box::new(|| {
+		Box::new(|_| {
 			thread::sleep(Duration::from_secs(25));
 			Err(Error::Timeout("/dev/ttyACM0".into()))
 		}),
@@ -732,7 +739,7 @@ fn quitting_ends_the_look_at_a_large_folder() {
 fn tells_what_is_wrong_with_the_line_and_connects_again() {
 	let (vita, denied) = (State::new(), Arc::new(AtomicBool::new(true)));
 	let (backend, refuse) = (vita.clone(), denied.clone());
-	let connect: Connect = Box::new(move || {
+	let connect: Connect = Box::new(move |_| {
 		if refuse.load(Ordering::Relaxed) {
 			Err(Error::PermissionDenied("/dev/ttyACM0".into()))
 		} else {
@@ -754,10 +761,80 @@ fn tells_what_is_wrong_with_the_line_and_connects_again() {
 }
 
 #[test]
+fn a_console_on_wifi_is_tried_again_only_when_somebody_asks() {
+	let (vita, tries) = (State::new(), Arc::new(Mutex::new(Vec::new())));
+	let (backend, log, awake) = (vita.clone(), tries.clone(), Arc::new(AtomicBool::new(false)));
+	let answers = awake.clone();
+	let connect: Connect = Box::new(move |address| {
+		log.lock().unwrap().push(address.map(str::to_owned));
+		let answers = answers.clone();
+		if address.is_none() || !answers.load(Ordering::Relaxed) {
+			return Err(Error::Disconnected("nobody".into()));
+		}
+		Ok(Box::new(moody_on(Link::Net, &backend, move |_, _| {
+			if answers.load(Ordering::Relaxed) {
+				Ok(())
+			} else {
+				Err(Error::Disconnected("asleep".into()))
+			}
+		})))
+	});
+	let here = Ipv4Addr::new(192, 168, 1, 20);
+	let bench = Bench::to(vita, connect, Target::Wifi(here));
+	let gone = || {
+		bench.wait(|r| match r {
+			Report::NoAnswer(address, why, silent) => Some((address, why, silent)),
+			_ => None,
+		})
+	};
+	assert_eq!(gone(), (here, "No connection to the console: nobody.".to_owned(), true));
+	// Neither a device on USB nor a job tries it again.
+	bench.console.look(false);
+	assert_eq!(bench.answer(Job::Unlock), text::NOT_CONNECTED);
+	assert_eq!(tries.lock().unwrap().len(), 1);
+
+	awake.store(true, Ordering::Relaxed);
+	bench.console.send(Job::Connect(Target::Wifi(here)));
+	bench.ready();
+	bench.console.send(Job::Dark(true));
+	bench.wait(|r| (r == Report::Dark(true)).then_some(()));
+
+	// It goes away: one more try, and then no more.
+	awake.store(false, Ordering::Relaxed);
+	bench.console.look(false);
+	bench.wait(|r| (r == Report::Port(Port::Unknown)).then_some(()));
+	bench.console.look(false);
+	gone();
+	assert_eq!(tries.lock().unwrap().len(), 3);
+
+	// The console is left as it was found.
+	awake.store(true, Ordering::Relaxed);
+	bench.console.send(Job::Connect(Target::Wifi(here)));
+	bench.ready();
+	bench.console.send(Job::Unlock);
+	bench.console.send(Job::Connect(Target::Usb));
+	assert_eq!(
+		bench.wait(|r| matches!(r, Report::Done(_)).then_some(r)),
+		Report::Done(text::UNLOCKED.into())
+	);
+	bench.wait(|r| (r == Report::Port(Port::Unknown)).then_some(()));
+	assert!(bench.commands().ends_with("panel on"), "{}", bench.commands());
+	assert_eq!(bench.answer(Job::Unlock), text::NOT_CONNECTED);
+	assert_eq!(tries.lock().unwrap().last(), Some(&None));
+}
+
+#[test]
+fn a_console_that_the_command_line_names_has_a_reason() {
+	let connect: Connect = Box::new(|name| Err(Error::Disconnected(format!("no answer at {}", name.unwrap()))));
+	let bench = Bench::to(State::new(), connect, Target::Named("vita.local".into()));
+	assert_eq!(bench.failed(), "no answer at vita.local");
+}
+
+#[test]
 fn input_pauses_while_another_program_sends_files() {
 	let (vita, busy) = (State::new(), Arc::new(AtomicBool::new(false)));
 	let (backend, daemon) = (vita.clone(), busy.clone());
-	let connect: Connect = Box::new(move || {
+	let connect: Connect = Box::new(move |_| {
 		let daemon = daemon.clone();
 		Ok(demo::device(&backend, Link::Usb, move |line, reply| {
 			let live = line.starts_with("press") || line.starts_with("release");

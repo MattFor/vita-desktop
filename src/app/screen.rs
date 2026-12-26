@@ -145,7 +145,7 @@ impl App {
 		};
 		let words = text::problem(&problem);
 		let what = kit::empty(ui, Glyph::Screen, &words.what, words.fix, |ui| {
-			self.remedy_button(ui, &problem);
+			ui.horizontal_wrapped(|ui| self.remedy_button(ui, &problem));
 		});
 		super::live(ui, &what);
 	}

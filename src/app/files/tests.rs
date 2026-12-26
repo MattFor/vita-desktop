@@ -31,7 +31,7 @@ impl Window {
 	/// The same on a console where something happens before a request.
 	fn moody(folder: &str, hook: impl Fn(&str, &str) -> Happens + Clone + Send + 'static) -> Self {
 		let mut window = Self::with("playing", |backend, vita| {
-			backend.connect = Box::new(move || Ok(Box::new(moody(&vita, hook.clone()))));
+			backend.connect = Box::new(move |_| Ok(Box::new(moody(&vita, hook.clone()))));
 		});
 		window.open(folder);
 		window
@@ -603,7 +603,7 @@ fn a_file_that_changes_during_the_copy_is_no_copy() {
 	let mut vita = None;
 	let mut window = Window::with("playing", |backend, state| {
 		vita = Some(state.clone());
-		backend.connect = Box::new(move || {
+		backend.connect = Box::new(move |_| {
 			let console = state.clone();
 			Ok(Box::new(moody(&state, move |request, path| {
 				if request == "get" && path.ends_with("scores.bin") {
@@ -781,7 +781,7 @@ fn a_console_that_goes_away_leaves_a_sentence() {
 	let gone = Arc::new(AtomicBool::new(false));
 	let away = gone.clone();
 	let mut window = Window::with("playing", |backend, vita| {
-		backend.connect = Box::new(move || {
+		backend.connect = Box::new(move |_| {
 			if away.load(Ordering::Relaxed) {
 				return Err(Error::Disconnected("no console".into()));
 			}

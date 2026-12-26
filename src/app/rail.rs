@@ -7,6 +7,7 @@ use eframe::egui::{Align2, Color32, Id, Rect, RectAlign, Role, Sense, Tooltip, U
 use super::kit::{self, Flow, Glyph};
 use super::look::{self, board};
 use super::{App, Recording, TABS, Tab};
+use crate::state::Problem;
 use crate::text;
 
 /// The rail, and what is left of it in a narrow window.
@@ -109,8 +110,10 @@ impl App {
 		let console = pos2(computer.x, place.bottom() - 18.0);
 		let kind = self.link_kind();
 		let part = self.transfers.part();
+		let fault = self.problem.as_ref().is_some_and(Problem::is_fault);
 		let flow = match (kind, part) {
-			(None, _) => Flow::Broken,
+			(None, _) if fault => Flow::Broken,
+			(None, _) => Flow::Open,
 			(_, Some(part)) => Flow::Part(part),
 			_ => Flow::Live,
 		};
@@ -127,7 +130,8 @@ impl App {
 			label(computer.y, text::COMPUTER, board.silk_dim);
 			label(console.y, text::CONSOLE, board.silk_dim);
 			let (between, colour) = match (kind, part) {
-				(None, _) => (text::NO_LINK.to_owned(), board.fault),
+				(None, _) if fault => (text::NO_LINK.to_owned(), board.fault),
+				(None, _) => (text::NO_LINK.to_owned(), board.silk_dim),
 				(Some(kind), Some(part)) => (text::link_part(kind, part), board.silk),
 				(Some(kind), None) => (text::link(kind).to_owned(), board.silk),
 			};

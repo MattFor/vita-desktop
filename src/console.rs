@@ -5,7 +5,8 @@ pub mod files;
 
 use std::collections::{HashSet, VecDeque};
 use std::fs::{self, File};
-use std::io::Seek;
+use std::io::{self, Seek};
+use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -25,8 +26,20 @@ use crate::state::Port;
 use crate::text;
 use files::{Count, Download, Look, Removal, at};
 
-/// Connects to a console.
-pub type Connect = Box<dyn FnMut() -> Result<Box<dyn Vita>, Error> + Send>;
+/// Connects to the console with this address or name, or to the one on USB.
+pub type Connect = Box<dyn FnMut(Option<&str>) -> Result<Box<dyn Vita>, Error> + Send>;
+
+/// Which console it is.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum Target {
+	/// The one on USB.
+	#[default]
+	Usb,
+	/// The one that the command line names. Like the one on USB, it is looked for until it answers.
+	Named(String),
+	/// The one that the user chose on Wi-Fi. When it does not answer, the user decides what is next.
+	Wifi(Ipv4Addr),
+}
 
 /// How often a console is looked for, and how often a quiet one is asked whether it is still there.
 const LOOK: Duration = Duration::from_secs(3);
@@ -44,6 +57,8 @@ pub type Id = u64;
 
 /// Something to do.
 pub enum Job {
+	/// Leave this console as it was found, and go to another one. What was queued before is done first.
+	Connect(Target),
 	/// List the installed applications.
 	Apps,
 	/// Start an application.
@@ -161,6 +176,8 @@ impl Package {
 pub enum Report {
 	/// Whether the console answers.
 	Port(Port),
+	/// Nothing works at this address on Wi-Fi, for this reason, and it is not tried again. Whether it is just silent.
+	NoAnswer(Ipv4Addr, String, bool),
 	/// Another program sends a file through the daemon, and the console takes no input until that is done.
 	Paused(bool),
 	/// The console was asked to start the video plugin, and did not refuse.
@@ -240,8 +257,8 @@ pub struct Console {
 }
 
 impl Console {
-	/// Start the thread. It looks for a console by itself.
-	pub fn new(connect: Connect, report: impl Fn(Report) + Send + Sync + 'static) -> Self {
+	/// Start the thread. It looks for the console by itself.
+	pub fn new(connect: Connect, target: Target, report: impl Fn(Report) + Send + Sync + 'static) -> Self {
 		let (messages, inbox) = channel();
 		let wake = messages.clone();
 		let controls = Arc::new(Controls::new(move || {
@@ -251,6 +268,8 @@ impl Console {
 		let listing = Arc::new(AtomicU64::new(0));
 		let worker = Worker {
 			connect,
+			target,
+			gone: false,
 			report: Arc::new(report),
 			messages: messages.clone(),
 			inbox,
@@ -338,6 +357,9 @@ impl Drop for Console {
 
 struct Worker {
 	connect: Connect,
+	target: Target,
+	/// The console on Wi-Fi did not answer.
+	gone: bool,
 	report: Arc<dyn Fn(Report) + Send + Sync>,
 	messages: Sender<Message>,
 	inbox: Receiver<Message>,
@@ -410,7 +432,7 @@ impl Worker {
 						self.wants = wants;
 					}
 					Message::Looked => self.looking = false,
-					Message::Quit => return self.end(),
+					Message::Quit => return self.leave(),
 				}
 			}
 			if self.look <= Instant::now() {
@@ -445,7 +467,7 @@ impl Worker {
 	}
 
 	/// Leave the console as it was found.
-	fn end(mut self) {
+	fn leave(&mut self) {
 		self.controls.pause();
 		self.send_input();
 		if self.is_dark()
@@ -463,11 +485,16 @@ impl Worker {
 			self.check();
 			return self.open_input();
 		}
-		let connected = (self.connect)().map(|mut vita| (vita.info(), vita));
-		match connected {
-			// It takes commands, so the reason is worth more than "not connected".
-			Ok((Err(Error::Disconnected(why)), _)) => self.tell_port(Port::Failed(text::short(&why))),
-			Ok((Err(e), _)) => self.tell_port(port_of(&e)),
+		if self.gone {
+			return;
+		}
+		let address = match &self.target {
+			Target::Usb => None,
+			Target::Named(name) => Some(name.clone()),
+			Target::Wifi(address) => Some(address.to_string()),
+		};
+		let connected = (self.connect)(address.as_deref()).map(|mut vita| (vita.info(), vita));
+		let error = match connected {
 			Ok((Ok(mut info), mut vita)) => {
 				info.companion = text::short(&info.companion);
 				if self.is_dark() {
@@ -475,10 +502,34 @@ impl Worker {
 				}
 				self.vita = Some(vita);
 				self.tell_port(Port::Ready(info));
-				self.start_input();
+				return self.start_input();
 			}
-			Err(e) => self.tell_port(port_of(&e)),
+			// It takes commands, so the reason is worth more than "not connected".
+			Ok((Err(Error::Disconnected(why)), _)) => Error::Io(io::Error::other(why)),
+			Ok((Err(e), _)) | Err(e) => e,
+		};
+		match (&self.target, error) {
+			(Target::Wifi(address), e) => {
+				let silent = matches!(e, Error::Disconnected(_) | Error::Timeout(_));
+				let why = text::sentence(&text::short(&e.to_string()));
+				let report = Report::NoAnswer(*address, why, silent);
+				self.gone = true;
+				self.tell_port(Port::Unknown);
+				(self.report)(report);
+			}
+			// No device on USB tells about this console, so the reason is all that the user gets.
+			(Target::Named(_), Error::Disconnected(why)) => self.tell_port(Port::Failed(text::short(&why))),
+			(_, e) => self.tell_port(port_of(&e)),
 		}
+	}
+
+	/// Leave this console, and go to another one.
+	fn go_to(&mut self, target: Target) {
+		self.leave();
+		(self.report)(Report::Dark(self.is_dark()));
+		self.lost(&Error::Disconnected(String::new()));
+		(self.target, self.gone) = (target, false);
+		self.look_for_console();
 	}
 
 	fn tell_port(&mut self, port: Port) {
@@ -670,6 +721,9 @@ impl Worker {
 	}
 
 	fn work(&mut self, job: Job) {
+		if let Job::Connect(target) = job {
+			return self.go_to(target);
+		}
 		// A package can be read without a console.
 		if let Job::Inspect(path) = job {
 			let vpk = File::open(&path).map_err(vita_formats::Error::from).and_then(Vpk::open);
@@ -794,7 +848,7 @@ impl Worker {
 				Ok(_) | Err(Error::Disconnected(_) | Error::Timeout(_)) => Ok(Report::Done(text::RESTARTS.to_owned())),
 				Err(e) => Err(e),
 			},
-			Job::Inspect(_) => return,
+			Job::Inspect(_) | Job::Connect(_) => return,
 		};
 		match result {
 			Ok(report) => (self.report)(report),

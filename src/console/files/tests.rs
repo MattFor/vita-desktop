@@ -96,10 +96,17 @@ fn console() -> State {
 }
 
 pub fn moody<F: FnMut(&str, &str) -> Happens + Send + 'static>(state: &State, hook: F) -> Device<Moody<F>> {
-	Device::new(Moody {
-		inner: Memory::new(state.clone()),
-		hook,
-	})
+	moody_on(Link::Usb, state, hook)
+}
+
+pub fn moody_on<F: FnMut(&str, &str) -> Happens + Send + 'static>(
+	link: Link,
+	state: &State,
+	hook: F,
+) -> Device<Moody<F>> {
+	let mut inner = Memory::new(state.clone());
+	inner.link = link;
+	Device::new(Moody { inner, hook })
 }
 
 fn calm(state: &State) -> impl Vita + use<> {

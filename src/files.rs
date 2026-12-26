@@ -555,6 +555,17 @@ impl Area {
 	}
 }
 
+/// Write a file of settings as a whole.
+pub fn write_new(file: &Path, text: &str) -> io::Result<()> {
+	if let Some(folder) = file.parent() {
+		fs::create_dir_all(folder)?;
+	}
+	// Another window of the app may write at the same time.
+	let new = file.with_extension(format!("{}.new", std::process::id()));
+	fs::write(&new, text)?;
+	fs::rename(&new, file)
+}
+
 /// What the Files tab remembers for the next time.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settings {
@@ -632,13 +643,7 @@ impl Settings {
 	}
 
 	pub fn save(&self, file: &Path) -> io::Result<()> {
-		if let Some(folder) = file.parent() {
-			fs::create_dir_all(folder)?;
-		}
-		// Another window of the app may write at the same time.
-		let new = file.with_extension(format!("{}.new", std::process::id()));
-		fs::write(&new, self.write())?;
-		fs::rename(&new, file)
+		write_new(file, &self.write())
 	}
 }
 

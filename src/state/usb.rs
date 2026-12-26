@@ -35,6 +35,11 @@ impl Usb {
 	pub fn has_serial(self) -> bool {
 		self.version > 0x0100
 	}
+
+	/// Whether VitaCompanion can be reached through it.
+	pub fn has_port(self) -> bool {
+		self.product == Self::COMPANION || self.product == Self::VIDEO && self.has_serial()
+	}
 }
 
 /// The most useful console of a list of vendor id, product id and `bcdDevice`.
@@ -92,5 +97,13 @@ mod tests {
 		let both = choose([video, stock].into_iter()).unwrap();
 		assert!(both.product == Usb::VIDEO && both.has_serial());
 		assert!(!Usb::new(Usb::VIDEO, 0x0100).has_serial());
+		let ports = [
+			(Usb::STOCK, 1),
+			(Usb::VIDEO, 0x0100),
+			(Usb::VIDEO, 0x0101),
+			(Usb::COMPANION, 0x0100),
+		];
+		let ports = ports.map(|(product, version)| Usb::new(product, version).has_port());
+		assert_eq!(ports, [false, false, true, true]);
 	}
 }
