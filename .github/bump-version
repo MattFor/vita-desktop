@@ -3,5 +3,4 @@
 set -eu
 cd "$(dirname "$0")/.."
 sed -i "s|^  <releases>\$|&\n    <release version=\"$1\" date=\"$(date +%F)\"/>|" packaging/linux/com.mattfor.VitaDesktop.metainfo.xml
-# The lock names the driver crates by version: take that of ../vita-driver, which is released first.
 cargo update --workspace --offline --quiet

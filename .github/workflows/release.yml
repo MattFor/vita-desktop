@@ -12,35 +12,13 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
 
-# The driver crates are path dependencies on ../vita-driver, so every build checks out both repos side by side. The
-# release builds against the driver's newest release.
 jobs:
   ci:
     uses: ./.github/workflows/ci.yml
 
-  driver:
-    name: Find the driver release
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    outputs:
-      ref: ${{ steps.tag.outputs.ref }}
-    steps:
-      - name: Newest vita-driver tag
-        id: tag
-        env:
-          GH_TOKEN: ${{ github.token }}
-        # A rehearsal before the driver's first release builds against its default branch (an empty ref).
-        run: |
-          if ! ref=$(gh release view --repo MattFor/vita-driver --json tagName --jq .tagName); then
-            [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || exit 1
-            ref=
-          fi
-          echo "ref=$ref" >>"$GITHUB_OUTPUT"
-
   # No version in the file names, so that releases/latest/download/ links stay valid.
   build:
     name: Build for ${{ matrix.system }}
-    needs: driver
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     strategy:
@@ -53,17 +31,8 @@ jobs:
     defaults:
       run:
         shell: bash
-        working-directory: vita-desktop
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          path: vita-desktop
-
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: MattFor/vita-driver
-          ref: ${{ needs.driver.outputs.ref }}
-          path: vita-driver
 
       - name: Linux
         if: runner.os == 'Linux'
@@ -103,7 +72,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist-${{ matrix.system }}
-          path: vita-desktop/dist/*
+          path: dist/*
 
   release:
     name: GitHub release

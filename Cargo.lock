@@ -4026,6 +4026,8 @@ dependencies = [
 [[package]]
 name = "vita-formats"
 version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "90e0a20d1fd18987b1c1d66b32ed6d06bec2f512a821976c949fcf707060adbc"
 dependencies = [
  "addr2line",
  "flate2",
@@ -4039,6 +4041,8 @@ dependencies = [
 [[package]]
 name = "vita-link"
 version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b607ee1695ade68650c9a9678e87a1fe4211b4309ddd1a68ed990b30bfa8dad2"
 dependencies = [
  "futures-core",
  "nusb",
@@ -4052,6 +4056,8 @@ dependencies = [
 [[package]]
 name = "vitad"
 version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9f322425e1c047b59c38f2bb983bde21e42afcbf9466b88edd170393d6b23305"
 dependencies = [
  "log",
  "nix 0.32.0",

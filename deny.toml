@@ -31,8 +31,6 @@ confidence-threshold = 0.9
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"
-# vita-driver is a checkout beside this one, so its crates carry no version.
-allow-wildcard-paths = true
 
 [sources]
 unknown-registry = "deny"
