@@ -4024,7 +4024,7 @@ dependencies = [
 
 [[package]]
 name = "vita-formats"
-version = "0.0.0"
+version = "1.0.0"
 dependencies = [
  "addr2line",
  "flate2",
@@ -4037,7 +4037,7 @@ dependencies = [
 
 [[package]]
 name = "vita-link"
-version = "0.0.0"
+version = "1.0.0"
 dependencies = [
  "futures-core",
  "nusb",
@@ -4050,7 +4050,7 @@ dependencies = [
 
 [[package]]
 name = "vitad"
-version = "0.0.0"
+version = "1.0.0"
 dependencies = [
  "log",
  "nix 0.32.0",
