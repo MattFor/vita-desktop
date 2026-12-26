@@ -6,11 +6,14 @@
 
 The screen, sound, controls, files and applications of a PlayStation Vita on a computer, over USB.
 
-![The four tabs of the app with the simulated console: screen, applications, transfers and set-up](docs/images/showcase.png)
+![The app with a simulated console: the screen, the pictures and applications in the file explorer, a copy that fills the gold line, and the question before an installation](docs/images/story.gif)
 
-Tested from Linux with one real console: the picture with the older udcd_uvc plugin, and the list of applications and
-file transfers over Wi-Fi. Sound, buttons, the file explorer and all of Windows 11 and macOS 15 ran only with a simulated
-console, on macOS without the drawing of the picture. `vita-desktop --demo` shows it.
+**[vita.mattfor.com](https://vita.mattfor.com/)** shows this app, [Vita Driver](https://github.com/MattFor/vita-driver)
+for a drive and a command line, and [Vita MCP](https://github.com/MattFor/vita-mcp) for AI agents.
+
+Tested from Linux with one real console: the picture with the older udcd_uvc plugin, and over Wi-Fi the list of
+applications, file transfers and looking through folders. Sound, buttons and all of Windows 11 and macOS 15 ran only
+with a simulated console, on macOS without the drawing of the picture. `vita-desktop --demo` shows it.
 
 ## Features
 
@@ -18,8 +21,8 @@ console, on macOS without the drawing of the picture. `vita-desktop --demo` show
 - Keyboard and gamepad are the buttons and sticks, the mouse is a finger on the front or the rear touch panel.
 - Starts, ends and removes applications. Before it installs a VPK package, it says what the package can do, and it
   refuses one that can brick the console.
-- Explores the files of the Vita as a list or as tiles, with a preview. Copies them both ways, renames and deletes them.
-  Nothing is replaced or deleted without a question.
+- Shows the files of the Vita as a list or as tiles, with icons and previews. Copies them both ways, renames and
+  deletes them. Nothing is replaced or deleted without a question.
 - Set-up checks cable, plugins, picture and sound, and says what to do for each problem.
 - Light and dark by the system. Works without a mouse. Each control has a name for screen readers.
 
