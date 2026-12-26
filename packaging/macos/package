@@ -1,0 +1,41 @@
+#!/bin/sh
+# Makes vita-desktop-macos.dmg on a Mac: "Vita Desktop.app", ad-hoc signed, beside a link to /Applications. Two
+# binaries, one for Intel and one for Apple silicon, become a single universal program.
+#
+#   packaging/macos/package OUT BINARY...
+set -eu
+[ $# -ge 2 ] || {
+    echo "usage: $0 OUT BINARY..." >&2
+    exit 2
+}
+mkdir -p "$1"
+out=$(cd "$1" && pwd)
+shift
+here=$(cd "$(dirname "$0")" && pwd)
+version=$(sed -n '/^\[package\]/,/^\[d/ s/^version *= *"\(.*\)"/\1/p' "$here/../../Cargo.toml")
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+contents="$work/disk/Vita Desktop.app/Contents"
+mkdir -p "$contents/MacOS" "$contents/Resources"
+lipo -create "$@" -output "$contents/MacOS/vita-desktop"
+strip "$contents/MacOS/vita-desktop"
+sed "s/@VERSION@/$version/" "$here/Info.plist" >"$contents/Info.plist"
+plutil -lint -s "$contents/Info.plist"
+install -m 644 "$here/../../LICENSE" "$here/../../LICENSE-VITA-PC" "$contents/Resources/"
+(cd "$here/../.." && packaging/licenses "$contents/Resources/THIRD-PARTY.txt")
+
+icons="$work/vita-desktop.iconset"
+mkdir "$icons"
+for size in 16 32 128 256 512; do
+    sips -z $size $size "$here/../icon/vita-desktop-1024.png" --out "$icons/icon_${size}x$size.png" >/dev/null
+    twice=$((size * 2))
+    sips -z $twice $twice "$here/../icon/vita-desktop-1024.png" --out "$icons/icon_${size}x$size@2x.png" >/dev/null
+done
+iconutil -c icns "$icons" -o "$contents/Resources/vita-desktop.icns"
+
+# Without an Apple account: the system runs it after the user allows it once, and ties the camera's permission to it.
+codesign --force --sign - "$work/disk/Vita Desktop.app"
+codesign --verify --strict "$work/disk/Vita Desktop.app"
+ln -s /Applications "$work/disk/Applications"
+hdiutil create -quiet -ov -volname "Vita Desktop" -srcfolder "$work/disk" -format UDZO "$out/vita-desktop-macos.dmg"

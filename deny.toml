@@ -1,0 +1,39 @@
+# cargo deny check: https://embarkstudios.github.io/cargo-deny/
+[graph]
+all-features = true
+
+[advisories]
+# Every RustSec advisory fails the check unless it is ignored here with a reason.
+ignore = []
+
+[licenses]
+# Permissive licences that allow distributing the program under MIT. Copyleft (GPL, AGPL, LGPL) is refused; extend
+# case by case.
+allow = [
+  "0BSD",
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "BSL-1.0",
+  "ISC",
+  "MIT",
+  "Unicode-3.0",
+  "Zlib",
+]
+# The licence of single files, and of the fonts inside egui. Neither reaches the rest of the program.
+exceptions = [
+  { allow = ["MPL-2.0"], crate = "option-ext" },
+  { allow = ["OFL-1.1", "Ubuntu-font-1.0"], crate = "epaint_default_fonts" },
+]
+confidence-threshold = 0.9
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+# vita-driver is a checkout beside this one, so its crates carry no version.
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

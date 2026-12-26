@@ -1,0 +1,44 @@
+name: Bug report
+description: Something does not work as it should
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: The steps, the expected result and what happened instead.
+    validations:
+      required: true
+  - type: input
+    id: console
+    attributes:
+      label: Console
+      description: >-
+        Model, firmware and the versions of the plugins, for example "PCH-2000, 3.65 Ensō, vitastream 2.5, VitaCompanion
+        1.13".
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System
+      description: Operating system and version, on Linux also the desktop, and the graphics card.
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: >-
+        On the Set-up tab, press Copy under Log. Its first line has the version of the app. It can show the network
+        address of the console and names of files.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Connect the console
+        2. Open the tab ...

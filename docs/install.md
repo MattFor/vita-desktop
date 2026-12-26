@@ -1,0 +1,129 @@
+# Installing
+
+The [releases page](https://github.com/MattFor/vita-desktop/releases/latest) has a file for each system, and
+`SHA256SUMS`. Then prepare [the Vita](#the-vita) once.
+
+| System            | File                                                                                            |
+|-------------------|-------------------------------------------------------------------------------------------------|
+| Linux, 64-bit PC  | [`vita-desktop-x86_64.AppImage`](#linux), or [`vita-desktop-linux-x86_64.tar.gz`](#the-tarball) |
+| Windows 10 and 11 | [`vita-desktop-windows-x86_64.exe`](#windows)                                                   |
+| macOS 14.2        | [`vita-desktop-macos.dmg`](#macos), for Intel and Apple silicon                                 |
+
+No package has a signature that the system knows, because that needs a paid account. Windows and macOS ask once before
+they start the app.
+
+## Linux
+
+```sh
+curl -LO https://github.com/MattFor/vita-desktop/releases/latest/download/vita-desktop-x86_64.AppImage
+chmod +x vita-desktop-x86_64.AppImage
+./vita-desktop-x86_64.AppImage
+```
+
+It needs glibc 2.39 or newer (Ubuntu 24.04, Debian 13, Fedora 40), ALSA's library `libasound.so.2`, and a graphics
+driver with Vulkan or OpenGL.
+
+### The tarball
+
+It brings an entry in the applications menu:
+
+```sh
+curl -LO https://github.com/MattFor/vita-desktop/releases/latest/download/vita-desktop-linux-x86_64.tar.gz
+tar -xzf vita-desktop-linux-x86_64.tar.gz -C ~/.local
+```
+
+The program is then `~/.local/bin/vita-desktop`. To remove it:
+
+```sh
+rm ~/.local/bin/vita-desktop
+rm -r ~/.local/share/vita-desktop ~/.local/share/licenses/vita-desktop
+find ~/.local/share -name 'com.mattfor.VitaDesktop.*' -delete
+```
+
+### Access to the Vita
+
+Buttons and files need a udev rule. It lets the user at this computer open the Vita's serial port, and no one else. The
+packages of [vita-driver](https://github.com/MattFor/vita-driver) bring the same rule. Without them, save this line as
+`/etc/udev/rules.d/70-ps-vita.rules`:
+
+```
+ACTION!="remove", SUBSYSTEM=="tty", ATTRS{idVendor}=="054c", ATTRS{idProduct}=="133[78]", TAG+="uaccess", ENV{ID_MM_DEVICE_IGNORE}="1"
+```
+
+Then run `sudo udevadm control --reload`, and unplug and connect the Vita. The Set-up tab has the line with a button that
+copies it.
+
+The picture needs no rule on a desktop with systemd-logind or elogind. Elsewhere, add the user to the group `video`.
+
+## Windows
+
+The `.exe` is the whole program. Save it in a folder where it can stay, and open it.
+
+Windows does not know the publisher and shows a warning of SmartScreen. Click `More info`, then `Run anyway`.
+
+The Vita needs no driver. Its picture arrives as a camera and its sound as a microphone, so both must be allowed: in
+Settings, Privacy & security, Camera and Microphone, turn on the access for desktop apps.
+
+To remove the app, delete the file. The licences of its parts are in `vita-desktop-licenses.txt` of the same release.
+
+## macOS
+
+Open the disk image and drag Vita Desktop onto Applications.
+
+macOS does not know the developer and refuses the first start. Open System Settings, Privacy & Security, scroll down and
+click `Open Anyway` next to Vita Desktop. Then open the app again.
+
+When a Vita is connected, macOS asks for the camera and the microphone, because the picture and the sound of the Vita
+arrive that way. Allow both. The app opens no other camera and no other microphone. macOS can ask again after an update.
+
+To remove the app, drag it to the Trash.
+
+## ffmpeg
+
+Recordings need the program `ffmpeg`. Everything else works without it.
+
+| System  | Command                              |
+|---------|--------------------------------------|
+| Debian  | `sudo apt install ffmpeg`            |
+| Windows | `winget install --id=Gyan.FFmpeg -e` |
+| macOS   | `brew install ffmpeg`                |
+
+On other Linux systems the package is called `ffmpeg` too. On Windows, `ffmpeg.exe` can also be in the folder of the app.
+
+## The Vita
+
+The Vita needs HENkaku or h-encore, and two plugins. They are the work of others and are not part of this app.
+
+| Plugin                                                         | Does                            | Version | Licence |
+|----------------------------------------------------------------|---------------------------------|---------|---------|
+| [vitastream](https://github.com/devnoname120/vitastream)       | the picture and the sound       | 2.5     | GPL-3   |
+| [VitaCompanion](https://github.com/devnoname120/vitacompanion) | buttons, files and applications | 1.13    | MIT     |
+
+1. Download `vitastream.skprx` from vitastream, and `vitacompanion.suprx` and `vitacompanion_kernel.skprx` from
+   VitaCompanion.
+2. With VitaShell, copy the three files to `ur0:tai/`.
+3. Add them to `ur0:tai/config.txt`. Keep the lines that are there:
+
+   ```
+   *KERNEL
+   ur0:tai/vitacompanion_kernel.skprx
+   ur0:tai/vitastream.skprx
+
+   *main
+   ur0:tai/vitacompanion.suprx
+   ```
+
+4. In VitaShell, create the empty file `ur0:tai/vitacompanion_usb.txt`. It lets VitaCompanion use the cable. If
+   `ur0:tai/vitastream.cfg` exists and has `serial=off`, change that to `serial=on` first: else VitaCompanion takes the
+   cable away from the picture.
+5. Restart the Vita.
+
+While the plugins use the cable, Content Manager and the USB mode of VitaShell cannot. To get them back, delete
+`vitacompanion_usb.txt`, take the line of vitastream out of `config.txt`, and restart the Vita.
+
+A mistake in `config.txt` can stop the Vita from starting its plugins. Hold L while it starts: then it loads none, and
+the file can be corrected.
+
+VitaCompanion needs about 1.4 MiB of the home screen's memory. With many other plugins under `*main`, that memory can run
+out: file transfers fail, and parts of the home screen may be missing. Then take other plugins out of `*main`, and
+restart the Vita.

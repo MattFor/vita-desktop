@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleIdentifier</key>
+	<string>com.mattfor.VitaDesktop</string>
+	<key>CFBundleName</key>
+	<string>Vita Desktop</string>
+	<key>CFBundleDisplayName</key>
+	<string>Vita Desktop</string>
+	<key>CFBundleExecutable</key>
+	<string>vita-desktop</string>
+	<key>CFBundleIconFile</key>
+	<string>vita-desktop</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleShortVersionString</key>
+	<string>@VERSION@</string>
+	<key>CFBundleVersion</key>
+	<string>@VERSION@</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>14.2</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.utilities</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSHumanReadableCopyright</key>
+	<string>Copyright (c) 2026 MattFor. MIT licence.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>The picture of the PlayStation Vita arrives as a USB camera. Vita Desktop opens no other camera.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>The sound of the PlayStation Vita arrives as a USB microphone. Vita Desktop opens no other microphone.</string>
+</dict>
+</plist>

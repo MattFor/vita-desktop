@@ -1,0 +1,70 @@
+[package]
+name = "vita-desktop"
+description = "The screen, sound, controls, files and applications of a PlayStation Vita on a computer, over USB"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.95"
+license = "MIT"
+authors = ["MattFor <mattfor@relaxy.xyz>"]
+repository = "https://github.com/MattFor/vita-desktop"
+publish = false
+
+[dependencies]
+cpal = "0.18"
+dirs = "6"
+# Everything but `web_screen_reader`.
+eframe = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "links", "system_fonts", "wayland", "wgpu", "x11"] }
+# To find the system's own font; egui already uses it for missing characters.
+fontique = { version = "0.13", default-features = false, features = ["system", "fontconfig-dlopen"] }
+futures-lite = "2"
+gilrs = "0.11"
+jiff = "1"
+nusb = "0.2"
+png = "0.18"
+rfd = "0.18"
+thiserror = "2"
+vita-formats = { path = "../vita-driver/crates/vita-formats", features = ["install"] }
+# `sim` is for `--demo`.
+vita-link = { path = "../vita-driver/crates/vita-link", features = ["sim"] }
+vitad = { path = "../vita-driver/crates/vitad", default-features = false }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+linuxvideo = "0.3.5"
+rustix = { version = "1", features = ["event"] }
+# Only for its feature: GNOME draws no title bar, and the plain one of winit has no title.
+winit = { version = "0.30", default-features = false, features = ["wayland-csd-adwaita"] }
+# Asks the desktop for light or dark; it is there already, under the screen reader's support.
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
+
+[target.'cfg(windows)'.dependencies]
+# The version of cpal and wgpu.
+windows = { version = "0.62", features = ["Win32_Media_MediaFoundation", "Win32_System_Com"] }
+# `implement` names it.
+windows-core = "0.62"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+dispatch2 = "0.3"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSMenu", "NSMenuItem", "NSResponder", "NSWindow"] }
+objc2-av-foundation = { version = "0.3", default-features = false, features = ["std", "AVCaptureDevice", "AVCaptureInput", "AVCaptureOutputBase", "AVCaptureSession", "AVCaptureVideoDataOutput", "AVError", "AVMediaFormat", "block2", "dispatch2", "objc2-core-media", "objc2-core-video"] }
+objc2-core-media = { version = "0.3", default-features = false, features = ["std", "CMFormatDescription", "CMSampleBuffer", "CMTime", "objc2-core-video"] }
+objc2-core-video = { version = "0.3", default-features = false, features = ["std", "CVBuffer", "CVImageBuffer", "CVPixelBuffer", "CVReturn"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSDictionary", "NSEnumerator", "NSError", "NSObject", "NSString"] }
+
+[target.'cfg(windows)'.build-dependencies]
+# The icon and the name in the .exe.
+winresource = "0.1"
+
+[dev-dependencies]
+egui_kittest = { version = "0.38", features = ["eframe"] }
+rawzip = "0.5"
+tempfile = "3"
+
+[lints.rust]
+# Only the camera modules of Windows and macOS may allow it.
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "warn"

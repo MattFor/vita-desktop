@@ -1,0 +1,48 @@
+#!/bin/sh
+# Packs a built vita-desktop for Linux: a tarball that unpacks into ~/.local, and an AppImage. It bundles no library:
+# what the program links to is on every desktop, and the rest it looks for while it runs.
+#
+#   packaging/linux/package BINARY OUT   needs curl and mksquashfs (package squashfs-tools)
+set -eu
+umask 022
+[ $# -eq 2 ] || {
+    echo "usage: $0 BINARY OUT" >&2
+    exit 2
+}
+binary=$(realpath "$1")
+mkdir -p "$2"
+out=$(realpath "$2")
+cd "$(dirname "$0")/../.."
+# The runtime below is for this architecture.
+case $(file -b "$binary") in
+    *x86-64*) ;;
+    *)
+        echo "package: $binary is not an x86-64 program" >&2
+        exit 1
+        ;;
+esac
+id=com.mattfor.VitaDesktop
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+root=$work/AppDir/usr
+install -Dsm755 "$binary" "$root/bin/vita-desktop"
+install -Dm644 "packaging/linux/$id.desktop" "$root/share/applications/$id.desktop"
+install -Dm644 "packaging/linux/$id.metainfo.xml" "$root/share/metainfo/$id.metainfo.xml"
+install -Dm644 packaging/icon/vita-desktop.svg "$root/share/icons/hicolor/scalable/apps/$id.svg"
+install -Dm644 packaging/icon/vita-desktop.png "$root/share/icons/hicolor/256x256/apps/$id.png"
+install -Dm644 packaging/linux/70-ps-vita.rules "$root/share/vita-desktop/70-ps-vita.rules"
+install -Dm644 -t "$root/share/licenses/vita-desktop" LICENSE LICENSE-VITA-PC
+packaging/licenses "$root/share/licenses/vita-desktop/THIRD-PARTY.txt"
+tar -C "$root" --owner=0 --group=0 --numeric-owner -czf "$out/vita-desktop-linux-x86_64.tar.gz" bin share
+
+# An AppImage is the runtime with a squashfs behind it, so it needs no other tool.
+curl -fsSL -o "$work/runtime" https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64
+echo "2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d  $work/runtime" | sha256sum -c --quiet
+ln -s usr/bin/vita-desktop "$work/AppDir/AppRun"
+ln -s "usr/share/applications/$id.desktop" "$work/AppDir/$id.desktop"
+cp packaging/icon/vita-desktop.png "$work/AppDir/$id.png"
+ln -s "$id.png" "$work/AppDir/.DirIcon"
+mksquashfs "$work/AppDir" "$work/squashfs" -root-owned -noappend -no-progress -quiet -comp zstd
+cat "$work/runtime" "$work/squashfs" >"$out/vita-desktop-x86_64.AppImage"
+chmod +x "$out/vita-desktop-x86_64.AppImage"

@@ -1,0 +1,862 @@
+use std::io::{Read, Write};
+
+use vita_link::sim::State;
+use vita_link::{Access, Entry, Info, Link};
+
+use super::*;
+use crate::demo;
+
+/// A console thread on a simulated console, and what it tells.
+struct Bench {
+	console: Console,
+	reports: Receiver<Report>,
+	vita: State,
+}
+
+impl Bench {
+	fn new() -> Self {
+		let vita = State::new();
+		demo::fill(&vita);
+		let backend = vita.clone();
+		let bench = Self::with(
+			vita,
+			Box::new(move || Ok(demo::device(&backend, Link::Usb, |_, reply| reply))),
+		);
+		bench.ready();
+		bench
+	}
+
+	fn with(vita: State, connect: Connect) -> Self {
+		let (tell, reports) = channel();
+		let console = Console::new(connect, move |report| {
+			let _ = tell.send(report);
+		});
+		Self { console, reports, vita }
+	}
+
+	/// The first report that `pick` wants; the others before it are dropped.
+	fn wait<T>(&self, mut pick: impl FnMut(Report) -> Option<T>) -> T {
+		let end = Instant::now() + Duration::from_secs(10);
+		loop {
+			let left = end.saturating_duration_since(Instant::now());
+			let report = self
+				.reports
+				.recv_timeout(left)
+				.expect("the console thread tells what it did");
+			if let Some(found) = pick(report) {
+				return found;
+			}
+		}
+	}
+
+	/// Seen on a real console: it takes commands, but has no memory for a file connection.
+	fn failed(&self) -> String {
+		self.wait(|r| match r {
+			Report::Port(Port::Failed(why)) => Some(why),
+			_ => None,
+		})
+	}
+
+	fn ready(&self) {
+		self.wait(|r| matches!(r, Report::Port(Port::Ready(_))).then_some(()));
+	}
+
+	/// How transfer 1 ended.
+	fn end(&self) -> Step {
+		self.wait(|r| match r {
+			Report::Step(1, step) if !matches!(step, Step::Runs(..)) => Some(step),
+			_ => None,
+		})
+	}
+
+	fn send(&self, upload: Upload) -> Step {
+		self.console.send(Job::Send(1, upload, flag()));
+		self.end()
+	}
+
+	fn inspect(&self, path: &Path) -> Result<Package, String> {
+		self.console.send(Job::Inspect(path.to_owned()));
+		self.wait(|r| match r {
+			Report::Package(package) => Some(package),
+			_ => None,
+		})
+	}
+
+	fn install(&self, package: Package) -> Step {
+		self.console.send(Job::Install(1, package, flag()));
+		self.end()
+	}
+
+	/// The answer to a job that ends in a sentence.
+	fn answer(&self, job: Job) -> String {
+		self.console.send(job);
+		self.wait(|r| match r {
+			Report::Done(text) | Report::Failed(text) => Some(text),
+			_ => None,
+		})
+	}
+
+	fn commands(&self) -> String {
+		self.vita.lock().commands.join("\n")
+	}
+
+	fn has(&self, path: &str) -> bool {
+		self.vita.lock().get(path).is_ok()
+	}
+}
+
+/// A console behind the daemon. While the flag is set, it is busy with another program.
+fn shared() -> (Bench, Arc<AtomicBool>) {
+	let (vita, busy) = (State::new(), Arc::new(AtomicBool::new(false)));
+	demo::fill(&vita);
+	let (backend, flag) = (vita.clone(), busy.clone());
+	let connect: Connect = Box::new(move || {
+		Ok(Box::new(Shared {
+			inner: demo::device(&backend, Link::Usb, |_, reply| reply),
+			busy: flag.clone(),
+		}))
+	});
+	let bench = Bench::with(vita, connect);
+	bench.ready();
+	(bench, busy)
+}
+
+struct Shared {
+	inner: Box<dyn Vita>,
+	busy: Arc<AtomicBool>,
+}
+
+impl Shared {
+	fn turn(&mut self) -> Result<&mut dyn Vita, Error> {
+		if self.busy.load(Ordering::Relaxed) {
+			return Err(Error::Busy("another program runs \"write ux0:data/film.mp4\"".into()));
+		}
+		Ok(self.inner.as_mut())
+	}
+}
+
+impl Vita for Shared {
+	fn info(&mut self) -> Result<Info, Error> {
+		self.inner.info()
+	}
+
+	fn list(&mut self, dir: &VitaPath) -> Result<Vec<Entry>, Error> {
+		self.turn()?.list(dir)
+	}
+
+	fn stat(&mut self, path: &VitaPath) -> Result<Entry, Error> {
+		self.turn()?.stat(path)
+	}
+
+	fn read(&mut self, path: &VitaPath, offset: u64, len: u64, sink: &mut dyn Write) -> Result<u64, Error> {
+		self.turn()?.read(path, offset, len, sink)
+	}
+
+	fn write(
+		&mut self,
+		path: &VitaPath,
+		size: u64,
+		source: &mut dyn Read,
+		options: WriteOptions,
+		progress: &mut dyn FnMut(Progress),
+	) -> Result<(), Error> {
+		self.turn()?.write(path, size, source, options, progress)
+	}
+
+	fn mkdir(&mut self, path: &VitaPath) -> Result<(), Error> {
+		self.turn()?.mkdir(path)
+	}
+
+	fn remove(&mut self, path: &VitaPath) -> Result<(), Error> {
+		self.turn()?.remove(path)
+	}
+
+	fn rename(&mut self, from: &VitaPath, to: &VitaPath) -> Result<(), Error> {
+		self.turn()?.rename(from, to)
+	}
+
+	fn replace(&mut self, from: &VitaPath, to: &VitaPath) -> Result<(), Error> {
+		self.turn()?.replace(from, to)
+	}
+
+	fn run(&mut self, commands: &[Command]) -> Result<String, Error> {
+		self.turn()?.run(commands)
+	}
+
+	fn set_access(&mut self, access: Access) {
+		self.inner.set_access(access);
+	}
+
+	fn set_cancel(&mut self, cancel: Option<Cancel>) {
+		self.inner.set_cancel(cancel);
+	}
+}
+
+fn flag() -> Arc<AtomicBool> {
+	Arc::default()
+}
+
+fn upload(from: &Path) -> Upload {
+	Upload {
+		from: from.to_owned(),
+		folder: "ux0:data/from_pc".parse().unwrap(),
+		replace: Vec::new(),
+		accepted: false,
+	}
+}
+
+fn done() -> Step {
+	Step::Done(String::new())
+}
+
+fn put(data: &mut [u8], at: usize, value: &[u8]) {
+	data[at..at + value.len()].copy_from_slice(value);
+}
+
+/// A program that imports one function by number from a library. Only what the check reads is there.
+pub fn module(library: &str, function: u32) -> Vec<u8> {
+	const BASE: u32 = 0x8100_0000;
+	const TABLE: usize = 0x80;
+	const ROW: usize = 0x34;
+	let mut code = vec![0; 0x200];
+	put(&mut code, 0x10 + 44, &(TABLE as u32).to_le_bytes());
+	put(&mut code, 0x10 + 48, &((TABLE + ROW) as u32).to_le_bytes());
+	code[TABLE] = ROW as u8;
+	put(&mut code, TABLE + 6, &1_u16.to_le_bytes());
+	put(&mut code, TABLE + 20, &(BASE + 0x100).to_le_bytes());
+	put(&mut code, TABLE + 28, &(BASE + 0x180).to_le_bytes());
+	put(&mut code, 0x100, library.as_bytes());
+	put(&mut code, 0x180, &function.to_le_bytes());
+
+	let mut out = vec![0; 0x1000];
+	put(&mut out, 0, b"SCE\0\x03\0\0\0");
+	let (elf, programs, segments, info) = (0xA0_usize, 0xE0_usize, 0x120_usize, 0x80_usize);
+	let numbers: [(usize, u64); 9] = [
+		(0x38, info as u64),
+		(0x40, elf as u64),
+		(0x48, programs as u64),
+		(0x58, segments as u64),
+		(info, 0x2F00_0000_0000_0002),
+		(segments, 0x1000),
+		(segments + 8, code.len() as u64),
+		(segments + 16, 1),
+		(segments + 24, 2),
+	];
+	for (at, value) in numbers {
+		put(&mut out, at, &value.to_le_bytes());
+	}
+	put(&mut out, elf, b"\x7FELF\x01\x01\x01");
+	put(&mut out, elf + 16, &0xFE04_u16.to_le_bytes());
+	put(&mut out, elf + 24, &0x10_u32.to_le_bytes());
+	put(&mut out, elf + 28, &0x34_u32.to_le_bytes());
+	put(&mut out, elf + 42, &32_u16.to_le_bytes());
+	put(&mut out, elf + 44, &1_u16.to_le_bytes());
+	for (i, value) in [1, 0x1000, BASE, 0, code.len() as u32, code.len() as u32, 5, 0x10]
+		.iter()
+		.enumerate()
+	{
+		put(&mut out, programs + 4 * i, &value.to_le_bytes());
+	}
+	out.extend(code);
+	out
+}
+
+/// `vshIoMount`, as `vita-formats` knows it.
+pub const MOUNT: u32 = 0x3C52_2C35;
+
+/// A package with this program.
+pub fn package(dir: &Path, id: &str, version: &str, eboot: &[u8]) -> PathBuf {
+	let path = dir.join(format!("{id}-{version}.vpk"));
+	let mut archive = rawzip::ZipArchiveWriter::new(File::create(&path).unwrap());
+	let sfo = demo::sfo(&[("APP_VER", version), ("TITLE", "A Game"), ("TITLE_ID", id)]);
+	let files = [
+		("eboot.bin", eboot.to_vec()),
+		("sce_sys/param.sfo", sfo),
+		("sce_sys/icon0.png", demo::icon(1)),
+	];
+	for (name, data) in files {
+		let (mut entry, config) = archive.new_file(name).start().unwrap();
+		let mut writer = config.wrap(&mut entry);
+		writer.write_all(&data).unwrap();
+		let (_, descriptor) = writer.finish().unwrap();
+		entry.finish(descriptor).unwrap();
+	}
+	archive.finish().unwrap();
+	path
+}
+
+#[test]
+fn says_why_a_console_that_answers_has_no_files() {
+	use std::net::TcpListener;
+	use vita_link::net::{Net, Settings};
+	use vita_link::{Device, sim::net::Server};
+
+	let server = Server::start(State::new()).unwrap();
+	let closes = TcpListener::bind("127.0.0.1:0").unwrap();
+	let settings = Settings {
+		ftp_port: closes.local_addr().unwrap().port(),
+		..server.settings()
+	};
+	thread::spawn(move || closes.incoming().for_each(drop));
+	let connect = move || Ok(Box::new(Device::new(Net::connect_with("127.0.0.1", settings)?)) as Box<dyn Vita>);
+	let bench = Bench::with(State::new(), Box::new(connect));
+	assert!(bench.failed().contains("out of memory"));
+}
+
+#[test]
+fn asks_before_it_replaces_a_file() {
+	let bench = Bench::new();
+	let dir = tempfile::tempdir().unwrap();
+	let file = dir.path().join("notes.txt");
+	let on_vita = "ux0:data/from_pc/notes.txt";
+	fs::write(&file, "one").unwrap();
+	assert_eq!(bench.send(upload(&file)), done());
+	fs::write(&file, "two").unwrap();
+	assert_eq!(bench.send(upload(&file)), Step::Exists(vec![on_vita.into()]));
+	assert_eq!(bench.vita.lock().read(on_vita).unwrap(), b"one");
+	let replace = Upload {
+		replace: vec![on_vita.into()],
+		..upload(&file)
+	};
+	assert_eq!(bench.send(replace), done());
+	assert_eq!(bench.vita.lock().read(on_vita).unwrap(), b"two");
+	let missing = bench.send(upload(&dir.path().join("none")));
+	assert!(
+		matches!(&missing, Step::Failed(why) if why.contains("none")),
+		"{missing:?}"
+	);
+}
+
+#[test]
+fn a_program_that_can_brick_the_console_is_never_sent() {
+	let bench = Bench::new();
+	let dir = tempfile::tempdir().unwrap();
+	let folder = dir.path().join("patch");
+	fs::create_dir_all(folder.join("deep")).unwrap();
+	fs::write(folder.join("readme.txt"), "text").unwrap();
+	let bad = folder.join("deep/eboot.bin");
+	fs::write(&bad, module("SceVshBridge", MOUNT)).unwrap();
+	// Alone, in a folder, into an installed application, and also when the user agreed to everything.
+	for from in [&bad, &folder] {
+		for accepted in [false, true] {
+			let step = bench.send(Upload {
+				from: from.clone(),
+				folder: "ux0:app/DEMO00001".parse().unwrap(),
+				replace: vec!["ux0:app/DEMO00001/eboot.bin".into()],
+				accepted,
+			});
+			let Step::Failed(why) = step else {
+				panic!("{from:?} {accepted}: {step:?}")
+			};
+			assert!(
+				why.starts_with("Not sent, because it can brick the Vita: ") && why.contains("eboot.bin"),
+				"{why}"
+			);
+		}
+	}
+	assert!(!bench.has("ux0:app/DEMO00001/eboot.bin") && !bench.has("ux0:app/DEMO00001/patch"));
+}
+
+#[test]
+fn an_unsafe_program_is_sent_only_after_a_question() {
+	let bench = Bench::new();
+	let dir = tempfile::tempdir().unwrap();
+	let plugin = dir.path().join("plugin.suprx");
+	fs::write(&plugin, module("ScePromoterUtil", 1)).unwrap();
+	let step = bench.send(upload(&plugin));
+	assert!(
+		matches!(&step, Step::Unsafe(f) if f.len() == 1 && f[0].text.contains("plugin.suprx")),
+		"{step:?}"
+	);
+	assert!(!bench.has("ux0:data/from_pc"));
+	let accepted = Upload {
+		accepted: true,
+		..upload(&plugin)
+	};
+	assert_eq!(bench.send(accepted), done());
+	assert!(bench.has("ux0:data/from_pc/plugin.suprx"));
+	// An ordinary program raises no question.
+	let plain = dir.path().join("plain.suprx");
+	fs::write(&plain, module("SceLibKernel", 1)).unwrap();
+	assert_eq!(bench.send(upload(&plain)), done());
+}
+
+#[test]
+fn a_transfer_shows_progress_and_can_be_cancelled() {
+	let bench = Bench::new();
+	let dir = tempfile::tempdir().unwrap();
+	let folder = dir.path().join("big");
+	fs::create_dir(&folder).unwrap();
+	fs::write(folder.join("a"), "small").unwrap();
+	fs::write(folder.join("b"), vec![7; 20 << 20]).unwrap();
+	let cancel = flag();
+	bench.console.send(Job::Send(1, upload(&folder), cancel.clone()));
+	let total = bench.wait(|r| match r {
+		Report::Step(1, Step::Runs(_, p)) if p.done > 1 << 20 => Some(p.total),
+		_ => None,
+	});
+	assert_eq!(total, (20 << 20) + 5);
+	cancel.store(true, Ordering::Relaxed);
+	assert_eq!(bench.end(), Step::Cancelled);
+	assert!(!bench.has("ux0:data/from_pc/big/b"));
+	// The next job is not cancelled with it.
+	assert_eq!(bench.send(upload(&folder.join("a"))), done());
+}
+
+#[test]
+fn buttons_are_let_go_for_a_transfer_and_at_the_end() {
+	let bench = Bench::new();
+	let press = eframe::egui::Event::Key {
+		key: eframe::egui::Key::X,
+		physical_key: None,
+		pressed: true,
+		repeat: false,
+		modifiers: Default::default(),
+	};
+	let held = crate::input::Board::default().event(&press, eframe::egui::Rect::NOTHING, false);
+	bench.console.controls.focus(true, true);
+	bench.console.controls.board(held.unwrap());
+	while !bench.commands().contains("press cross") {
+		thread::sleep(Duration::from_millis(1));
+	}
+	let dir = tempfile::tempdir().unwrap();
+	let file = dir.path().join("f");
+	fs::write(&file, "x").unwrap();
+	assert_eq!(bench.send(upload(&file)), done());
+	assert_eq!(bench.answer(Job::Dark(true)), text::PANEL_DARK);
+	let vita = bench.vita.clone();
+	drop(bench);
+	// How many commands go in one line depends on the moment.
+	let lines = vita.lock().commands.join("; ");
+	let sent: Vec<_> = lines.split("; ").filter(|l| !["version", "help"].contains(l)).collect();
+	assert_eq!(
+		sent,
+		[
+			"release all",
+			"press cross",
+			"release cross",
+			"release all",
+			"press cross",
+			"panel off",
+			"release cross",
+			"panel on"
+		]
+	);
+}
+
+#[test]
+fn lists_applications_with_name_and_icon() {
+	let bench = Bench::new();
+	bench.console.send(Job::Apps);
+	let ids = bench.wait(|r| match r {
+		Report::Apps(ids) => Some(ids),
+		_ => None,
+	});
+	assert_eq!(ids.len(), 9);
+	let app = bench.wait(|r| match r {
+		Report::App(app) if app.id.as_str() == "DEMO00004" => Some(app),
+		_ => None,
+	});
+	assert_eq!((app.name.as_str(), app.version.as_str()), ("星の旅", "01.00"));
+	assert_eq!(app.icon.unwrap().resolution(), [128, 128]);
+}
+
+#[test]
+fn starts_ends_and_removes_applications() {
+	let bench = Bench::new();
+	let id: TitleId = "DEMO00001".parse().unwrap();
+	assert_eq!(bench.answer(Job::Launch(id.clone())), "DEMO00001 was started.");
+	assert_eq!(
+		bench.answer(Job::Launch("NOTTHERE1".parse().unwrap())),
+		"No such file or directory: ux0:app/NOTTHERE1; NOTTHERE1 is not installed."
+	);
+	assert_eq!(bench.answer(Job::Quit(id.clone())), "DEMO00001 was ended.");
+	assert_eq!(bench.answer(Job::Remove(id)), "DEMO00001 was removed.");
+	assert_eq!(
+		bench.answer(Job::Remove("VITASHELL".parse().unwrap())),
+		"Not allowed: VitaShell stays: it is what repairs a Vita."
+	);
+	let commands = bench.commands();
+	assert!(commands.contains("uninstall DEMO00001") && !commands.contains("uninstall VITASHELL"));
+}
+
+#[test]
+fn inspects_a_package_and_installs_it() {
+	let bench = Bench::new();
+	let dir = tempfile::tempdir().unwrap();
+	let inspect = |path: &Path| bench.inspect(path).unwrap();
+	let plain = module("SceLibKernel", 1);
+	let first = package(dir.path(), "GAME00001", "01.00", &plain);
+	let seen = inspect(&first);
+	assert_eq!((seen.name.as_str(), seen.id.as_str()), ("A Game", "GAME00001"));
+	assert_eq!((seen.installed.as_deref(), seen.level()), (None, None), "{seen:?}");
+	assert_eq!(bench.install(seen), done());
+	assert!(bench.has("ux0:app/GAME00001/eboot.bin"));
+	let second = package(dir.path(), "GAME00001", "01.10", &plain);
+	assert_eq!(inspect(&second).installed.as_deref(), Some("01.00"));
+
+	// Even a job that nobody should send is refused.
+	let bad = package(dir.path(), "BAD000001", "01.00", &module("SceVshBridge", MOUNT));
+	let bad = inspect(&bad);
+	assert_eq!(bad.level(), Some(Level::Danger));
+	assert!(matches!(bench.install(bad), Step::Failed(why) if why.contains("brick")));
+	assert!(!bench.has("ux0:app/BAD000001"));
+
+	let text = dir.path().join("text.vpk");
+	fs::write(&text, "no package").unwrap();
+	let why = bench.inspect(&text).unwrap_err();
+	assert!(why.starts_with("text.vpk cannot be installed. "), "{why}");
+}
+
+/// An answer counts for what the question showed, and for nothing that changed after it.
+#[test]
+fn installs_only_what_the_user_saw() {
+	let bench = Bench::new();
+	let dir = tempfile::tempdir().unwrap();
+	let version = |bench: &Bench| {
+		let app = "DEMO00001".parse().unwrap();
+		let sfo = read_sfo(demo::device(&bench.vita, Link::Usb, |_, reply| reply).as_mut(), &app);
+		sfo.unwrap().unwrap().version().unwrap().to_owned()
+	};
+	let path = package(dir.path(), "DEMO00001", "00.01", &module("SceLibKernel", 1));
+	let seen = bench.inspect(&path).unwrap();
+	assert_eq!(seen.installed.as_deref(), Some("01.02"));
+	// Nobody was asked: the console was away when the package was looked at.
+	let unknown = Package {
+		installed: None,
+		..seen.clone()
+	};
+	assert_eq!(bench.install(unknown), Step::Ask(Box::new(seen.clone())));
+	// Another version than the one on the question.
+	let other = Package {
+		installed: Some("01.00".into()),
+		..seen.clone()
+	};
+	assert_eq!(bench.install(other), Step::Ask(Box::new(seen.clone())));
+	assert_eq!(version(&bench), "01.02");
+	assert!(!bench.commands().contains("destroy") && !bench.commands().contains("kill"));
+	// The file changed since.
+	fs::copy(
+		package(dir.path(), "DEMO00001", "00.02", &module("ScePromoterUtil", 1)),
+		&path,
+	)
+	.unwrap();
+	let Step::Ask(now) = bench.install(seen) else {
+		panic!("it was installed")
+	};
+	assert_eq!((now.version.as_str(), now.level()), ("00.02", Some(Level::Warning)));
+	assert_eq!(bench.install(*now), done());
+	assert_eq!(version(&bench), "00.02");
+}
+
+#[test]
+fn a_package_is_not_called_new_while_nobody_can_look() {
+	let (bench, busy) = shared();
+	let dir = tempfile::tempdir().unwrap();
+	let path = package(dir.path(), "DEMO00001", "00.01", &module("SceLibKernel", 1));
+	busy.store(true, Ordering::Relaxed);
+	let why = bench.inspect(&path).unwrap_err();
+	assert!(why.contains("another program"), "{why}");
+}
+
+#[test]
+fn a_package_is_checked_under_any_name_and_in_a_folder() {
+	let bench = Bench::new();
+	let dir = tempfile::tempdir().unwrap();
+	let folder = dir.path().join("downloads");
+	fs::create_dir(&folder).unwrap();
+	let bad = package(&folder, "BAD000001", "01.00", &module("SceVshBridge", MOUNT));
+	let zip = dir.path().join("game.zip");
+	fs::copy(&bad, &zip).unwrap();
+	for from in [&folder, &zip] {
+		let accepted = Upload {
+			accepted: true,
+			..upload(from)
+		};
+		let step = bench.send(accepted);
+		assert!(
+			matches!(&step, Step::Failed(why) if why.starts_with("Not sent, because it can brick the Vita: ")),
+			"{step:?}"
+		);
+	}
+	// One that cannot be checked is a question.
+	let mut damaged = fs::read(&bad).unwrap();
+	let directory = damaged.windows(4).position(|w| w == b"PK\x01\x02").unwrap();
+	damaged[directory] = b'X';
+	fs::write(&zip, damaged).unwrap();
+	let step = bench.send(upload(&zip));
+	assert!(
+		matches!(&step, Step::Unsafe(f) if f.len() == 1 && f[0].text.contains("game.zip is a ZIP archive")),
+		"{step:?}"
+	);
+	assert!(!bench.has("ux0:data/from_pc"));
+	let accepted = Upload {
+		accepted: true,
+		..upload(&zip)
+	};
+	assert_eq!(bench.send(accepted), done());
+	// An ordinary archive raises no question.
+	let plain = dir.path().join("pictures.zip");
+	let mut archive = rawzip::ZipArchiveWriter::new(File::create(&plain).unwrap());
+	archive.new_dir("empty/").create().unwrap();
+	archive.finish().unwrap();
+	assert_eq!(bench.send(upload(&plain)), done());
+}
+
+#[test]
+fn counts_every_file_that_an_upload_would_replace() {
+	let bench = Bench::new();
+	let dir = tempfile::tempdir().unwrap();
+	let folder = dir.path().join("saves");
+	fs::create_dir_all(folder.join("deep")).unwrap();
+	for name in ["b.bin", "a.bin", "deep/c.bin"] {
+		fs::write(folder.join(name), "one").unwrap();
+	}
+	assert_eq!(bench.send(upload(&folder)), done());
+	fs::write(folder.join("new.bin"), "two").unwrap();
+	let paths = ["a.bin", "b.bin", "deep/c.bin"].map(|name| format!("ux0:data/from_pc/saves/{name}"));
+	assert_eq!(bench.send(upload(&folder)), Step::Exists(paths.to_vec()));
+	assert!(
+		!bench.has("ux0:data/from_pc/saves/new.bin"),
+		"a part was sent before the question"
+	);
+	// Agreed to fewer files than there are now.
+	let two = Upload {
+		replace: paths[..2].to_vec(),
+		..upload(&folder)
+	};
+	assert_eq!(bench.send(two), Step::Exists(paths.to_vec()));
+	let all = Upload {
+		replace: paths.to_vec(),
+		..upload(&folder)
+	};
+	assert_eq!(bench.send(all), done());
+	assert!(bench.has("ux0:data/from_pc/saves/new.bin"));
+}
+
+#[test]
+fn asks_for_the_video_plugin_once() {
+	let bench = Bench::new();
+	let asked = |bench: &Bench| bench.commands().matches("usb video").count();
+	let click = Instant::now();
+	bench.console.send(Job::StartVideo(click));
+	bench.console.send(Job::StartVideo(click));
+	bench.wait(|r| (r == Report::VideoAsked).then_some(()));
+	assert_eq!(bench.answer(Job::Unlock), text::UNLOCKED);
+	assert_eq!(asked(&bench), 1);
+	// Tried again later, and once more just before the video came by itself.
+	bench.console.send(Job::StartVideo(Instant::now()));
+	bench.wait(|r| (r == Report::VideoAsked).then_some(()));
+	let old = Instant::now();
+	bench.console.look(true);
+	bench.console.send(Job::StartVideo(old));
+	assert_eq!(bench.answer(Job::Unlock), text::UNLOCKED);
+	assert_eq!(asked(&bench), 2);
+}
+
+#[test]
+fn a_busy_console_did_not_refuse_the_video_plugin() {
+	let (bench, busy) = shared();
+	busy.store(true, Ordering::Relaxed);
+	bench.console.send(Job::StartVideo(Instant::now()));
+	let told = bench.wait(|r| match r {
+		Report::VideoAsked | Report::VideoRefused | Report::VideoNotAsked(_) => Some(r),
+		_ => None,
+	});
+	assert!(
+		matches!(&told, Report::VideoNotAsked(why) if why.contains("another program")),
+		"{told:?}"
+	);
+}
+
+#[test]
+fn names_of_applications_come_when_another_program_is_done() {
+	let (bench, busy) = shared();
+	bench.console.send(Job::Apps);
+	bench.wait(|r| matches!(r, Report::Apps(_)).then_some(()));
+	busy.store(true, Ordering::Relaxed);
+	thread::sleep(Duration::from_millis(200));
+	busy.store(false, Ordering::Relaxed);
+	bench.wait(|r| matches!(r, Report::App(app) if app.id.as_str() == "VITASHELL").then_some(()));
+}
+
+#[test]
+fn the_panel_is_what_the_console_says() {
+	let vita = State::new();
+	let backend = vita.clone();
+	let refuse = Arc::new(AtomicBool::new(true));
+	let refuses = refuse.clone();
+	let bench = Bench::with(
+		vita,
+		Box::new(move || {
+			let refuse = refuse.clone();
+			Ok(demo::device(&backend, Link::Usb, move |line, reply| {
+				if line.starts_with("panel") && refuse.load(Ordering::Relaxed) {
+					return Err(Error::Refused("no such function".into()));
+				}
+				reply
+			}))
+		}),
+	);
+	bench.ready();
+	let dark = |dark| {
+		bench.console.send(Job::Dark(dark));
+		bench.wait(|r| match r {
+			Report::Dark(dark) => Some(dark),
+			_ => None,
+		})
+	};
+	assert!(!dark(true));
+	refuses.store(false, Ordering::Relaxed);
+	assert!(dark(true));
+	refuses.store(true, Ordering::Relaxed);
+	assert!(dark(false), "it could not be lit");
+}
+
+/// A console on which one command takes some seconds, and which has a dark panel.
+fn slow(seconds: u64) -> Bench {
+	let vita = State::new();
+	demo::fill(&vita);
+	let backend = vita.clone();
+	let connect: Connect = Box::new(move || {
+		Ok(demo::device(&backend, Link::Usb, move |line, reply| {
+			if line.starts_with("launch") {
+				thread::sleep(Duration::from_secs(seconds));
+			}
+			reply
+		}))
+	});
+	let bench = Bench::with(vita, connect);
+	bench.ready();
+	bench
+}
+
+#[test]
+fn the_panel_is_lit_again_when_the_window_closes_during_a_long_job() {
+	let mut bench = slow(6);
+	let vita = bench.vita.clone();
+	bench.console.send(Job::Dark(true));
+	bench.wait(|r| (r == Report::Dark(true)).then_some(()));
+	bench.console.send(Job::Launch("DEMO00001".parse().unwrap()));
+	thread::sleep(Duration::from_millis(200));
+	bench.console.close(Instant::now() + crate::QUIT);
+	assert!(vita.lock().commands.join("; ").ends_with("panel on"));
+	assert!(!bench.console.dark.load(Ordering::Relaxed));
+}
+
+#[test]
+fn closing_waits_only_for_what_has_to_be_put_right() {
+	let quick = |console: &mut Console, until: Duration| {
+		let start = Instant::now();
+		console.close(start + until);
+		start.elapsed()
+	};
+	// Nothing answers behind the port.
+	let mut silent = Bench::with(
+		State::new(),
+		Box::new(|| {
+			thread::sleep(Duration::from_secs(25));
+			Err(Error::Timeout("/dev/ttyACM0".into()))
+		}),
+	);
+	thread::sleep(Duration::from_millis(50));
+	let time = quick(&mut silent.console, crate::QUIT);
+	assert!(time < Duration::from_secs(1), "{time:?}");
+	// Something runs that needs nobody.
+	let mut bench = slow(5);
+	bench.console.send(Job::Launch("DEMO00001".parse().unwrap()));
+	thread::sleep(Duration::from_millis(200));
+	let time = quick(&mut bench.console, crate::QUIT);
+	assert!(time < Duration::from_secs(1), "{time:?}");
+	// The limit holds, and then the panel is known to be dark.
+	let mut bench = slow(5);
+	bench.console.send(Job::Dark(true));
+	bench.wait(|r| (r == Report::Dark(true)).then_some(()));
+	bench.console.send(Job::Launch("DEMO00001".parse().unwrap()));
+	thread::sleep(Duration::from_millis(200));
+	let time = quick(&mut bench.console, Duration::from_millis(300));
+	assert!(time < Duration::from_secs(1), "{time:?}");
+	assert!(bench.console.dark.load(Ordering::Relaxed));
+}
+
+#[test]
+fn quitting_ends_the_look_at_a_large_folder() {
+	let bench = Bench::new();
+	let dir = tempfile::tempdir().unwrap();
+	for n in 0..20_000 {
+		File::create(dir.path().join(n.to_string())).unwrap();
+	}
+	bench.console.send(Job::Send(1, upload(dir.path()), flag()));
+	thread::sleep(Duration::from_millis(20));
+	bench.console.stop.store(true, Ordering::Relaxed);
+	assert_eq!(bench.end(), Step::Cancelled);
+}
+
+#[test]
+fn tells_what_is_wrong_with_the_line_and_connects_again() {
+	let (vita, denied) = (State::new(), Arc::new(AtomicBool::new(true)));
+	let (backend, refuse) = (vita.clone(), denied.clone());
+	let connect: Connect = Box::new(move || {
+		if refuse.load(Ordering::Relaxed) {
+			Err(Error::PermissionDenied("/dev/ttyACM0".into()))
+		} else {
+			Ok(demo::device(&backend, Link::Usb, |_, reply| reply))
+		}
+	});
+	let bench = Bench::with(vita, connect);
+	assert_eq!(bench.wait(Some), Report::Port(Port::Denied("/dev/ttyACM0".into())));
+	assert_eq!(bench.answer(Job::Unlock), text::NOT_CONNECTED);
+	denied.store(false, Ordering::Relaxed);
+	bench.console.look(false);
+	bench.ready();
+	assert_eq!(bench.answer(Job::Unlock), text::UNLOCKED);
+	let commands = bench.commands();
+	assert!(commands.contains("press front-touch 0 1805 109") && commands.contains("press front-touch 0 864 653"));
+	assert!(commands.ends_with("release front-touch 0"), "{commands}");
+	bench.console.send(Job::Screenshot);
+	assert!(matches!(bench.wait(Some), Report::Screenshot(png) if png.starts_with(b"\x89PNG")));
+}
+
+#[test]
+fn input_pauses_while_another_program_sends_files() {
+	let (vita, busy) = (State::new(), Arc::new(AtomicBool::new(false)));
+	let (backend, daemon) = (vita.clone(), busy.clone());
+	let connect: Connect = Box::new(move || {
+		let daemon = daemon.clone();
+		Ok(demo::device(&backend, Link::Usb, move |line, reply| {
+			let live = line.starts_with("press") || line.starts_with("release");
+			if live && daemon.load(Ordering::Relaxed) {
+				return Err(Error::Busy("another program runs \"write ux0:data/a\"".into()));
+			}
+			reply
+		}))
+	});
+	let bench = Bench::with(vita, connect);
+	bench.ready();
+	busy.store(true, Ordering::Relaxed);
+	bench.console.controls.start();
+	assert_eq!(bench.wait(Some), Report::Paused(true));
+	// The connection stays, and other work goes on.
+	assert_eq!(
+		bench.answer(Job::Launch("VITASHELL".parse().unwrap())),
+		"VITASHELL was started."
+	);
+	busy.store(false, Ordering::Relaxed);
+	assert_eq!(bench.wait(Some), Report::Paused(false));
+}
+
+#[test]
+fn icons_of_every_kind() {
+	assert_eq!(picture(&demo::icon(3)).unwrap().resolution(), [128, 128]);
+	assert_eq!(picture(b"\x89PNG\r\n\x1a\nsimulated"), None);
+	for colour in [png::ColorType::Grayscale, png::ColorType::Rgb, png::ColorType::Rgba] {
+		let mut out = Vec::new();
+		let mut encoder = png::Encoder::new(&mut out, 2, 2);
+		encoder.set_color(colour);
+		let mut writer = encoder.write_header().unwrap();
+		writer.write_image_data(&vec![200; 4 * colour.samples()]).unwrap();
+		writer.finish().unwrap();
+		let icon = picture(&out).unwrap();
+		assert_eq!(icon.resolution(), [2, 2]);
+	}
+}

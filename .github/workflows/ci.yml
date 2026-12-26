@@ -1,0 +1,130 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # Smaller debug info keeps the build cache small.
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+
+# The driver crates are path dependencies on ../vita-driver, so both repos are checked out side by side.
+defaults:
+  run:
+    shell: bash
+    working-directory: vita-desktop
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: vita-desktop
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: MattFor/vita-driver
+          path: vita-driver
+
+      - name: Install tooling
+        # A hung install once held a runner for 71 minutes.
+        timeout-minutes: 10
+        run: |
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 install -y libasound2-dev libudev-dev desktop-file-utils appstream
+          rustup component add rustfmt clippy
+          rustup target add x86_64-pc-windows-gnu aarch64-apple-darwin
+          curl -fsSL -o shfmt https://github.com/mvdan/sh/releases/download/v3.14.0/shfmt_v3.14.0_linux_amd64
+          echo "fe42021c7272ef2d67ea36cbc3031683c625d0badec733ef3a57b567246a0b66  shfmt" | sha256sum -c
+          sudo install shfmt /usr/local/bin/
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: vita-desktop
+
+      - name: Rustfmt
+        run: cargo fmt --check
+
+      - name: Clippy
+        # Checking needs no linker, so the code for Windows and macOS is checked here too.
+        run: |
+          cargo clippy --all-targets --locked -- -D warnings
+          cargo clippy --all-targets --locked --target x86_64-pc-windows-gnu -- -D warnings
+          cargo clippy --all-targets --locked --target aarch64-apple-darwin -- -D warnings
+
+      - name: Shell
+        run: |
+          set -- .github/bump-version packaging/icon/make packaging/licenses packaging/linux/package \
+            packaging/macos/package
+          shellcheck "$@"
+          shfmt -d -i 4 -ci -bn "$@"
+
+      - name: Desktop entry and metainfo
+        run: |
+          desktop-file-validate packaging/linux/com.mattfor.VitaDesktop.desktop
+          appstreamcli validate --no-net packaging/linux/com.mattfor.VitaDesktop.metainfo.xml
+
+      - name: Prettier
+        run: npx --yes prettier@3.9.6 --check .
+
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          manifest-path: vita-desktop/Cargo.toml
+          arguments: --all-features --config vita-desktop/deny.toml
+
+  test:
+    name: Test (${{ matrix.runner }}, Rust ${{ matrix.rust }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # Stable on each system, and the rust-version of Cargo.toml once.
+        include:
+          - { runner: ubuntu-24.04, rust: stable }
+          - { runner: ubuntu-24.04, rust: '1.95' }
+          - { runner: windows-2025, rust: stable }
+          - { runner: macos-15, rust: stable }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: vita-desktop
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: MattFor/vita-driver
+          path: vita-driver
+
+      - name: Install system packages
+        # ffmpeg: without it, the tests of the recorder are skipped.
+        if: runner.os == 'Linux'
+        timeout-minutes: 10
+        run: |
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 install -y libasound2-dev libudev-dev ffmpeg
+
+      - name: Toolchain
+        run: rustup toolchain install ${{ matrix.rust }} --profile minimal && rustup override set ${{ matrix.rust }}
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: vita-desktop
+          # The action reads rustc outside the override, so both toolchains would share one key.
+          key: ${{ matrix.rust }}
+
+      - name: Tests
+        run: cargo test --locked

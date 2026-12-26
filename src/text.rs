@@ -1,0 +1,687 @@
+//! Every word the app shows.
+
+use std::borrow::Cow;
+use std::fmt;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use eframe::egui::Key;
+use vita_formats::Level;
+use vita_link::command::Button;
+use vita_link::{Error, Info, Link};
+
+use crate::capture::Size;
+use crate::state::{Check, Problem, Status};
+
+/// A problem in words.
+pub struct Words {
+	/// What is wrong.
+	pub what: Cow<'static, str>,
+	/// What to do.
+	pub fix: &'static str,
+}
+
+/// The words of a problem.
+pub fn problem(problem: &Problem) -> Words {
+	let words = |what: &'static str, fix| Words { what: what.into(), fix };
+	let failed = |what: String, fix| Words { what: what.into(), fix };
+	match problem {
+		Problem::NoConsole => words(
+			"No PS Vita found.",
+			"Connect the Vita with a USB data cable and turn it on. If it is on and awake, try another cable: some \
+			 cables only charge.",
+		),
+		Problem::Stopped => words(
+			"The picture stopped. Waiting for the Vita.",
+			"Press the power button on the Vita. The app continues by itself.",
+		),
+		Problem::StockUsb => words(
+			"The Vita is in its normal USB mode.",
+			"VitaCompanion is not installed, or its USB mode is off. If it is installed: in VitaShell, create an \
+			 empty file ur0:tai/vitacompanion_usb.txt, then restart the Vita. Else see Set-up.",
+		),
+		Problem::CompanionOnly => words(
+			"Connected. The video plugin is not running.",
+			"It needs ur0:tai/vitastream.skprx on the Vita.",
+		),
+		Problem::VideoRefused => words(
+			"The video plugin did not start.",
+			"Copy vitastream.skprx to ur0:tai/, add it under *KERNEL in config.txt, restart the Vita.",
+		),
+		Problem::NoSerial => words(
+			"Picture and sound only. Buttons and files are not available.",
+			"In ur0:tai/vitastream.cfg, set serial=on, or update vitastream to 2.5. Restart the Vita.",
+		),
+		Problem::Silent { video: true } => words(
+			"Picture works. VitaCompanion does not answer.",
+			"Install VitaCompanion 1.13 and turn its USB mode on (see Set-up).",
+		),
+		Problem::Silent { video: false } => words(
+			"VitaCompanion does not answer.",
+			"Unplug and connect the cable. If that does not help, restart the Vita.",
+		),
+		Problem::TooOld { version, feature } => failed(
+			format!("VitaCompanion {version} is too old for {feature}."),
+			"Install version 1.13 or later. Restart the Vita.",
+		),
+		Problem::PortDenied(_) => words(
+			"No permission to open the Vita's port.",
+			if cfg!(target_os = "linux") {
+				"Install the udev rule from Set-up, then unplug and connect the Vita."
+			} else {
+				"Close other programs that use the Vita, then unplug and connect it."
+			},
+		),
+		Problem::CameraDenied => {
+			if cfg!(target_os = "macos") {
+				words(
+					"macOS blocks the camera. The Vita's picture arrives as a camera.",
+					"System Settings, Privacy & Security, Camera: allow this app.",
+				)
+			} else if cfg!(windows) {
+				words(
+					"Windows blocks the camera. The Vita's picture arrives as a camera.",
+					"Settings, Privacy & security, Camera: turn on the access for desktop apps.",
+				)
+			} else {
+				words(
+					"No permission to open the Vita's picture.",
+					"Add the user to the video group, then log out and in.",
+				)
+			}
+		}
+		Problem::CameraBusy => words(
+			"Another program shows the Vita's picture.",
+			"Close it (OBS, a browser, another viewer). The app tries again.",
+		),
+		Problem::CameraFailed(why) => failed(
+			format!("The Vita's picture cannot be opened: {}.", short(why)),
+			"Unplug and connect the Vita. The app tries again.",
+		),
+		Problem::NoPicture => words(
+			"The Vita sends no picture.",
+			"Wake the Vita. If that does not help, restart it.",
+		),
+		Problem::PortBusy => words(
+			"Another program uses the Vita's port.",
+			"Close it, or wait. The app tries again.",
+		),
+		Problem::PortFailed(why) => failed(
+			format!("The connection to VitaCompanion fails: {}", full_stop(why)),
+			"Unplug and connect the Vita, or restart it. The app tries again.",
+		),
+		Problem::SoundMissing => words(
+			"No sound device from the Vita.",
+			if cfg!(target_os = "linux") {
+				"Unplug and connect the Vita."
+			} else {
+				"Allow the microphone for this app. Else unplug and connect the Vita."
+			},
+		),
+		Problem::SoundFailed(why) => failed(
+			format!("The sound does not play: {}.", short(why)),
+			"Check the sound output of this computer. The app tries again.",
+		),
+		Problem::NoFfmpeg => words("Recording needs ffmpeg.", "Install ffmpeg, then try again."),
+		Problem::NetworkOnly => words(
+			"Connected over Wi-Fi. Files and apps work.",
+			"Connect the cable for picture and sound.",
+		),
+	}
+}
+
+pub const FEATURE_BUTTONS: &str = "buttons and touch";
+pub const FEATURE_VIDEO: &str = "starting the video plugin";
+pub const FEATURE_PANEL: &str = "darkening the Vita's screen";
+pub const FEATURE_APPS: &str = "starting applications";
+pub const FEATURE_INSTALL: &str = "installing applications";
+pub const FEATURE_REMOVE: &str = "removing applications";
+pub const FEATURE_SCREENSHOT: &str = "screenshots";
+
+/// The name of a line in the list on the Set-up tab.
+pub fn check(check: Check) -> &'static str {
+	match check {
+		Check::Console => "Vita on USB",
+		Check::UsbMode => "USB mode of VitaCompanion",
+		Check::Picture => "Picture",
+		Check::Companion => "Connection to VitaCompanion",
+		Check::Video => "Video plugin",
+		Check::Version => "Version of VitaCompanion",
+		Check::Sound => "Sound",
+		Check::Recording => "ffmpeg, for recordings",
+	}
+}
+
+/// How a check ended.
+pub fn status(status: &Status) -> &'static str {
+	match status {
+		Status::Good => "OK",
+		Status::Open => "Not checked",
+		Status::Bad(_) => "Problem",
+	}
+}
+
+/// An error of the console, as a sentence.
+pub fn error(error: &Error) -> String {
+	match error {
+		Error::Timeout(what) => sentence(&format!("the Vita did not answer: {}", short(what))),
+		Error::Disconnected(_) => "The connection to the Vita broke. The app connects again by itself.".to_owned(),
+		Error::StorageFull(path) => format!("The memory card of the Vita is full. {} was not written.", short(path)),
+		Error::Refused(what) => sentence(&with_code(&short(what))),
+		e => sentence(&short(&e.to_string())),
+	}
+}
+
+/// Text from a console, a package or the system as one line that leaves room for the rest of the window.
+pub fn short(text: &str) -> String {
+	cut(text, 200)
+}
+
+/// One line of at most this many characters. The start and the end stay: an error has its file first and its reason last.
+pub fn cut(text: &str, most: usize) -> String {
+	let words = text.split(|c: char| c.is_whitespace() || c.is_control());
+	let line = words.filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ");
+	let count = line.chars().count();
+	if count <= most {
+		return line;
+	}
+	let start = most * 2 / 3;
+	let end = most - start - 1;
+	let (start, end) = (line.chars().take(start), line.chars().skip(count - end));
+	start.chain(['…']).chain(end).collect()
+}
+
+/// Add the meaning of the first error code in a message of the console.
+fn with_code(message: &str) -> String {
+	let code = message
+		.split(|c: char| !c.is_ascii_alphanumeric())
+		.find(|word| word.starts_with("0x"));
+	match code
+		.and_then(vita_formats::error::parse)
+		.and_then(vita_formats::error::describe)
+	{
+		Some(code) if code.name.is_some() || code.meaning.is_some() => {
+			let meaning = code.meaning.or(code.name).unwrap_or_default();
+			format!("the Vita refused: {message}: {meaning}")
+		}
+		_ => format!("the Vita refused: {message}"),
+	}
+}
+
+/// A capital letter first and a full stop at the end.
+pub fn sentence(text: &str) -> String {
+	let mut letters = text.trim().chars();
+	let first = letters.next().map(|c| c.to_uppercase().to_string()).unwrap_or_default();
+	full_stop(&(first + letters.as_str()))
+}
+
+/// A full stop at the end. The text after a colon, which can start with the name of a file, keeps its first letter.
+pub fn full_stop(text: &str) -> String {
+	let text = text.trim();
+	format!("{text}{}", if text.ends_with(['.', '!', '?']) { "" } else { "." })
+}
+
+/// Bytes for a reader.
+pub fn bytes(count: u64) -> String {
+	match count {
+		0..1_000_000 => format!("{} kB", count.div_ceil(1000)),
+		1_000_000..1_000_000_000 => format!("{:.1} MB", count as f64 / 1e6),
+		_ => format!("{:.2} GB", count as f64 / 1e9),
+	}
+}
+
+/// Minutes and seconds.
+pub fn time(time: Duration) -> String {
+	format!("{}:{:02}", time.as_secs() / 60, time.as_secs() % 60)
+}
+
+/// What the state line tells.
+#[derive(Debug, Default)]
+pub struct StateLine {
+	/// How the console is reached.
+	pub link: Option<Link>,
+	/// The video plugin is being started.
+	pub starting: bool,
+	/// Width and height of the picture.
+	pub video: Option<(u32, u32)>,
+	/// Pictures a second, once they are counted.
+	pub rate: Option<u32>,
+	/// For how long it has been recording.
+	pub recording: Option<Duration>,
+	/// Files are being sent, so no input is.
+	pub paused: bool,
+}
+
+impl fmt::Display for StateLine {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		f.write_str(match self.link {
+			None => "No Vita",
+			Some(Link::Usb) => "USB",
+			Some(Link::Net) => "Wi-Fi",
+		})?;
+		if self.starting {
+			f.write_str(" · video starts")?;
+		}
+		if let Some((width, height)) = self.video {
+			write!(f, " · video {width}x{height}")?;
+			if let Some(rate) = self.rate {
+				write!(f, " · {rate} fps")?;
+			}
+		}
+		if let Some(since) = self.recording {
+			write!(f, " · recording {}", time(since))?;
+		}
+		if self.paused {
+			f.write_str(" · buttons paused")?;
+		}
+		Ok(())
+	}
+}
+
+// The window.
+pub const APP: &str = "Vita Desktop";
+pub const VERSION_LINE: &str = concat!("Vita Desktop ", env!("CARGO_PKG_VERSION"));
+pub const TABS: [&str; 4] = ["Screen", "Apps", "Transfers", "Set-up"];
+pub const DETAILS: &str = "Details";
+pub const SHOW_IN_FOLDER: &str = "Show in folder";
+pub const CANCEL: &str = "Cancel";
+pub const CLOSE: &str = "Close";
+pub const COPY: &str = "Copy";
+pub const COPIED: &str = "Copied.";
+pub const NOT_CONNECTED: &str = "The Vita is not connected.";
+pub const TRY_AGAIN: &str = "Try again";
+
+pub fn drop_files(folder: &str) -> String {
+	format!("Drop to send to {folder}. A .vpk file is installed.")
+}
+
+/// Why there is no window at all.
+pub fn no_window(why: &str) -> String {
+	format!("The window cannot be opened: {}", full_stop(why))
+}
+
+// The Screen tab.
+pub const PICTURE: &str = "Screen of the Vita. While it has the focus, keys go to the Vita. Tab or Esc gives it back.";
+pub const PHOTO: &str = "Photo";
+pub const RECORD: &str = "Record";
+pub const RECORD_STARTS: &str = "Starting…";
+pub const RECORD_STOP: &str = "Stop recording";
+pub const RECORD_ENDS: &str = "Saving…";
+pub const FULL_SCREEN: &str = "Full screen";
+pub const VOLUME: &str = "Volume";
+pub const MUTE: &str = "Mute";
+pub const PANEL_OFF: &str = "Vita panel off";
+pub const PANEL_OFF_HINT: &str = "Turns off the light of the Vita's own screen. The game runs on.";
+pub const PANEL_DARK: &str = "The Vita's own screen is off.";
+pub const PANEL_LIT: &str = "The Vita's own screen is on.";
+/// For the terminal: the window is gone when it is known.
+pub const PANEL_STAYS_DARK: &str = "The Vita's own screen is still off, because the Vita did not answer in time. To \
+	turn it on, start the app again, then check and uncheck \"Vita panel off\", or restart the Vita.";
+pub const SIZE: &str = "Size";
+pub const SIZES: [(Size, &str); 4] = [
+	(Size::Light, "960x544, light"),
+	(Size::Full, "960x544, sharp"),
+	(Size::Medium, "864x488"),
+	(Size::Small, "480x272"),
+];
+pub const SIZE_HINT: &str = "Light has half as many rows of colour and reaches 60 pictures a second. Sharp does not.";
+pub const SIZE_LOCKED: &str = "Stop the recording to change the size.";
+pub const WAITING: &str = "Waiting for the picture.";
+pub const VIDEO_STARTS: &str = "The video plugin starts. This can take 25 seconds.";
+pub const START_VIDEO: &str = "Start video";
+pub const COPY_RULE: &str = "Copy the udev rule";
+
+pub fn saved(path: &Path) -> String {
+	format!("Saved {}.", path.display())
+}
+
+pub fn not_saved(why: &str) -> String {
+	format!("Not saved: {}", full_stop(&short(why)))
+}
+
+pub fn not_recorded(why: &str, kept: &[PathBuf]) -> String {
+	let mut text = format!("The recording failed: {}", full_stop(&short(why)));
+	if !kept.is_empty() {
+		let kept: Vec<_> = kept.iter().map(|path| path.display().to_string()).collect();
+		text.push_str(&format!(" These parts were kept: {}.", kept.join(", ")));
+	}
+	text
+}
+
+// The Apps tab.
+pub const LAUNCH: &str = "Launch";
+pub const QUIT: &str = "Quit";
+pub const QUIT_HINT: &str = "Ends the application. What it did not save is lost.";
+pub const REMOVE: &str = "Remove…";
+pub const REMOVE_NOW: &str = "Remove";
+pub const REFRESH: &str = "Refresh";
+pub const INSTALL: &str = "Install package…";
+pub const INSTALL_NOW: &str = "Install";
+pub const REPLACE_NOW: &str = "Replace";
+pub const NAME: &str = "Name";
+pub const TITLE_ID: &str = "Title ID";
+pub const VERSION: &str = "Version";
+pub const NO_APPS: &str = "The Vita has no applications in ux0:app.";
+pub const APPS_OFFLINE: &str = "The list appears when the Vita is connected.";
+pub const APPS_READ: &str = "Reading the list.";
+pub const VITASHELL_STAYS: &str = "VitaShell stays: it is what repairs a Vita";
+
+pub fn app(name: &str, id: &str, version: &str) -> String {
+	if version.is_empty() {
+		format!("{name}, {id}")
+	} else {
+		format!("{name}, {id}, version {version}")
+	}
+}
+
+pub fn launched(id: &str) -> String {
+	format!("{id} was started.")
+}
+
+pub fn ended(id: &str) -> String {
+	format!("{id} was ended.")
+}
+
+pub fn removed(id: &str) -> String {
+	format!("{id} was removed.")
+}
+
+pub fn remove_title(name: &str) -> String {
+	format!("Remove {name}?")
+}
+
+pub fn remove_text(id: &str) -> String {
+	format!("{id} is ended and deleted from the Vita. This cannot be undone. Back up its saves first.")
+}
+
+pub fn not_a_package(path: &Path, why: &str) -> String {
+	let name = path.file_name().unwrap_or_default().to_string_lossy();
+	format!("{name} cannot be installed. {}", sentence(&short(why)))
+}
+
+pub fn install_title(name: &str) -> String {
+	format!("Install {name}?")
+}
+
+pub fn cannot_install(name: &str) -> String {
+	format!("{name} cannot be installed")
+}
+
+pub fn replaces(id: &str, installed: &str, version: &str) -> String {
+	let known = |version: &str| {
+		if version.is_empty() {
+			"unknown".to_owned()
+		} else {
+			version.to_owned()
+		}
+	};
+	format!(
+		"{id} is installed already, version {}. This package, version {}, replaces it. If it runs, it is ended first.",
+		known(installed),
+		known(version),
+	)
+}
+
+pub const BRICKS: &str = "This package can brick the Vita, so this app does not install it.";
+pub const DOES_NOT_WORK: &str = "The Vita would refuse this package.";
+pub const FINDINGS: &str = "What the app found in the package:";
+
+pub fn level(level: Level) -> &'static str {
+	match level {
+		Level::Warning => "Warning",
+		Level::Error => "Error",
+		Level::Danger => "Danger",
+	}
+}
+
+// The Transfers tab.
+pub const DESTINATION: &str = "Folder on the Vita";
+pub const SEND_FILES: &str = "Send files…";
+pub const SEND_FOLDER: &str = "Send folder…";
+pub const OPEN_DRIVE: &str = "Open drive";
+pub const NO_DRIVE: &str = "The Vita is not mounted as a drive. The program vitad does that.";
+pub const FAILED_SAVES: &str = "Saved on the drive, but not on the Vita:";
+pub const OPEN_CAPTURES: &str = "Open captures folder";
+pub const CLEAR: &str = "Clear finished";
+pub const DROP_HERE: &str = "Drop files or folders on this window to send them. A .vpk file is installed.";
+pub const WAITS: &str = "Waits";
+pub const DONE: &str = "Done";
+pub const CANCELLED: &str = "Cancelled.";
+pub const CANCELLED_FILES: &str = "Cancelled. Files that were complete stay on the Vita.";
+pub const SKIP: &str = "Skip";
+
+pub fn bad_folder(why: &str) -> String {
+	format!("This folder cannot be used: {}", full_stop(why))
+}
+
+pub fn exists(paths: &[String]) -> String {
+	match paths {
+		[path] => format!("{path} exists on the Vita already. Nothing was replaced."),
+		_ => format!(
+			"{} files exist on the Vita already, such as {}. Nothing was replaced.",
+			paths.len(),
+			paths.first().map_or("", String::as_str)
+		),
+	}
+}
+
+pub fn replace(files: usize) -> String {
+	match files {
+		1 => "Replace the file".to_owned(),
+		_ => format!("Replace all {files} files"),
+	}
+}
+
+pub fn not_sent(danger: &str, more: usize) -> String {
+	let more = match more {
+		0 => String::new(),
+		_ => format!(" The app found {more} more."),
+	};
+	format!("Not sent, because it can brick the Vita: {}{more}", full_stop(danger))
+}
+
+/// A finding.
+pub fn unchecked(name: &str, why: &str) -> String {
+	format!("{name} is a ZIP archive, which VitaShell can install as a package. It cannot be checked: {why}")
+}
+
+pub const UNSAFE: &str = "Nothing was sent yet. What the app found:";
+pub const SEND_ANYWAY: &str = "Send anyway";
+
+pub fn send_title(name: &str) -> String {
+	format!("Send {name}?")
+}
+
+pub fn unsafe_programs(name: &str) -> String {
+	format!("{name} may not be safe for the Vita. It waits for an answer.")
+}
+
+pub fn not_installed_yet(name: &str) -> String {
+	format!("{name} was not installed yet. It waits for an answer.")
+}
+
+pub fn sent(name: &str) -> String {
+	format!("{name} was sent.")
+}
+
+pub fn installed(name: &str) -> String {
+	format!("{name} was installed.")
+}
+
+pub fn cancelled(name: &str) -> String {
+	format!("{name} was cancelled.")
+}
+
+pub fn buttons_paused(name: &str) -> String {
+	format!("Buttons are paused while {name} is sent. Video can lose pictures.")
+}
+
+pub const OTHERS_PAUSE: &str = "Buttons are paused while another program sends files to the Vita.";
+
+pub fn failed_save(path: &str, file: &Path) -> String {
+	format!("{path}. Its copy on this computer is {}.", file.display())
+}
+
+pub fn progress(file: &str, done: u64, total: u64) -> String {
+	format!("{} of {}: {file}", bytes(done), bytes(total))
+}
+
+pub fn skipped(paths: &[PathBuf]) -> String {
+	match paths {
+		[] => String::new(),
+		[one] => format!("{} was not sent: it is a link or a special file.", one.display()),
+		[first, rest @ ..] => {
+			format!(
+				"{} and {} more were not sent: they are links or special files.",
+				first.display(),
+				rest.len()
+			)
+		}
+	}
+}
+
+pub const QUIT_TITLE: &str = "Quit before all transfers are done?";
+pub const QUIT_TEXT: &str = "All transfers are cancelled, also those that wait. A file or package that is only partly \
+	sent is not kept on the Vita.";
+
+// The Set-up tab.
+pub const CHECKS: &str = "Checks";
+pub const LINUX_ACCESS: &str = "Access on Linux";
+pub const LINUX_ACCESS_TEXT: &str = "Save this line as /etc/udev/rules.d/70-ps-vita.rules. Run \"udevadm control \
+	--reload\" as root. Then unplug and connect the Vita.";
+pub const VITA: &str = "The Vita";
+pub const NO_INFO: &str = "VitaCompanion does not answer yet.";
+pub const UNLOCK: &str = "Unlock";
+pub const UNLOCK_HINT: &str = "Presses PS and turns the page of the lock screen.";
+pub const UNLOCKED: &str = "The Vita was asked to unlock.";
+pub const RESTART: &str = "Restart…";
+pub const RESTART_NOW: &str = "Restart";
+pub const RESTART_TITLE: &str = "Restart the Vita?";
+pub const RESTART_TEXT: &str = "The running application ends. What it did not save is lost.";
+pub const RESTARTS: &str = "The Vita restarts. This takes about a minute.";
+pub const PLUGINS: &str = "Plugins";
+pub const PLUGINS_TEXT: [&str; 4] = [
+	"The Vita needs HENkaku or h-encore, and two plugins: VitaCompanion 1.13 for buttons and files, vitastream 2.5 for \
+	 picture and sound.",
+	"With VitaShell, copy vitacompanion.suprx, vitacompanion_kernel.skprx and vitastream.skprx to ur0:tai/.",
+	"In ur0:tai/config.txt, add the two .skprx files under *KERNEL and vitacompanion.suprx under *main, as below.",
+	"Create an empty file ur0:tai/vitacompanion_usb.txt, so that VitaCompanion uses the cable. Restart the Vita.",
+];
+pub const CONFIG: &str = "*KERNEL\nur0:tai/vitacompanion_kernel.skprx\nur0:tai/vitastream.skprx\n\n*main\n\
+	ur0:tai/vitacompanion.suprx\n";
+pub const PLUGIN_PAGES: [&str; 2] = [
+	"https://github.com/devnoname120/vitacompanion",
+	"https://github.com/devnoname120/vitastream",
+];
+pub const KEYS: &str = "Keys";
+pub const KEYS_TEXT: &str = "By their place on a US keyboard, while the picture has the focus. Drag with the left mouse \
+	button for the front touch panel, with the right one for the rear.";
+pub const STICKS: [(&str, &str); 2] = [
+	("Left stick", "T, F, G, H: up, left, down, right"),
+	("Right stick", "I, J, K, L: up, left, down, right"),
+];
+pub const LOG: &str = "Log";
+
+/// The first line of the log, for reports.
+pub fn started() -> String {
+	format!("{VERSION_LINE} on {}", std::env::consts::OS)
+}
+
+/// The udev rule of vita-driver.
+pub const UDEV_RULE: &str = include_str!("../packaging/linux/70-ps-vita.rules");
+
+pub fn companion(info: &Info) -> String {
+	format!(
+		"VitaCompanion {} on {}, partitions {}",
+		info.companion,
+		info.address,
+		info.partitions.join(", ")
+	)
+}
+
+/// A key as it is written on the keyboard.
+pub fn key(key: Key) -> &'static str {
+	match key {
+		Key::ArrowUp => "Arrow up",
+		Key::ArrowDown => "Arrow down",
+		Key::ArrowLeft => "Arrow left",
+		Key::ArrowRight => "Arrow right",
+		key => key.name(),
+	}
+}
+
+pub fn button(button: Button) -> &'static str {
+	match button {
+		Button::Up => "Up",
+		Button::Down => "Down",
+		Button::Left => "Left",
+		Button::Right => "Right",
+		Button::Cross => "Cross",
+		Button::Circle => "Circle",
+		Button::Square => "Square",
+		Button::Triangle => "Triangle",
+		Button::L1 => "L",
+		Button::R1 => "R",
+		Button::L2 => "L2",
+		Button::R2 => "R2",
+		Button::L3 => "L3",
+		Button::R3 => "R3",
+		Button::Start => "Start",
+		Button::Select => "Select",
+		Button::Ps => "PS",
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn the_state_line() {
+		let line = StateLine {
+			link: Some(Link::Usb),
+			video: Some((960, 544)),
+			rate: Some(59),
+			..StateLine::default()
+		};
+		assert_eq!(line.to_string(), "USB · video 960x544 · 59 fps");
+		assert_eq!(StateLine::default().to_string(), "No Vita");
+		let line = StateLine {
+			recording: Some(Duration::from_secs(72)),
+			paused: true,
+			..line
+		};
+		assert_eq!(
+			line.to_string(),
+			"USB · video 960x544 · 59 fps · recording 1:12 · buttons paused"
+		);
+	}
+
+	#[test]
+	fn text_from_outside_is_one_short_line() {
+		assert_eq!(short(" a\r\n\0 b\t c "), "a b c");
+		assert_eq!(cut("0123456789", 10), "0123456789");
+		assert_eq!(cut("0123456789a", 10), "012345…89a");
+		let long = short(&format!("/home/x: {}: ż", "ł".repeat(1 << 20)));
+		assert_eq!(long.chars().count(), 200);
+		assert!(long.starts_with("/home/x: ł") && long.ends_with("ł: ż"), "{long}");
+	}
+
+	#[test]
+	fn errors_are_sentences_with_a_meaning() {
+		let refused = Error::Refused("ux0:data/x (0x8001001C)".into());
+		assert_eq!(
+			error(&refused),
+			"The Vita refused: ux0:data/x (0x8001001C): no space left on the device."
+		);
+		assert_eq!(
+			error(&Error::NotFound("ux0:x".into())),
+			"No such file or directory: ux0:x."
+		);
+		assert_eq!(sentence("is it so?"), "Is it so?");
+		assert_eq!(
+			(bytes(0), bytes(1), bytes(2_340_000)),
+			("0 kB".into(), "1 kB".into(), "2.3 MB".into())
+		);
+	}
+}
