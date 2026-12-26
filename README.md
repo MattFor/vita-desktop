@@ -56,7 +56,6 @@ Keys and problems: [docs/usage.md](docs/usage.md).
 ## Building
 
 ```sh
-git clone https://github.com/MattFor/vita-driver
 git clone https://github.com/MattFor/vita-desktop
 cd vita-desktop
 cargo build --release --locked
