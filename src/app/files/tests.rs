@@ -765,6 +765,15 @@ fn the_menu_opens_by_the_keyboard() {
 	window.harness.step();
 	assert!(!window.shows(text::COPY_PATH));
 	assert_eq!(window.chosen(), ["notes"], "Escape was only for the menu");
+	// The keyboard is in the list again. Enter in the menu closes it too.
+	window.harness.step();
+	window.press(Modifiers::SHIFT, Key::F10);
+	window.wait_for(text::COPY_PATH);
+	window.key(Key::ArrowDown);
+	window.key(Key::Enter);
+	window.listed();
+	assert_eq!(window.files().path(), "ux0:data/notes");
+	assert!(!window.files().menu_open && !window.shows(text::COPY_PATH));
 }
 
 #[test]

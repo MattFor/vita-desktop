@@ -157,8 +157,6 @@ impl Files {
 	fn menu(&mut self, ui: &Ui) -> Option<Do> {
 		let style = |style: &mut Style| {
 			menu_style(style);
-			// Of an entry that is off.
-			style.visuals.widgets.noninteractive.bg_stroke = Stroke::NONE;
 			style.spacing.button_padding = vec2(10.0, 4.0);
 			style.spacing.item_spacing.y = 0.0;
 		};
@@ -180,20 +178,35 @@ impl Files {
 					self.folder_menu(ui)
 				}
 			});
+		let what = menu.and_then(|menu| menu.inner);
+		if what.is_some() {
+			// The popup closes by itself only after a click of the mouse.
+			Popup::close_id(ctx, menu_id());
+		}
 		let open = Popup::is_id_open(ctx, menu_id());
 		// What had the keyboard in the menu is gone.
 		if self.menu_open && !open && ctx.memory(|m| m.focused().is_none()) {
 			self.focus = true;
 		}
 		self.menu_open = open;
-		menu?.inner
+		what
+	}
+
+	/// A line of the menu.
+	fn menu_line(&self, ui: &mut Ui, name: impl Into<RichText>, keys: &str, act: Do) -> Option<Do> {
+		let button = Button::new(name.into()).shortcut_text(keys);
+		let button = if self.may(&act).is_ok() {
+			button
+		} else {
+			button.stroke(Stroke::NONE)
+		};
+		self.offer(ui, kit::Kind::Plain, button, act)
 	}
 
 	fn entry_menu(&self, ui: &mut Ui) -> Option<Do> {
 		let mut what = None;
 		let mut line = |ui: &mut Ui, name: RichText, keys: &str, act| {
-			let button = Button::new(name).shortcut_text(keys);
-			what = self.offer(ui, kit::Kind::Plain, button, act).or(what.take());
+			what = self.menu_line(ui, name, keys, act).or(what.take());
 		};
 		let mut danger = RichText::new(text::DELETE);
 		if self.may(&Do::Delete).is_ok() {
@@ -224,8 +237,7 @@ impl Files {
 	fn folder_menu(&self, ui: &mut Ui) -> Option<Do> {
 		let mut what = None;
 		let mut line = |ui: &mut Ui, name: &str, keys: &str, act| {
-			let button = Button::new(name).shortcut_text(keys);
-			what = self.offer(ui, kit::Kind::Plain, button, act).or(what.take());
+			what = self.menu_line(ui, name, keys, act).or(what.take());
 		};
 		let send = ui.format_shortcut(&KeyboardShortcut::new(COMMAND, Key::O));
 		let all = ui.format_shortcut(&KeyboardShortcut::new(COMMAND, Key::A));
