@@ -293,7 +293,7 @@ pub fn to_rgb(frame: &Frame) -> Vec<u8> {
 mod tests {
 	use std::sync::mpsc::{Receiver, Sender, channel};
 
-	use super::synthetic::{Fault, Synthetic};
+	use super::synthetic::{Fault, Synthetic, draw};
 	use super::*;
 
 	struct Told(Sender<Camera>);
@@ -312,7 +312,7 @@ mod tests {
 		let fault = Arc::new(Mutex::new(fault));
 		let (tell, told) = channel();
 		let source = fault.clone();
-		let open: Open = Box::new(move |size| Synthetic::open(size, source.clone()));
+		let open: Open = Box::new(move |size| Synthetic::open(size, source.clone(), Box::new(draw)));
 		(Viewer::new(open, Told(tell)), told, fault)
 	}
 

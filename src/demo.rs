@@ -1,6 +1,7 @@
 //! `--demo`: the app on a synthetic camera and a simulated console, in any of the states a real one can be in.
 
 mod files;
+mod scene;
 
 use std::io::{Read, Write};
 use std::net::Ipv4Addr;
@@ -16,10 +17,12 @@ use vita_link::{Cancel, Device, Entry, Error, Link, Result, Transport, Vita};
 use crate::app::{Backend, UsbReport, open_with_system};
 use crate::audio::AudioError;
 use crate::console::Target;
+use crate::frame::Frame;
 use crate::state::usb::Usb;
 use crate::video::synthetic::{Fault, Synthetic};
 #[cfg(test)]
 pub use files::{MANY, PHOTO, module, package};
+use scene::Scene;
 
 /// What the simulated console is like.
 #[derive(Clone, Copy)]
@@ -113,11 +116,15 @@ pub fn backend(name: Option<&str>, console: State) -> std::result::Result<Backen
 	};
 	let world = *world;
 	fill(&console);
-	let watched = console.clone();
+	let (watched, shown) = (console.clone(), console.clone());
 	let fault = Arc::new(Mutex::new(world.picture));
 	let searches = AtomicUsize::new(0);
 	Ok(Backend {
-		camera: Box::new(move |size| Synthetic::open(size, fault.clone())),
+		camera: Box::new(move |size| {
+			let mut scene = Scene::new(shown.clone());
+			let draw = move |frame: &mut Frame, size, number| scene.draw(frame, size, number);
+			Synthetic::open(size, fault.clone(), Box::new(draw))
+		}),
 		target: match world.line {
 			Line::Net => Target::Wifi(HERE),
 			_ => Target::Usb,

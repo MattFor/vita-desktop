@@ -1,12 +1,16 @@
-//! A camera without a console, for `--demo` and for tests: colour bars, a moving line, the number of the frame, and faults.
+//! A camera without a console, for `--demo` and for tests, with faults. The tests have colour bars, a moving line and the
+//! number of the frame on it.
 
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
+#[cfg(test)]
 use super::chroma_step;
 use crate::capture::{CaptureError, Size, Source};
-use crate::frame::{Frame, Layout};
+use crate::frame::Frame;
+#[cfg(test)]
+use crate::frame::Layout;
 
 /// What goes wrong.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -24,8 +28,12 @@ pub enum Fault {
 	Busy,
 }
 
+/// Draws the picture with this number.
+pub type Draw = Box<dyn FnMut(&mut Frame, Size, u32) + Send>;
+
 /// The camera. The fault can change while it runs.
 pub struct Synthetic {
+	draw: Draw,
 	size: Size,
 	fault: Arc<Mutex<Fault>>,
 	number: u32,
@@ -33,6 +41,7 @@ pub struct Synthetic {
 }
 
 /// Y, U and V of white, yellow, cyan, green, magenta, red, blue and black, at 75 %.
+#[cfg(test)]
 const BARS: [[u8; 3]; 8] = [
 	[191, 128, 128],
 	[169, 32, 143],
@@ -45,6 +54,7 @@ const BARS: [[u8; 3]; 8] = [
 ];
 
 /// The digits 0 to 9, 3 by 5 dots, one row for 3 bits.
+#[cfg(test)]
 const DIGITS: [u16; 10] = [
 	0b111_101_101_101_111,
 	0b010_110_010_010_111,
@@ -62,13 +72,14 @@ const FRAME_TIME: Duration = Duration::from_nanos(16_666_667);
 
 impl Synthetic {
 	/// Open the camera, or fail as `fault` says.
-	pub fn open(size: Size, fault: Arc<Mutex<Fault>>) -> Result<Box<dyn Source>, CaptureError> {
+	pub fn open(size: Size, fault: Arc<Mutex<Fault>>, draw: Draw) -> Result<Box<dyn Source>, CaptureError> {
 		match *fault.lock().unwrap_or_else(PoisonError::into_inner) {
 			Fault::Denied => return Err(CaptureError::Denied),
 			Fault::Busy => return Err(CaptureError::Busy),
 			Fault::None | Fault::Stall | Fault::Short => {}
 		}
 		Ok(Box::new(Self {
+			draw,
 			size,
 			fault,
 			number: 0,
@@ -77,7 +88,8 @@ impl Synthetic {
 	}
 }
 
-/// Draw frame `number`.
+/// Draw the bars and `number`.
+#[cfg(test)]
 pub fn draw(frame: &mut Frame, size: Size, number: u32) {
 	let (width, height, layout) = match size {
 		Size::Light => (960, 544, Layout::Light),
@@ -136,7 +148,7 @@ impl Source for Synthetic {
 		let now = Instant::now();
 		thread::sleep(self.next.saturating_duration_since(now));
 		self.next = self.next.max(now) + FRAME_TIME;
-		draw(frame, self.size, self.number);
+		(self.draw)(frame, self.size, self.number);
 		self.number += 1;
 		if fault == Fault::Short {
 			frame.data.truncate(1000);
