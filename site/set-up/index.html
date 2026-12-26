@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>Set up the Vita: VitaCompanion and vitastream</title>
+        <meta name="description" content="Install the plugins VitaCompanion 1.13 and vitastream 2.5 on a modded PS Vita, connect it with a cable or Wi-Fi, and get back when something goes wrong." />
+        <link rel="canonical" href="https://vita.mattfor.com/set-up/" />
+        <link rel="icon" href="/favicon.ico" sizes="48x48" />
+        <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+        <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+        <link rel="preload" href="/fonts/barlow-semi-condensed-semibold.woff2" as="font" type="font/woff2" crossorigin />
+        <link rel="stylesheet" href="/site.css" />
+        <script src="/site.js" defer></script>
+        <meta property="og:type" content="website" />
+        <meta property="og:url" content="https://vita.mattfor.com/set-up/" />
+        <meta property="og:title" content="Set up the Vita" />
+        <meta
+            property="og:description"
+            content="Install the plugins VitaCompanion 1.13 and vitastream 2.5 on a modded PS Vita, connect it with a cable or Wi-Fi, and get back when something goes wrong."
+        />
+        <meta property="og:image" content="https://vita.mattfor.com/preview.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="The file explorer of Vita Desktop with the pictures of a simulated console" />
+        <meta name="twitter:card" content="summary_large_image" />
+    </head>
+    <body>
+        <a class="skip" href="#main">To the content</a>
+        <header class="top">
+            <a class="mark" href="/"><img src="/icon.svg" width="30" height="30" alt="" />vita.mattfor.com</a>
+            <nav aria-label="Pages">
+                <ul>
+                    <li><a href="/">Overview</a></li>
+                    <li><a href="/set-up/" aria-current="page">Set-up</a></li>
+                    <li><a href="/command-line/">Command line</a></li>
+                    <li><a href="/ai-agents/">AI agents</a></li>
+                </ul>
+            </nav>
+        </header>
+
+        <main id="main">
+            <div class="intro plain">
+                <div>
+                    <h1>Set up the Vita</h1>
+                    <p class="lead">Two plugins on the console do the work. They come from other authors, and no program on this site installs them.</p>
+                </div>
+            </div>
+            <section class="stop first">
+                <h2>Before the start</h2>
+                <div>
+                    <p class="lead">A modded console, and one or two plugins.</p>
+                    <ul>
+                        <li>
+                            The console runs HENkaku or <span class="keep">h-encore</span>, and has VitaShell. The guide at <a href="https://vita.hacks.guide/">vita.hacks.guide</a> has the way there.
+                        </li>
+                        <li>For the cable: a USB data cable. Some cables only charge.</li>
+                        <li>For <span class="keep">Wi-Fi</span>: the console and the computer in the same trusted network.</li>
+                    </ul>
+                    <table class="stack">
+                        <thead>
+                            <tr>
+                                <th scope="col">Plugin</th>
+                                <th scope="col">Carries</th>
+                                <th scope="col">Version</th>
+                                <th scope="col">Needed for</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <th scope="row"><a href="https://github.com/devnoname120/vitacompanion/releases/latest">VitaCompanion</a></th>
+                                <td data-is="Carries">files, applications, buttons</td>
+                                <td data-is="Version">1.13 or newer</td>
+                                <td data-is="Needed for">all three programs</td>
+                            </tr>
+                            <tr>
+                                <th scope="row"><a href="https://github.com/devnoname120/vitastream/releases/latest">vitastream</a></th>
+                                <td data-is="Carries">picture and sound, over the cable</td>
+                                <td data-is="Version">2.5 or newer</td>
+                                <td data-is="Needed for">the picture in Vita Desktop</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+            <section class="stop">
+                <h2>On the Vita</h2>
+                <div>
+                    <p class="lead">Five steps with VitaShell. The old list of plugins is the way back, so keep a copy.</p>
+                    <ol class="steps">
+                        <li>
+                            <h3>Download the plugins</h3>
+                            <p>
+                                Take <code>vitacompanion.suprx</code> and <code>vitacompanion_kernel.skprx</code> from VitaCompanion. For the picture, take <code>vitastream.skprx</code> from
+                                vitastream too.
+                            </p>
+                        </li>
+                        <li>
+                            <h3>Copy them to the console</h3>
+                            <p>With VitaShell, copy the files to <code>ur0:tai/</code>. First copy <code>ur0:tai/config.txt</code> to a place outside of that folder, or to the computer.</p>
+                        </li>
+                        <li>
+                            <h3>Add them to the list of plugins</h3>
+                            <p>Open <code>ur0:tai/config.txt</code> and add these lines. Keep the lines that are there, except an older video plugin such as <code>udcd_uvc.skprx</code>: two of them must never load together, so put a <code>#</code> before its line. Leave out vitastream when only files and buttons are wanted.</p>
+                            <p>If the memory card has a file <code>ux0:tai/config.txt</code>, the console reads that one and not <code>ur0:tai/config.txt</code>. Then change and save that file.</p>
+                            <div class="sheet copy">
+                                <pre>
+*KERNEL
+ur0:tai/vitacompanion_kernel.skprx
+ur0:tai/vitastream.skprx
+
+*main
+ur0:tai/vitacompanion.suprx</pre>
+                            </div>
+                        </li>
+                        <li>
+                            <h3>Turn on the cable</h3>
+                            <p>
+                                VitaCompanion uses the cable only when the file <code>ur0:tai/vitacompanion_usb.txt</code> exists. Create it in VitaShell; it stays empty.
+                                <span class="keep">Wi-Fi</span> needs no such file.
+                            </p>
+                            <p>
+                                If <code>ur0:tai/vitastream.cfg</code> exists and has <code>serial=off</code>, change that to <code>serial=on</code> first. Else VitaCompanion takes the cable away from
+                                the picture.
+                            </p>
+                        </li>
+                        <li>
+                            <h3>Restart the console</h3>
+                            <p>The cable is ready 15 seconds after each start.</p>
+                        </li>
+                    </ol>
+                </div>
+            </section>
+
+            <section class="stop">
+                <h2>On the computer</h2>
+                <div>
+                    <p class="lead">Windows and macOS need no driver. Linux needs one rule for the cable.</p>
+                    <h3>Linux</h3>
+                    <p>
+                        The rule lets the user at this computer open the port of the Vita, and no one else. The installer of Vita Driver offers it. By hand, save this line as
+                        <code>/etc/udev/rules.d/70-ps-vita.rules</code>:
+                    </p>
+                    <div class="sheet copy"><pre>ACTION!="remove", SUBSYSTEM=="tty", ATTRS{idVendor}=="054c", ATTRS{idProduct}=="133[78]", TAG+="uaccess", ENV{ID_MM_DEVICE_IGNORE}="1"</pre></div>
+                    <p>Load it, then unplug the console and connect it again:</p>
+                    <div class="sheet copy"><pre>sudo udevadm control --reload</pre></div>
+                    <h3>Windows and macOS</h3>
+                    <p>The picture arrives as a camera and the sound as a microphone. Allow both for Vita Desktop. The app opens no other camera and no other microphone.</p>
+                    <h3>Check the connection</h3>
+                    <p>Vita Desktop shows each check under <span class="keep">Set-up</span>. The command line has the same checks:</p>
+                    <div class="sheet">
+                        <pre class="commands">vita doctor<span class="gap">   </span><span class="say"># over the cable: checks each step, changes nothing
+</span>vita find<span class="gap">     </span><span class="say"># over <span class="keep">Wi-Fi</span>: lists the consoles that answer</span></pre>
+                    </div>
+                </div>
+            </section>
+
+            <section class="stop">
+                <h2>What can go wrong</h2>
+                <div>
+                    <p class="lead">Hold L while the console starts: then it loads no plugin, and VitaShell can correct the list.</p>
+                    <table class="stack">
+                        <thead>
+                            <tr>
+                                <th scope="col">What happens</th>
+                                <th scope="col">What to do</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <th scope="row">The console starts without its plugins, or not to the end</th>
+                                <td>
+                                    There is a mistake in <code>config.txt</code>. Start with L held, then put the old file back. <code>vita check-config config.txt</code> finds mistakes on the
+                                    computer.
+                                </td>
+                            </tr>
+                            <tr>
+                                <th scope="row">Vita Desktop finds no console</th>
+                                <td>Turn the console on and try another cable.</td>
+                            </tr>
+                            <tr>
+                                <th scope="row">The console is in its normal USB mode</th>
+                                <td>The plugins do not run. Check their lines in <code>config.txt</code>, then restart.</td>
+                            </tr>
+                            <tr>
+                                <th scope="row">Picture and sound, but no files</th>
+                                <td>Set <code>serial=on</code> in <code>ur0:tai/vitastream.cfg</code>, and check that <code>ur0:tai/vitacompanion_usb.txt</code> exists. Restart.</td>
+                            </tr>
+                            <tr>
+                                <th scope="row">File transfers fail, or parts of the home screen are missing</th>
+                                <td>The memory of the home screen has run out. VitaCompanion needs about 1.4 MiB of it. Take plugins that are not needed out of <code>*main</code>, and restart.</td>
+                            </tr>
+                            <tr>
+                                <th scope="row">Content Manager or the USB mode of VitaShell does not work</th>
+                                <td>The plugins use the cable. The next chapter gives it back.</td>
+                            </tr>
+                            <tr>
+                                <th scope="row">The console does not go to sleep</th>
+                                <td>That is so while VitaCompanion runs. The power button still works. Take the cable out before the console sleeps: with vitastream, sleep can fail while the cable is in.</td>
+                            </tr>
+                            <tr>
+                                <th scope="row">No console answers on <span class="keep">Wi-Fi</span></th>
+                                <td>Wake the console, and check that both devices are in the same network. Some networks keep their devices apart.</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                    <p>More messages and their answers are in the <a href="https://github.com/MattFor/vita-desktop/blob/master/docs/usage.md#problems">documentation of Vita Desktop</a>.</p>
+                </div>
+            </section>
+
+            <section class="stop last">
+                <h2>The way back</h2>
+                <div>
+                    <p class="lead">One file, three lines and a restart undo it all.</p>
+                    <ol class="plain">
+                        <li>Delete <code>ur0:tai/vitacompanion_usb.txt</code>.</li>
+                        <li>Take the lines of the plugins out of <code>ur0:tai/config.txt</code>, or copy the old file back.</li>
+                        <li>Restart the console. Then the plugin files in <code>ur0:tai/</code> can be deleted.</li>
+                    </ol>
+                </div>
+            </section>
+        </main>
+
+        <footer>
+            <p>
+                By <a href="https://mattfor.com/">MattFor</a>. The programs and this site are under the <a href="https://github.com/MattFor/vita-desktop/blob/master/LICENSE">MIT licence</a>. The font
+                of the headings is Barlow Semi Condensed, under the <a href="/fonts/OFL.txt">SIL Open Font License</a>.
+            </p>
+            <p>PlayStation and PS Vita are trademarks of Sony Interactive Entertainment Inc. This project is not affiliated with or endorsed by Sony.</p>
+        </footer>
+    </body>
+</html>

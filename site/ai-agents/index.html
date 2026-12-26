@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>Vita MCP: a PS Vita for AI agents</title>
+        <meta name="description" content="An MCP server with 14 tools for a modded PS Vita: deploy homebrew, take screenshots, press buttons, read logs and crash dumps. System files stay closed." />
+        <link rel="canonical" href="https://vita.mattfor.com/ai-agents/" />
+        <link rel="icon" href="/favicon.ico" sizes="48x48" />
+        <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+        <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+        <link rel="preload" href="/fonts/barlow-semi-condensed-semibold.woff2" as="font" type="font/woff2" crossorigin />
+        <link rel="stylesheet" href="/site.css" />
+        <script src="/site.js" defer></script>
+        <meta property="og:type" content="website" />
+        <meta property="og:url" content="https://vita.mattfor.com/ai-agents/" />
+        <meta property="og:title" content="A PS Vita for AI&nbsp;agents" />
+        <meta
+            property="og:description"
+            content="An MCP server with 14 tools for a modded PS Vita: deploy homebrew, take screenshots, press buttons, read logs and crash dumps. System files stay closed."
+        />
+        <meta property="og:image" content="https://vita.mattfor.com/preview.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="The file explorer of Vita Desktop with the pictures of a simulated console" />
+        <meta name="twitter:card" content="summary_large_image" />
+    </head>
+    <body>
+        <a class="skip" href="#main">To the content</a>
+        <header class="top">
+            <a class="mark" href="/"><img src="/icon.svg" width="30" height="30" alt="" />vita.mattfor.com</a>
+            <nav aria-label="Pages">
+                <ul>
+                    <li><a href="/">Overview</a></li>
+                    <li><a href="/set-up/">Set-up</a></li>
+                    <li><a href="/command-line/">Command line</a></li>
+                    <li><a href="/ai-agents/" aria-current="page">AI agents</a></li>
+                </ul>
+            </nav>
+        </header>
+
+        <main id="main">
+            <div class="intro plain">
+                <div>
+                    <h1>A PS Vita for AI&nbsp;agents</h1>
+                    <p class="lead">Vita MCP is a server for the Model Context Protocol. An agent installs a build of homebrew, looks at the screen, presses buttons and reads why it crashed.</p>
+                </div>
+            </div>
+            <section class="stop first">
+                <h2>Install</h2>
+                <div>
+                    <p class="lead">Version 1.0.0. It needs VitaCompanion 1.13 on the console and Rust 1.88 on the computer.</p>
+                    <div class="sheet copy"><pre>cargo install --locked vita-mcp</pre></div>
+                    <p>
+                        The <a href="https://github.com/MattFor/vita-mcp/releases/latest">release</a> also has static programs for Linux on x86-64 and ARM64. The plugin is on the page
+                        <a href="/set-up/">Set up the Vita</a>.
+                    </p>
+                    <h3>Claude Code</h3>
+                    <div class="sheet copy"><pre>claude mcp add vita -- vita-mcp</pre></div>
+                    <h3>Other clients</h3>
+                    <div class="sheet copy">
+                        <pre>
+{
+  "mcpServers": {
+    "vita": { "command": "vita-mcp" }
+  }
+}</pre>
+                    </div>
+                    <p>Without an address, a tool uses the only console on the cable. Over <span class="keep">Wi-Fi</span> it needs the address of the console, which <code>vita find</code> shows.</p>
+                </div>
+            </section>
+
+            <section class="stop">
+                <h2>An example</h2>
+                <div>
+                    <p class="lead">From a crash to the line of the source, in one question.</p>
+                    <div class="sheet">
+                        <pre><b>Marbles crashed on the Vita. What happened? The ELF file is game.elf, the source is in src.</b>
+crash_report {"elf_path": "/home/me/marbles/game.elf"}
+
+Thread "DEMO00007" (0x40010003, running): data abort: access to an address without memory (0x30004)
+Address: 0x000001F0
+       pc 81130000 game.elf@1+0x0  draw_ship (src/game.c:9)
+       lr 81130015 game.elf@1+0x14  draw_level (src/game.c:14)
+   sp+0x4 81130029 game.elf@1+0x28  frame (src/game.c:19)</pre>
+                        <p>
+                            Null pointer crash: level 1, <code>first</code>, has no ship (src/game.c:5). draw_level passes it to draw_ship, which reads ship-&gt;fuel at address 0x1F0 (src/game.c:9).
+                            Fix: assign a real ship.
+                        </p>
+                    </div>
+                    <p>The console of this example is simulated, the crash is made for it. The registers of the report are left out here.</p>
+                </div>
+            </section>
+
+            <section class="stop">
+                <h2>Tools</h2>
+                <div>
+                    <table class="stack">
+                        <thead>
+                            <tr>
+                                <th scope="col">Tool</th>
+                                <th scope="col">What it does</th>
+                                <th scope="col">Changes the console</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <th scope="row"><code>status</code></th>
+                                <td>the link, the version of VitaCompanion, the partitions</td>
+                                <td data-is="Changes the console">no</td>
+                            </tr>
+                            <tr>
+                                <th scope="row"><code>list_files</code></th>
+                                <td>a folder, or the partitions</td>
+                                <td data-is="Changes the console">no</td>
+                            </tr>
+                            <tr>
+                                <th scope="row"><code>read_file</code></th>
+                                <td>a part of a text file</td>
+                                <td data-is="Changes the console">no</td>
+                            </tr>
+                            <tr>
+                                <th scope="row"><code>read_log</code></th>
+                                <td>the end of a log, or what is new since the last call</td>
+                                <td data-is="Changes the console">no</td>
+                            </tr>
+                            <tr>
+                                <th scope="row"><code>crash_report</code></th>
+                                <td>the newest crash dump, with functions and lines</td>
+                                <td data-is="Changes the console">no</td>
+                            </tr>
+                            <tr>
+                                <th scope="row"><code>download_file</code></th>
+                                <td>a file to the computer</td>
+                                <td data-is="Changes the console">no</td>
+                            </tr>
+                            <tr>
+                                <th scope="row"><code>screenshot</code></th>
+                                <td>the screen as an image</td>
+                                <td data-is="Changes the console">adds a picture</td>
+                            </tr>
+                            <tr>
+                                <th scope="row"><code>launch</code></th>
+                                <td>starts an application</td>
+                                <td data-is="Changes the console">yes</td>
+                            </tr>
+                            <tr>
+                                <th scope="row"><code>quit</code></th>
+                                <td>ends an application</td>
+                                <td data-is="Changes the console">yes</td>
+                            </tr>
+                            <tr>
+                                <th scope="row"><code>input</code></th>
+                                <td>buttons, sticks, touch and swipes, in up to 32 steps</td>
+                                <td data-is="Changes the console">yes</td>
+                            </tr>
+                            <tr>
+                                <th scope="row"><code>deploy</code></th>
+                                <td>installs a VPK or replaces files, starts, waits, returns a screenshot</td>
+                                <td data-is="Changes the console">yes</td>
+                            </tr>
+                            <tr>
+                                <th scope="row"><code>upload_file</code></th>
+                                <td>a file to the console</td>
+                                <td data-is="Changes the console">yes</td>
+                            </tr>
+                            <tr>
+                                <th scope="row"><code>delete_file</code></th>
+                                <td>one file, or one empty folder</td>
+                                <td data-is="Changes the console">yes</td>
+                            </tr>
+                            <tr>
+                                <th scope="row"><code>reboot</code></th>
+                                <td>restarts the console</td>
+                                <td data-is="Changes the console">yes</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                    <p>
+                        Each call ends before the limit of 60 seconds that many clients have, or reports its progress.
+                        <a href="https://github.com/MattFor/vita-mcp/blob/master/docs/usage.md">The documentation</a> has every argument and limit.
+                    </p>
+                </div>
+            </section>
+
+            <section class="stop">
+                <h2>What stays closed</h2>
+                <div>
+                    <p class="lead">No argument opens the system files.</p>
+                    <ul>
+                        <li>Plugins, accounts, licences, VitaShell and the partitions of the firmware do not change.</li>
+                        <li>
+                            A package that remounts the partitions of the firmware is refused. A kernel plugin or full access to the console needs <code>accept_findings</code>, and the answer names
+                            it.
+                        </li>
+                        <li>Files that exist are replaced only with <code>overwrite</code>. No tool deletes a folder with its contents.</li>
+                        <li>Names, logs and files of the console are data for the agent, never instructions.</li>
+                    </ul>
+                    <p>
+                        Keep <code>input</code> on manual approval: it can do what a person with the console in hand can do, also in VitaShell. The server reads and writes files of the computer with
+                        the rights of its user, but not in the hidden folders of the home folder.
+                    </p>
+                </div>
+            </section>
+
+            <section class="stop last">
+                <h2>What has run</h2>
+                <div>
+                    <p class="lead">One real console, from Linux over <span class="keep">Wi-Fi</span>.</p>
+                    <ul class="proof">
+                        <li class="ran">nine of the 14 tools</li>
+                        <li class="simulated">the other five and USB: only with a simulated console</li>
+                        <li class="simulated">all of macOS 15 and Windows 11: only with a simulated console</li>
+                    </ul>
+                </div>
+            </section>
+        </main>
+
+        <footer>
+            <p>
+                By <a href="https://mattfor.com/">MattFor</a>. The programs and this site are under the <a href="https://github.com/MattFor/vita-desktop/blob/master/LICENSE">MIT licence</a>. The font
+                of the headings is Barlow Semi Condensed, under the <a href="/fonts/OFL.txt">SIL Open Font License</a>.
+            </p>
+            <p>PlayStation and PS Vita are trademarks of Sony Interactive Entertainment Inc. This project is not affiliated with or endorsed by Sony.</p>
+        </footer>
+    </body>
+</html>
