@@ -25,6 +25,8 @@ struct World {
 	/// These answer a search.
 	found: Vec<Ipv4Addr>,
 	searches: Arc<AtomicUsize>,
+	/// A search does not end.
+	slow: Arc<AtomicBool>,
 	/// The console on Wi-Fi does not answer.
 	asleep: Arc<AtomicBool>,
 	/// A console is on USB.
@@ -44,6 +46,9 @@ impl World {
 			let (find, usb, cable) = (world.clone(), world.usb.clone(), world.cable.clone());
 			backend.find = Arc::new(move || {
 				find.searches.fetch_add(1, Ordering::Relaxed);
+				while find.slow.load(Ordering::Relaxed) {
+					std::thread::sleep(Duration::from_millis(5));
+				}
 				let found = |address: &Ipv4Addr| Found {
 					address: *address,
 					companion: "1.13".into(),
@@ -190,6 +195,23 @@ fn none_is_found_and_the_address_is_typed() {
 	window.type_address(" 192.168.1.20 ");
 	window.press(Modifiers::NONE, Key::Enter);
 	window.on_wifi();
+}
+
+#[test]
+fn an_address_works_while_the_search_runs() {
+	let world = found(&[OTHER]);
+	world.slow.store(true, Ordering::Relaxed);
+	let mut window = world.window("");
+	window.click(text::WIFI_OPEN);
+	window.wait_for(text::SEARCHES);
+	window.type_address("192.168.1.20");
+	window.click(text::CONNECT);
+	window.on_wifi();
+	// It ends behind the closed question, and changes nothing.
+	world.slow.store(false, Ordering::Relaxed);
+	window.until("the search is over", |w| w.harness.state().wifi.found.is_some());
+	assert_eq!((window.typed(), world.tried().len()), ("192.168.1.20", 1));
+	assert!(window.harness.state().questions.is_empty());
 }
 
 #[test]

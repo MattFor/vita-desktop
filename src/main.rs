@@ -34,8 +34,8 @@ const USAGE: &str = "usage: vita-desktop [--vita ADDRESS] [--theme light|dark] [
 
 /// The longest wait for the console after the window closed.
 const QUIT: Duration = Duration::from_secs(15);
-/// How long a search on Wi-Fi takes. It suits a home network.
-const SEARCH: Duration = Duration::from_secs(3);
+/// How long a search on Wi-Fi takes. 254 questions at once slow the network, and a console answered after 4.6 seconds.
+const SEARCH: Duration = Duration::from_secs(8);
 
 /// Let a thread end, unless `enough` or the time is up: it can hang in a call to the system or the console.
 fn wait_for(thread: &JoinHandle<()>, until: Instant, enough: impl Fn() -> bool) {

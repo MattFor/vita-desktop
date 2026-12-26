@@ -675,7 +675,7 @@ pub const QUIT_TEXT: &str = "All transfers are cancelled, also those that wait. 
 pub const WIFI: &str = "Connect over Wi-Fi";
 pub const WIFI_OPEN: &str = "Connect over Wi-Fi…";
 pub const WIFI_TRUST: &str = "VitaCompanion has no password and no encryption: use Wi-Fi only in a trusted network.";
-pub const SEARCHES: &str = "Searching this network.";
+pub const SEARCHES: &str = "Searching this network. This takes up to 8 seconds.";
 pub const SEARCH_AGAIN: &str = "Search again";
 pub const FOUND: &str = "Choose a Vita, or type its address.";
 /// Where the console itself shows its address is not certain, so only the router is named.
