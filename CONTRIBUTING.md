@@ -5,10 +5,9 @@ forms ask for what is needed.
 
 ## Building
 
-Rust 1.95 or newer, and a checkout of [vita-driver](https://github.com/MattFor/vita-driver) beside this one:
+Rust 1.95 or newer:
 
 ```sh
-git clone https://github.com/MattFor/vita-driver
 git clone https://github.com/MattFor/vita-desktop
 cd vita-desktop
 cargo run -- --demo
@@ -103,7 +102,4 @@ The Linux program runs with the glibc of the system that built it, and newer one
 `packaging/icon/make`: it draws the pictures that the window and the packages use.
 
 To rehearse a release, run `release.yml` by hand (Actions ▸ Release ▸ Run workflow): it builds everything and publishes
-nothing. A release builds against the newest release of vita-driver, so release that one first.
-
-`Cargo.lock` holds the version of vita-driver. After a release of vita-driver, CI fails until `cargo update --workspace`
-has run beside the new version and the lock is committed.
+nothing.
