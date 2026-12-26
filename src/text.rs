@@ -174,7 +174,15 @@ pub fn status(status: &Status) -> &'static str {
 pub fn error(error: &Error) -> String {
 	match error {
 		Error::Timeout(what) => sentence(&format!("the Vita did not answer: {}", short(what))),
-		Error::Disconnected(_) => "The connection to the Vita broke. The app connects again by itself.".to_owned(),
+		Error::Disconnected(why) => {
+			let broke = "The connection to the Vita broke. The app connects again by itself.";
+			// Between two steps of the driver, the only copy can have this name.
+			if !why.contains(vita_link::path::OLD_SUFFIX) {
+				return broke.to_owned();
+			}
+			let place = why.split_once("; ").map_or(why.as_str(), |(_, place)| place);
+			format!("{broke} {}", sentence(&short(place)))
+		}
 		Error::StorageFull(path) => {
 			let path = path.strip_suffix(vita_link::path::NEW_SUFFIX).unwrap_or(path);
 			format!(
@@ -326,6 +334,8 @@ pub const CLOSE: &str = "Close";
 pub const COPY: &str = "Copy";
 pub const COPIED: &str = "Copied.";
 pub const NOT_CONNECTED: &str = "The Vita is not connected.";
+/// The next one can be another console, so nothing goes on by itself.
+pub const OTHER_CONNECTION: &str = "The connection to the Vita broke before this was done. Try again.";
 pub const TRY_AGAIN: &str = "Try again";
 
 /// How the console is reached.
@@ -515,23 +525,46 @@ pub fn bad_folder(why: &str) -> String {
 
 pub fn exists(paths: &[String]) -> String {
 	match paths {
-		[path] => format!("{path} exists on the Vita already. Nothing was replaced."),
+		[path] => format!("{} exists on the Vita already. Nothing was replaced.", name(path)),
 		_ => format!(
 			"{} files exist on the Vita already, such as {}. Nothing was replaced.",
 			paths.len(),
-			paths.first().map_or("", String::as_str)
+			paths.first().map_or(String::new(), |path| name(path))
 		),
 	}
 }
 
 pub fn exists_here(paths: &[String]) -> String {
 	match paths {
-		[path] => format!("{path} exists on this computer already. Nothing was replaced."),
+		[path] => format!("{} exists on this computer already. Nothing was replaced.", name(path)),
 		_ => format!(
 			"{} files exist on this computer already, such as {}. Nothing was replaced.",
 			paths.len(),
-			paths.first().map_or("", String::as_str)
+			paths.first().map_or(String::new(), |path| name(path))
 		),
+	}
+}
+
+/// Files that came while others were sent or copied.
+pub fn came(paths: &[String]) -> String {
+	match paths {
+		[path] => format!(
+			"{} appeared during the transfer and was not replaced. The rest is done.",
+			name(path)
+		),
+		_ => format!(
+			"{} files appeared during the transfer and were not replaced, such as {}. The rest is done.",
+			paths.len(),
+			paths.first().map_or(String::new(), |path| name(path))
+		),
+	}
+}
+
+/// The files that came stay.
+pub fn kept(files: usize) -> String {
+	match files {
+		1 => "1 file was not replaced.".to_owned(),
+		_ => format!("{} files were not replaced.", number(files)),
 	}
 }
 
@@ -553,6 +586,11 @@ pub fn not_sent(danger: &str, more: usize) -> String {
 /// A finding.
 pub fn unchecked(name: &str, why: &str) -> String {
 	format!("{name} is a ZIP archive, which VitaShell can install as a package. It cannot be checked: {why}")
+}
+
+/// The last line of a long list of findings.
+pub fn more_findings(count: usize) -> String {
+	format!("{} more", number(count))
 }
 
 pub const UNSAFE: &str = "Nothing was sent yet. What the app found:";
@@ -601,7 +639,7 @@ pub fn is_deleted(name: &str) -> String {
 
 /// How far deleting is.
 pub fn deletes(path: &str, done: u64, total: u64) -> String {
-	format!("{} of {total}: {path}", done.min(total))
+	format!("{} of {total}: {}", done.min(total), name(path))
 }
 
 pub const OTHERS_PAUSE: &str = "Buttons are paused while another program sends files to the Vita.";
@@ -611,7 +649,7 @@ pub fn failed_save(path: &str, file: &Path) -> String {
 }
 
 pub fn progress(file: &str, done: u64, total: u64) -> String {
-	format!("{} of {}: {file}", bytes(done), bytes(total))
+	format!("{} of {}: {}", bytes(done), bytes(total), name(file))
 }
 
 pub fn skipped(paths: &[PathBuf]) -> String {

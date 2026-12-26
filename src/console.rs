@@ -5,7 +5,7 @@ pub mod files;
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::{self, File};
-use std::io::{self, Seek};
+use std::io::{self, Read, Seek, Write};
 use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -18,7 +18,9 @@ use eframe::egui::ColorImage;
 use vita_formats::vpk::is_archive;
 use vita_formats::{Finding, Level, Sfo, Vpk};
 use vita_link::command::{Button, Input, Panel, UsbMode};
-use vita_link::{Cancel, Command, Error, Link, Progress, TitleId, Vita, VitaPath, WriteOptions, ops};
+use vita_link::{
+	Access, Cancel, Command, Entry, Error, Info, Link, Progress, TitleId, Vita, VitaPath, WriteOptions, ops,
+};
 
 use crate::files::{Area, Item, Kind, Tally, Want, locked};
 use crate::input::{Controls, HOLD};
@@ -47,6 +49,9 @@ const LOOK: Duration = Duration::from_secs(3);
 const PAUSED: Duration = Duration::from_millis(500);
 /// How often something small is read before it counts as unreadable.
 const TRIES: u8 = 3;
+/// The most findings that go to the window, which lays all of them out in each pass. A file can have one for each of
+/// its parts.
+const FINDINGS: usize = 100;
 /// The time between two reports of progress.
 const REPORT: Duration = Duration::from_millis(50);
 /// Far more than an icon of 128 x 128 pixels or a `param.sfo` has.
@@ -102,12 +107,23 @@ pub enum Job {
 pub struct Upload {
 	/// On this computer.
 	pub from: PathBuf,
-	/// The folder on the console, which is created.
+	/// The folder on the console.
 	pub folder: VitaPath,
+	/// The folder is created. Without it a missing one is an error: the user saw it, and it was renamed or deleted.
+	pub create: bool,
 	/// The files on the console that the user agreed to replace, in order.
 	pub replace: Vec<String>,
+	/// Send only those. The others are there already.
+	pub only: bool,
 	/// The user saw what is unsafe about it. A file that can brick the console is refused all the same.
 	pub accepted: bool,
+}
+
+impl Upload {
+	/// Whether the user agreed to replace this file on the console.
+	fn replaces(&self, path: &str) -> bool {
+		self.replace.binary_search_by(|p| p.as_str().cmp(path)).is_ok()
+	}
 }
 
 /// What became of a transfer.
@@ -119,6 +135,8 @@ pub enum Step {
 	Done(String),
 	/// These files exist already, in order. Nothing was replaced.
 	Exists(Vec<String>),
+	/// These files came while it ran, in order, and were not replaced. All others are there now.
+	Came(Vec<String>),
 	/// The files to delete are others than those that the user saw. Nothing was deleted.
 	Recount(Tally),
 	/// The user has to see the package like this first. Nothing was sent.
@@ -176,8 +194,8 @@ impl Package {
 /// What the thread tells the window.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Report {
-	/// Whether the console answers.
-	Port(Port),
+	/// Whether the console answers, and the number of this connection, which is 0 without one.
+	Port(Port, u64),
 	/// Nothing works at this address on Wi-Fi, for this reason, and it is not tried again. Whether it is just silent.
 	NoAnswer(Ipv4Addr, String, bool),
 	/// Another program sends a file through the daemon, and the console takes no input until that is done.
@@ -202,8 +220,8 @@ pub enum Report {
 	Listed(u64, Result<Vec<Item>, NotListed>),
 	/// How much there is, for this count, and whether that is all.
 	Counted(u64, Result<(Tally, bool), String>),
-	/// What is in a file.
-	Seen(Want, Look),
+	/// What is in a file, read in the connection with this number.
+	Seen(u64, Want, Look),
 	/// The places that the console has.
 	Places(Vec<Area>),
 	/// Something in this folder was to change. The entry that has a new name, and what became of it in words.
@@ -244,7 +262,8 @@ enum Message {
 	Names(Vec<TitleId>),
 	/// The devices on USB changed. Whether the console sends video now.
 	Usb(bool),
-	Job(Job),
+	/// A job for the console of this connection, or with 0 for any one.
+	Job(u64, Job),
 	Quit,
 }
 
@@ -257,6 +276,8 @@ pub struct Console {
 	/// The number of the newest listing, and of the newest count.
 	listing: Arc<AtomicU64>,
 	counting: AtomicU64,
+	/// The number of the connection that the window shows; 0 while it shows none.
+	known: AtomicU64,
 	thread: Option<JoinHandle<()>>,
 	/// The inputs, for the window and the pads.
 	pub controls: Arc<Controls>,
@@ -276,6 +297,7 @@ impl Console {
 			connect,
 			target,
 			gone: false,
+			number: 1,
 			report: Arc::new(report),
 			messages: messages.clone(),
 			inbox,
@@ -309,14 +331,26 @@ impl Console {
 			dark,
 			listing,
 			counting: AtomicU64::new(0),
+			known: AtomicU64::new(0),
 			thread: Some(thread::spawn(move || worker.run())),
 			controls,
 		}
 	}
 
-	/// Queue a job.
+	/// Queue a job for the console that the window shows. It does nothing on the next one: that can be another console
+	/// with the same files, and nothing tells them apart. While the window shows none, the job is for any.
 	pub fn send(&self, job: Job) {
-		let _ = self.messages.send(Message::Job(job));
+		let _ = self.messages.send(Message::Job(self.known(), job));
+	}
+
+	/// The window shows the console of this connection now.
+	pub fn shows(&self, number: u64) {
+		self.known.store(number, Ordering::Relaxed);
+	}
+
+	/// The number of the connection that the window shows.
+	pub fn known(&self) -> u64 {
+		self.known.load(Ordering::Relaxed)
 	}
 
 	/// List a folder. Nobody waits for the last one any more. The number is in the answer.
@@ -374,6 +408,8 @@ struct Worker {
 	target: Target,
 	/// The console on Wi-Fi did not answer.
 	gone: bool,
+	/// The number of this connection, or of the next one.
+	number: u64,
 	report: Arc<dyn Fn(Report) + Send + Sync>,
 	messages: Sender<Message>,
 	inbox: Receiver<Message>,
@@ -387,7 +423,7 @@ struct Worker {
 	paused: bool,
 	/// When to look for the console, or after it, again.
 	look: Instant,
-	jobs: VecDeque<Job>,
+	jobs: VecDeque<(u64, Job)>,
 	/// The number of the listing that somebody waits for.
 	newest: Arc<AtomicU64>,
 	list: Option<(u64, VitaPath)>,
@@ -442,7 +478,13 @@ impl Worker {
 							self.video = Some(self.look);
 						}
 					}
-					Message::Job(job) => self.jobs.push_back(job),
+					Message::Job(number, job) => {
+						// One is enough, however long F5 is held.
+						if matches!(job, Job::Places) {
+							self.jobs.retain(|(_, job)| !matches!(job, Job::Places));
+						}
+						self.jobs.push_back((number, job));
+					}
 					Message::List(ticket, path) => self.list = Some((ticket, path)),
 					Message::Count(ticket, paths) => {
 						self.count = (!paths.is_empty()).then(|| Count::new(ticket, paths));
@@ -471,8 +513,8 @@ impl Worker {
 				self.list(ticket, &path);
 			} else if self.count.is_some() {
 				self.count();
-			} else if let Some(job) = self.jobs.pop_front() {
-				self.work(job);
+			} else if let Some((number, job)) = self.jobs.pop_front() {
+				self.work(number, job);
 			} else if self.resting {
 				// Another program is busy.
 			} else if !self.looking && !self.wants.is_empty() {
@@ -565,7 +607,8 @@ impl Worker {
 	fn tell_port(&mut self, port: Port) {
 		if self.port != port {
 			self.port = port.clone();
-			(self.report)(Report::Port(port));
+			let number = if matches!(port, Port::Ready(_)) { self.number } else { 0 };
+			(self.report)(Report::Port(port, number));
 		}
 	}
 
@@ -606,9 +649,11 @@ impl Worker {
 		}
 	}
 
-	/// The console is gone. The next look may find it again.
+	/// The console is gone. The next look may find it again, or another one.
 	fn lost(&mut self, why: &Error) {
 		self.vita = None;
+		self.number += 1;
+		self.count = None;
 		self.unread.clear();
 		self.failed.clear();
 		self.wants.clear();
@@ -746,7 +791,7 @@ impl Worker {
 						note: text::FILE_NOT_READ,
 						..Look::default()
 					};
-					(self.report)(Report::Seen(want, look));
+					(self.report)(Report::Seen(self.number, want, look));
 				}
 				self.check();
 			}
@@ -754,10 +799,10 @@ impl Worker {
 				self.done_with(&want);
 				self.tried.remove(&want);
 				self.looking = true;
-				let (report, messages) = (self.report.clone(), self.messages.clone());
+				let (report, messages, number) = (self.report.clone(), self.messages.clone(), self.number);
 				thread::spawn(move || {
 					let look = files::look(&want, data);
-					report(Report::Seen(want, look));
+					report(Report::Seen(number, want, look));
 					let _ = messages.send(Message::Looked);
 				});
 			}
@@ -768,7 +813,35 @@ impl Worker {
 		self.wants.retain(|w| w != want);
 	}
 
-	fn work(&mut self, job: Job) {
+	/// This job does not run, for this reason.
+	fn refuse(&self, job: &Job, why: &str) {
+		let why = why.to_owned();
+		(self.report)(match job {
+			Job::Install(id, _, cancel)
+			| Job::Send(id, _, cancel)
+			| Job::Fetch(id, _, cancel)
+			| Job::Delete(id, _, cancel) => {
+				let cancelled = cancel.load(Ordering::Relaxed);
+				Report::Step(*id, if cancelled { Step::Cancelled } else { Step::Failed(why) })
+			}
+			Job::StartVideo(_) => Report::VideoNotAsked(why),
+			_ => Report::Failed(why),
+		});
+	}
+
+	fn work(&mut self, number: u64, job: Job) {
+		// These are for whichever console is there.
+		let any = matches!(
+			job,
+			Job::Connect(_) | Job::Inspect(_) | Job::StartVideo(_) | Job::Dark(_)
+		);
+		if !any && number != 0 && number != self.number {
+			// The window asks the next console for these by itself.
+			if !matches!(job, Job::Apps | Job::Places) {
+				self.refuse(&job, text::OTHER_CONNECTION);
+			}
+			return;
+		}
 		if let Job::Connect(target) = job {
 			return self.go_to(target);
 		}
@@ -788,17 +861,10 @@ impl Worker {
 			self.look_for_console();
 		}
 		let Some(vita) = self.vita.as_deref_mut() else {
-			let why = text::NOT_CONNECTED.to_owned();
 			if let Job::Dark(_) = job {
 				(self.report)(Report::Dark(self.is_dark()));
 			}
-			return (self.report)(match job {
-				Job::Install(id, ..) | Job::Send(id, ..) | Job::Fetch(id, ..) | Job::Delete(id, ..) => {
-					Report::Step(id, Step::Failed(why))
-				}
-				Job::StartVideo(_) => Report::VideoNotAsked(why),
-				_ => Report::Failed(why),
-			});
+			return self.refuse(&job, text::NOT_CONNECTED);
 		};
 		let result = match job {
 			Job::Install(id, seen, cancel) => {
@@ -817,7 +883,7 @@ impl Worker {
 					Ok(Step::Done(String::new()))
 				});
 				(self.report)(Report::Step(id, step));
-				self.jobs.push_back(Job::Apps);
+				self.jobs.push_back((self.number, Job::Apps));
 				return;
 			}
 			Job::Send(id, upload, cancel) => {
@@ -870,7 +936,7 @@ impl Worker {
 				.run(&[Command::Quit(id.clone())])
 				.map(|_| Report::Done(text::ended(id.as_str()))),
 			Job::Remove(id) => remove(vita, &id).map(|()| {
-				self.jobs.push_front(Job::Apps);
+				self.jobs.push_front((self.number, Job::Apps));
 				Report::Done(text::removed(id.as_str()))
 			}),
 			Job::Screenshot => ops::screenshot(vita).map(|(_, picture)| Report::Screenshot(picture)),
@@ -953,7 +1019,6 @@ impl Worker {
 		let step = match result {
 			Ok(step) => step,
 			Err(vita_formats::Error::Vita(Error::Cancelled)) => Step::Cancelled,
-			Err(vita_formats::Error::Vita(Error::AlreadyExists(path))) => Step::Exists(vec![path]),
 			Err(vita_formats::Error::Vita(e)) => Step::Failed(text::error(&e)),
 			Err(e) => Step::Failed(text::sentence(&text::short(&e.to_string()))),
 		};
@@ -1049,22 +1114,109 @@ fn send(
 		return Ok(Step::Failed(text::not_sent(&worst.text, dangers - 1)));
 	}
 	if !found.is_empty() && !upload.accepted {
-		return Ok(Step::Unsafe(found));
+		return Ok(Step::Unsafe(few(found)));
 	}
 	let name = upload.from.file_name().unwrap_or_default().to_str();
 	let name = name.ok_or_else(|| Error::InvalidPath(format!("{} is not a UTF-8 name", upload.from.display())))?;
 	let to = upload.folder.join(name)?;
-	let there = existing(vita, &upload.from, &to, cancelled)?;
-	if there.iter().any(|path| upload.replace.binary_search(path).is_err()) {
-		return Ok(Step::Exists(there));
+	if upload.create {
+		ops::make_dirs(vita, &upload.folder)?;
+	} else if !vita.stat(&upload.folder)?.is_dir {
+		return Err(Error::NotDirectory(upload.folder.to_string()).into());
 	}
-	ops::make_dirs(vita, &upload.folder)?;
-	let options = WriteOptions {
-		overwrite: !there.is_empty(),
-		..WriteOptions::default()
+	if !upload.only {
+		let there = existing(vita, &upload.from, &to, cancelled)?;
+		if !there.iter().all(|path| upload.replaces(path)) {
+			return Ok(Step::Exists(there));
+		}
+	}
+	let mut asks = Asks {
+		vita,
+		upload,
+		came: Vec::new(),
 	};
-	let skipped = ops::upload_tree(vita, &upload.from, &to, options, progress)?;
-	Ok(Step::Done(text::skipped(&skipped)))
+	let skipped = ops::upload_tree(&mut asks, &upload.from, &to, WriteOptions::default(), progress)?;
+	if asks.came.is_empty() {
+		return Ok(Step::Done(text::skipped(&skipped)));
+	}
+	asks.came.sort();
+	Ok(Step::Came(asks.came))
+}
+
+/// A console that gets an upload. It replaces only the files that the user agreed to: another one can come at any time.
+struct Asks<'a> {
+	vita: &'a mut dyn Vita,
+	upload: &'a Upload,
+	/// The files that came, and were left as they are.
+	came: Vec<String>,
+}
+
+impl Vita for Asks<'_> {
+	fn write(
+		&mut self,
+		path: &VitaPath,
+		size: u64,
+		source: &mut dyn Read,
+		options: WriteOptions,
+		progress: &mut dyn FnMut(Progress),
+	) -> Result<(), Error> {
+		let overwrite = self.upload.replaces(path.as_str());
+		if self.upload.only && !overwrite {
+			return Ok(());
+		}
+		let options = WriteOptions { overwrite, ..options };
+		match self.vita.write(path, size, source, options, progress) {
+			Err(Error::AlreadyExists(there)) if there == path.as_str() => {
+				self.came.push(there);
+				Ok(())
+			}
+			result => result,
+		}
+	}
+
+	fn info(&mut self) -> Result<Info, Error> {
+		self.vita.info()
+	}
+
+	fn list(&mut self, dir: &VitaPath) -> Result<Vec<Entry>, Error> {
+		self.vita.list(dir)
+	}
+
+	fn stat(&mut self, path: &VitaPath) -> Result<Entry, Error> {
+		self.vita.stat(path)
+	}
+
+	fn read(&mut self, path: &VitaPath, offset: u64, len: u64, sink: &mut dyn Write) -> Result<u64, Error> {
+		self.vita.read(path, offset, len, sink)
+	}
+
+	fn mkdir(&mut self, path: &VitaPath) -> Result<(), Error> {
+		self.vita.mkdir(path)
+	}
+
+	fn remove(&mut self, path: &VitaPath) -> Result<(), Error> {
+		self.vita.remove(path)
+	}
+
+	fn rename(&mut self, from: &VitaPath, to: &VitaPath) -> Result<(), Error> {
+		self.vita.rename(from, to)
+	}
+
+	fn replace(&mut self, from: &VitaPath, to: &VitaPath) -> Result<(), Error> {
+		self.vita.replace(from, to)
+	}
+
+	fn run(&mut self, commands: &[Command]) -> Result<String, Error> {
+		self.vita.run(commands)
+	}
+
+	fn set_access(&mut self, access: Access) {
+		self.vita.set_access(access);
+	}
+
+	fn set_cancel(&mut self, cancel: Option<Cancel>) {
+		self.vita.set_cancel(cancel);
+	}
 }
 
 /// The files on the console that an upload would replace, in order.
@@ -1163,6 +1315,20 @@ fn brief(finding: &mut Finding) {
 	finding.text = text::short(&finding.text);
 }
 
+/// The worst findings, and how many more there are.
+fn few(mut findings: Vec<Finding>) -> Vec<Finding> {
+	let more = findings.len().saturating_sub(FINDINGS);
+	if more > 0 {
+		findings.sort_by_key(|f| std::cmp::Reverse(f.level));
+		findings.truncate(FINDINGS + 1);
+	}
+	findings.iter_mut().for_each(brief);
+	if let Some(last) = findings.get_mut(FINDINGS) {
+		(last.line, last.text) = (None, text::more_findings(more));
+	}
+	findings
+}
+
 fn title(sfo: &Sfo) -> Option<String> {
 	sfo.title().map(|title| text::short(&title))
 }
@@ -1227,14 +1393,12 @@ fn describe(path: &Path, vpk: &Vpk<File>, vita: Option<&mut (dyn Vita + '_)>) ->
 			Err(e) => return Err(e.into()),
 		}
 	}
-	let mut findings = vpk.findings().to_vec();
-	findings.iter_mut().for_each(brief);
 	Ok(Package {
 		name: sfo
 			.and_then(title)
 			.unwrap_or_else(|| path.file_name().unwrap_or_default().to_string_lossy().into_owned()),
 		version: version(sfo),
-		findings,
+		findings: few(vpk.findings().to_vec()),
 		path: path.to_owned(),
 		id,
 		installed,

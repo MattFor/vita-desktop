@@ -96,6 +96,8 @@ enum Event {
 	Picked(Vec<PathBuf>, Option<VitaPath>),
 	/// The user chose the folder on this computer for these, or none.
 	Target(Vec<(VitaPath, String)>, Option<PathBuf>),
+	/// The user chose this in a dialog about the console of the connection with this number.
+	About(u64, Box<Event>),
 	/// The system has no program for the copy with this name.
 	NotOpened(String),
 	/// The consoles on Wi-Fi that answered a search.
@@ -355,7 +357,7 @@ impl App {
 
 	/// Tell the user something. It stays until the next message, and in the log.
 	fn say(&mut self, text: impl Into<String>) {
-		let text = text.into();
+		let text = text::name(&text.into());
 		self.note(&text);
 		self.message = Message { text, file: None };
 	}
@@ -453,6 +455,8 @@ impl App {
 			Event::Picked(paths, to) => self.receive(paths, to),
 			Event::Target(from, Some(to)) => self.fetch(from, to),
 			Event::Target(_, None) => {}
+			Event::About(number, event) if number == self.console.known() => self.event(*event),
+			Event::About(..) => self.say(text::OTHER_CONNECTION),
 			Event::NotOpened(name) => self.say(text::no_program(&name)),
 			Event::Found(found) => self.wifi.found(found),
 			Event::NotSaved(why) => self.say(text::not_saved(&why)),
@@ -462,7 +466,8 @@ impl App {
 
 	fn report(&mut self, report: Report) {
 		match report {
-			Report::Port(port) => {
+			Report::Port(port, number) => {
+				self.console.shows(number);
 				match &port {
 					Port::Ready(info) => {
 						let line = text::companion(info);
@@ -477,6 +482,10 @@ impl App {
 					_ => {
 						self.apps.forget();
 						self.files.forget();
+						// The next one can be another one, so nothing that was asked is about it.
+						if self.facts.info().is_some() {
+							self.forget_questions();
+						}
 					}
 				}
 				self.facts.port = port;
@@ -502,7 +511,11 @@ impl App {
 			Report::Step(id, step) => self.step(id, step),
 			Report::Listed(ticket, items) => self.listed(ticket, items),
 			Report::Counted(ticket, tally) => self.count_told(ticket, tally),
-			Report::Seen(want, look) => self.seen(want, look),
+			Report::Seen(number, want, look) => {
+				if number == self.console.known() {
+					self.seen(want, look);
+				}
+			}
 			Report::Places(places) => self.files.places(places),
 			Report::Changed(folder, name, text) => self.changed(&folder, name, text),
 			Report::Screenshot(png) => self.save(move |dir| record::screenshot(&png, dir)),

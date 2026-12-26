@@ -118,6 +118,7 @@ fn download(from: &[&str], to: &Path) -> Download {
 		from: from.iter().map(|path| (p(path), p(path).name().to_owned())).collect(),
 		to: to.to_owned(),
 		replace: Vec::new(),
+		only: false,
 	}
 }
 
@@ -192,21 +193,44 @@ fn asks_before_it_replaces_a_file() {
 #[test]
 fn a_file_that_comes_during_the_copy_is_not_replaced() {
 	let (state, dir) = (console(), tempfile::tempdir().unwrap());
-	let there = dir.path().join("a.txt");
-	let file = there.clone();
-	let mut vita = moody(&state, move |what, _| {
-		if what == "get" {
-			fs::write(&file, "mine").unwrap();
+	let files = ["a.txt", "b.txt", "c.txt"].map(|name| dir.path().join(name));
+	let read = || files.each_ref().map(|file| fs::read_to_string(file).unwrap());
+	fs::write(&files[0], "mine").unwrap();
+	let late = files[1].clone();
+	let mut vita = moody(&state, move |what, path| {
+		if what == "get" && path.ends_with("b.txt") {
+			fs::write(&late, "mine too").unwrap();
 		}
 		Ok(())
 	});
-	let result = get(&mut vita, &download(&["ux0:data/tree/a.txt"], dir.path()));
-	assert!(matches!(
-		result,
-		Err(vita_formats::Error::Vita(Error::AlreadyExists(_)))
-	));
-	assert_eq!(fs::read(&there).unwrap(), b"mine");
-	assert_eq!(local(dir.path()), ["a.txt"]);
+	let from = ["ux0:data/tree/a.txt", "ux0:data/tree/b.txt", "ux0:data/tree/sub/c.txt"];
+	let mut want = download(&from, dir.path());
+	want.replace = vec![files[0].display().to_string()];
+	let came = vec![files[1].display().to_string()];
+	assert_eq!(get(&mut vita, &want).unwrap(), Step::Came(came.clone()));
+	assert_eq!(read(), ["one", "mine too", "three"]);
+	assert_eq!(local(dir.path()).len(), 3, "a part of it stays");
+
+	// The next answer is about this one only.
+	fs::write(&files[0], "a day of work").unwrap();
+	(want.replace, want.only) = (came, true);
+	assert_eq!(get(&mut calm(&state), &want).unwrap(), done());
+	assert_eq!(read(), ["a day of work", "two two", "three"]);
+}
+
+#[test]
+fn two_files_with_one_name_are_not_copied() {
+	let (state, dir) = (console(), tempfile::tempdir().unwrap());
+	let mut want = download(&["ux0:data/tree/a.txt", "ux0:data/tree/b.txt"], dir.path());
+	want.from[0].1 = "SAME.txt".into();
+	want.from[1].1 = "same.txt".into();
+	// Also when the user agreed to replace both.
+	want.replace = ["SAME.txt", "same.txt"]
+		.map(|name| dir.path().join(name).display().to_string())
+		.to_vec();
+	let why = get(&mut calm(&state), &want).unwrap_err().to_string();
+	assert!(why.contains("Two of the files would have the name"), "{why}");
+	assert!(local(dir.path()).is_empty());
 }
 
 #[test]
@@ -226,6 +250,14 @@ fn nothing_is_written_through_a_link() {
 	std::os::unix::fs::symlink(other.path(), dir.path().join("tree")).unwrap();
 	assert!(get(&mut calm(&state), &download(&["ux0:data/tree"], dir.path())).is_err());
 	assert!(local(other.path()).is_empty());
+
+	// Deeper in the folder too, and before the first file is copied.
+	fs::remove_file(dir.path().join("tree")).unwrap();
+	fs::create_dir(dir.path().join("tree")).unwrap();
+	std::os::unix::fs::symlink(other.path(), dir.path().join("tree/sub")).unwrap();
+	let why = get(&mut calm(&state), &download(&["ux0:data/tree"], dir.path())).unwrap_err();
+	assert!(why.to_string().contains("not of the same kind"), "{why}");
+	assert_eq!(local(dir.path()), ["tree", "tree/sub"]);
 
 	let target = other.path().join("precious");
 	fs::write(&target, "mine").unwrap();
@@ -323,6 +355,49 @@ fn counts_and_deletes_a_tree() {
 		remove(&mut calm(&state), &what).unwrap(),
 		Step::Done(text::GONE_ALREADY.into())
 	);
+}
+
+fn done() -> Step {
+	Step::Done(String::new())
+}
+
+#[test]
+fn a_folder_that_cannot_be_listed_is_not_gone() {
+	let state = console();
+	let what = removal(&state, &["ux0:data/tree"]);
+	// Over Wi-Fi every refusal of a path looks like this.
+	let mut vita = moody(&state, |request, path| match (request, path) {
+		("list", "ux0:data/tree/sub") => Err(Error::NotFound(path.into())),
+		_ => Ok(()),
+	});
+	let result = remove(&mut vita, &what);
+	assert!(
+		matches!(&result, Err(vita_formats::Error::Vita(Error::NotFound(path))) if path.contains("sub")),
+		"{result:?}"
+	);
+	assert!(has(&state, "ux0:data/tree/a.txt"));
+}
+
+#[test]
+fn a_file_with_new_contents_is_not_what_the_user_saw() {
+	let state = console();
+	let what = removal(&state, &["ux0:data/tree"]);
+	// The same name and the same size.
+	state.lock().write("ux0:data/tree/a.txt", b"new".to_vec()).unwrap();
+	assert!(matches!(remove(&mut calm(&state), &what).unwrap(), Step::Recount(_)));
+	assert!(has(&state, "ux0:data/tree/a.txt"));
+}
+
+#[test]
+fn a_name_that_only_the_vita_can_use_keeps_the_whole_tree() {
+	let state = console();
+	state.lock().write("ux0:data/tree/sub/what?.txt", vec![1]).unwrap();
+	let what = removal(&state, &["ux0:data/tree"]);
+	let why = remove(&mut calm(&state), &what).unwrap_err().to_string();
+	assert!(why.contains("only the Vita can delete"), "{why}");
+	for file in ["a.txt", "b.txt", "sub/c.txt", "sub/what?.txt"] {
+		assert!(has(&state, &format!("ux0:data/tree/{file}")), "{file}");
+	}
 }
 
 #[test]
@@ -428,6 +503,21 @@ fn a_bad_picture_is_only_a_note() {
 		);
 	}
 	assert_eq!(want("ux0:picture/a.png", b"", true).note, text::EMPTY_FILE);
+
+	// Each side is allowed, and both together would take seconds and 70 MB.
+	let mut huge = PHOTO.to_vec();
+	let head = huge.windows(2).position(|w| w == [0xFF, 0xC0] || w == [0xFF, 0xC2]);
+	let size = head.unwrap() + 5;
+	huge[size..size + 2].copy_from_slice(&1465_u16.to_be_bytes());
+	huge[size + 2..size + 4].copy_from_slice(&16_384_u16.to_be_bytes());
+	let seen = want("ux0:picture/a.jpg", &huge, true);
+	assert!(seen.picture.is_none() && seen.note == text::NO_PICTURE);
+}
+
+#[test]
+fn a_decoder_that_panics_ends_only_its_look() {
+	let seen = guard("a.png", || panic!("a fault of a decoder"));
+	assert_eq!(seen.note, text::DAMAGED);
 }
 
 #[test]
@@ -456,6 +546,16 @@ fn shows_the_start_of_a_text() {
 		true,
 	);
 	assert!(!config.findings.is_empty() && !config.text.is_empty());
+	// Only the start of a long one is read, which would look cut off to the check.
+	let long = "# ur0:tai/plugin.suprx\n".repeat(1000);
+	let start = Want {
+		path: p("ur0:tai/config.txt"),
+		size: long.len() as u64,
+		modified: None,
+		large: true,
+	};
+	let seen = look(&start, long.as_bytes()[..TEXT as usize].to_vec());
+	assert!(seen.more && seen.findings.is_empty(), "{:?}", seen.findings);
 }
 
 #[test]

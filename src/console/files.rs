@@ -17,7 +17,7 @@ use zune_jpeg::zune_core::bytestream::ZCursor;
 use zune_jpeg::zune_core::colorspace::ColorSpace;
 use zune_jpeg::zune_core::options::DecoderOptions;
 
-use super::{Step, brief, title};
+use super::{Step, few, title};
 use crate::files::{Kind, Tally, Want, locked};
 use crate::text;
 
@@ -41,6 +41,8 @@ pub struct Download {
 	pub to: PathBuf,
 	/// The files on this computer that the user agreed to replace, in order.
 	pub replace: Vec<String>,
+	/// Copy only those. The others are there already.
+	pub only: bool,
 }
 
 impl Download {
@@ -91,6 +93,8 @@ pub fn fetch(
 			plan.push((path, entry, local));
 		}
 	}
+	let agreed = |file: &Path| download.replace.binary_search(&file.display().to_string()).is_ok();
+	plan.retain(|(_, entry, local)| !download.only || entry.is_dir || agreed(local));
 	let (mut names, mut there) = (HashSet::new(), Vec::new());
 	for (_, entry, local) in &plan {
 		if !names.insert(local.to_string_lossy().to_lowercase()) {
@@ -104,8 +108,7 @@ pub fn fetch(
 		}
 	}
 	there.sort();
-	let agreed = |file: &String| download.replace.binary_search(file).is_ok();
-	if !there.iter().all(agreed) {
+	if !there.iter().all(|file| agreed(Path::new(file))) {
 		return Ok(Step::Exists(there));
 	}
 
@@ -113,7 +116,7 @@ pub fn fetch(
 	let total = plan
 		.iter()
 		.fold(0, |sum: u64, (_, entry, _)| sum.saturating_add(entry.size));
-	let (mut before, mut failed) = (0_u64, Vec::new());
+	let (mut before, mut failed, mut came) = (0_u64, Vec::new(), Vec::new());
 	for (path, entry, local) in &plan {
 		if entry.is_dir {
 			match fs::create_dir(local) {
@@ -122,14 +125,15 @@ pub fn fetch(
 			}
 			continue;
 		}
-		let replace = agreed(&local.display().to_string());
 		let mut report = |done| {
 			let done = before.saturating_add(done).min(total);
 			progress(path.as_str(), Progress { done, total });
 		};
 		report(0);
-		match receive(vita, path, local, replace, &mut report) {
+		match receive(vita, path, local, agreed(local), &mut report) {
 			Ok(()) => {}
+			// Somebody wrote it meanwhile, and nobody was asked about it.
+			Err(vita_formats::Error::Vita(Error::AlreadyExists(file))) => came.push(file),
 			// Only this file. The others are still worth having.
 			Err(
 				vita_formats::Error::Invalid(why)
@@ -140,12 +144,14 @@ pub fn fetch(
 		before = before.saturating_add(entry.size);
 	}
 	let left_out = text::left_out(secret, &strange);
+	came.sort();
 	Ok(match failed.first() {
 		Some(first) => {
-			let failed = text::partly_copied(failed.len(), all, &text::short(first));
+			let failed = text::partly_copied(failed.len() + came.len(), all, &text::short(first));
 			Step::Failed(format!("{failed} {left_out}").trim_end().to_owned())
 		}
-		None => Step::Done(left_out),
+		None if came.is_empty() => Step::Done(left_out),
+		None => Step::Came(came),
 	})
 }
 
@@ -244,7 +250,8 @@ pub fn delete(
 	let (mut trees, mut now) = (Vec::new(), Tally::default());
 	for path in &removal.paths {
 		let tree = match ops::walk(vita, path) {
-			Err(Error::NotFound(_)) => continue,
+			// Only when it is gone itself, and not a folder somewhere in it.
+			Err(Error::NotFound(_)) if matches!(vita.stat(path), Err(Error::NotFound(_))) => continue,
 			tree => tree?,
 		};
 		for (path, entry) in &tree.entries {
@@ -384,7 +391,7 @@ pub fn look(want: &Want, data: Vec<u8>) -> Look {
 	let name = want.path.name().to_owned();
 	let config = want.path.rest().eq_ignore_ascii_case("tai/config.txt");
 	let (size, large) = (want.size, want.large);
-	let seen = std::panic::catch_unwind(move || match kind {
+	guard(&name, move || match kind {
 		_ if data.is_empty() => nothing(text::EMPTY_FILE),
 		Kind::Picture => match picture(&data, if large { LARGE } else { SMALL }) {
 			Some((picture, [width, height])) => Look {
@@ -403,13 +410,11 @@ pub fn look(want: &Want, data: Vec<u8>) -> Look {
 		},
 		Kind::Package => match Vpk::open(Cursor::new(&data)) {
 			Ok(vpk) => {
-				let mut findings = vpk.findings().to_vec();
-				findings.iter_mut().for_each(brief);
 				let mut facts = vpk.sfo().map(describe).unwrap_or_default();
 				facts.push((text::UNPACKED, text::bytes(vpk.size())));
 				Look {
 					facts,
-					findings,
+					findings: few(vpk.findings().to_vec()),
 					..Look::default()
 				}
 			}
@@ -424,21 +429,29 @@ pub fn look(want: &Want, data: Vec<u8>) -> Look {
 		},
 		_ => match start(&data, kind == Kind::Text) {
 			Some(text) => {
-				let mut findings = if config { tai::check(&data) } else { Vec::new() };
-				findings.iter_mut().for_each(brief);
+				let more = size > data.len() as u64;
+				// A part of it would get findings that are not true.
+				let findings = if config && !more { tai::check(&data) } else { Vec::new() };
 				Look {
 					text,
-					findings,
-					more: size > data.len() as u64,
+					findings: few(findings),
+					more,
 					..Look::default()
 				}
 			}
 			None => Look::default(),
 		},
-	});
-	seen.unwrap_or_else(|_| {
+	})
+}
+
+/// A decoder with a fault ends only this look: the thread that waits for it would wait for ever.
+fn guard(name: &str, look: impl FnOnce() -> Look + std::panic::UnwindSafe) -> Look {
+	std::panic::catch_unwind(look).unwrap_or_else(|_| {
 		eprintln!("a look into {name:?} failed");
-		nothing(text::DAMAGED)
+		Look {
+			note: text::DAMAGED,
+			..Look::default()
+		}
 	})
 }
 

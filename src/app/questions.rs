@@ -1,5 +1,6 @@
 //! Questions before something is replaced, removed or ended, and what is wrong with a package.
 
+use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 use eframe::egui::{Button, Context, Id as WidgetId, Key, RichText, ScrollArea, Ui};
@@ -40,14 +41,34 @@ pub enum Question {
 	/// Connect to a console on Wi-Fi.
 	Wifi,
 	Delete(Doomed),
-	/// Replace these files with the ones that the transfers bring, on this computer or on the console.
-	Replace(Vec<Id>, Vec<String>, bool),
+	/// Replace these files with the ones that the transfers bring.
+	Replace(Vec<Id>, Vec<String>, There),
+}
+
+/// The files that a transfer found.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum There {
+	/// On this computer.
+	Here,
+	OnTheVita,
+	/// They came while the transfer ran.
+	Meanwhile,
+}
+
+impl There {
+	pub fn words(self, files: &[String]) -> String {
+		match self {
+			Self::Here => text::exists_here(files),
+			Self::OnTheVita => text::exists(files),
+			Self::Meanwhile => text::came(files),
+		}
+	}
 }
 
 /// What the user wants to delete.
 pub struct Doomed {
 	paths: Vec<VitaPath>,
-	/// The count that looks how much it is.
+	/// The count that looks how much it is; 0 before it began.
 	ticket: u64,
 	/// So much was counted.
 	tally: Tally,
@@ -150,13 +171,9 @@ impl Question {
 			},
 			Self::Package(package, _) => package_words(package),
 			Self::Delete(doomed) => doomed.words(),
-			Self::Replace(_, files, here) => Words {
+			Self::Replace(_, files, there) => Words {
 				title: text::replace_title(files),
-				text: vec![if *here {
-					text::exists_here(files)
-				} else {
-					text::exists(files)
-				}],
+				text: vec![there.words(files)],
 				findings: &[],
 				yes: Some(text::REPLACE_NOW),
 				no: text::CANCEL,
@@ -225,12 +242,29 @@ impl App {
 		}
 	}
 
-	/// Ask before these are deleted. The question shows at once, and can be answered when everything is counted.
+	/// The console went away with everything that was asked about it. No answer reaches the next one.
+	pub fn forget_questions(&mut self) {
+		let keeps = |question: &Question| matches!(question, Question::Quit | Question::Wifi);
+		if !self.questions.front().is_none_or(keeps) {
+			self.shown = None;
+		}
+		let (kept, gone) = self.questions.drain(..).partition::<VecDeque<_>, _>(keeps);
+		self.questions = kept;
+		for question in &gone {
+			if let Question::Package(package, _) = question {
+				self.files.copies.discard(&package.path);
+			}
+		}
+		if self.transfers.forget_questions() || !gone.is_empty() {
+			self.say(text::OTHER_CONNECTION);
+		}
+	}
+
+	/// Ask before these are deleted. The question can be answered when everything is counted.
 	pub fn ask_to_delete(&mut self, paths: Vec<VitaPath>) {
-		let ticket = self.console.count(paths.clone());
 		self.questions.push_back(Question::Delete(Doomed {
 			paths,
-			ticket,
+			ticket: 0,
 			tally: Tally::default(),
 			counted: None,
 			row: None,
@@ -263,20 +297,27 @@ impl App {
 	}
 
 	/// Ask before these files are replaced, together with the ones that wait for the same answer.
-	pub fn ask_to_replace(&mut self, id: Id, files: Vec<String>, here: bool) {
+	pub fn ask_to_replace(&mut self, id: Id, files: Vec<String>, there: There) {
 		let shows = self.shown.is_some() && self.questions.len() == 1;
-		if let Some(Question::Replace(ids, all, h)) = self.questions.back_mut().filter(|_| !shows)
-			&& *h == here
+		if let Some(Question::Replace(ids, all, t)) = self.questions.back_mut().filter(|_| !shows)
+			&& *t == there
 		{
 			ids.push(id);
 			all.extend(files);
 		} else {
-			self.questions.push_back(Question::Replace(vec![id], files, here));
+			self.questions.push_back(Question::Replace(vec![id], files, there));
 		}
 	}
 
 	/// Show the first question, and do what the answer says.
 	pub fn ask(&mut self, ctx: &Context) {
+		// Only the one that shows counts, because the console thread has one count at a time.
+		if let Some(Question::Delete(doomed)) = self.questions.front_mut()
+			&& doomed.ticket == 0
+			&& doomed.counted.is_none()
+		{
+			doomed.ticket = self.console.count(doomed.paths.clone());
+		}
 		let Some(question) = self.questions.front() else {
 			// A pass after the last question: until then nothing behind it can have the focus.
 			if let Some(widget) = self.before.take() {

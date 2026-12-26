@@ -5,7 +5,7 @@ use std::sync::atomic::AtomicUsize;
 use vita_link::sim::State;
 use vita_link::{Access, Entry, Info, Link};
 
-use super::files::tests::moody_on;
+use super::files::tests::{Happens, moody, moody_on};
 use super::*;
 use crate::demo;
 
@@ -50,6 +50,10 @@ impl Bench {
 				.reports
 				.recv_timeout(left)
 				.expect("the console thread tells what it did");
+			// As the window does.
+			if let Report::Port(_, number) = &report {
+				self.console.shows(*number);
+			}
 			if let Some(found) = pick(report) {
 				return found;
 			}
@@ -59,13 +63,13 @@ impl Bench {
 	/// Seen on a real console: it takes commands, but has no memory for a file connection.
 	fn failed(&self) -> String {
 		self.wait(|r| match r {
-			Report::Port(Port::Failed(why)) => Some(why),
+			Report::Port(Port::Failed(why), _) => Some(why),
 			_ => None,
 		})
 	}
 
 	fn ready(&self) {
-		self.wait(|r| matches!(r, Report::Port(Port::Ready(_))).then_some(()));
+		self.wait(|r| matches!(r, Report::Port(Port::Ready(_), _)).then_some(()));
 	}
 
 	/// How transfer 1 ended.
@@ -207,7 +211,9 @@ fn upload(from: &Path) -> Upload {
 	Upload {
 		from: from.to_owned(),
 		folder: "ux0:data/from_pc".parse().unwrap(),
+		create: true,
 		replace: Vec::new(),
+		only: false,
 		accepted: false,
 	}
 }
@@ -282,10 +288,10 @@ fn a_program_that_can_brick_the_console_is_never_sent() {
 	for from in [&bad, &folder] {
 		for accepted in [false, true] {
 			let step = bench.send(Upload {
-				from: from.clone(),
 				folder: "ux0:app/DEMO00001".parse().unwrap(),
 				replace: vec!["ux0:app/DEMO00001/eboot.bin".into()],
 				accepted,
+				..upload(from)
 			});
 			let Step::Failed(why) = step else {
 				panic!("{from:?} {accepted}: {step:?}")
@@ -514,7 +520,7 @@ fn a_file_that_was_not_read_is_read_again() {
 		bench.console.want(vec![want.clone()]);
 		let mut notes = Vec::new();
 		let look = bench.wait(|r| match r {
-			Report::Seen(_, look) => Some(look),
+			Report::Seen(_, _, look) => Some(look),
 			Report::Note(text) => {
 				notes.push(text);
 				None
@@ -907,7 +913,7 @@ fn tells_what_is_wrong_with_the_line_and_connects_again() {
 		}
 	});
 	let bench = Bench::with(vita, connect);
-	assert_eq!(bench.wait(Some), Report::Port(Port::Denied("/dev/ttyACM0".into())));
+	assert_eq!(bench.wait(Some), Report::Port(Port::Denied("/dev/ttyACM0".into()), 0));
 	assert_eq!(bench.answer(Job::Unlock), text::NOT_CONNECTED);
 	denied.store(false, Ordering::Relaxed);
 	bench.console.look(false);
@@ -962,7 +968,7 @@ fn a_console_on_wifi_is_tried_again_only_when_somebody_asks() {
 	// It goes away: one more try, and then no more.
 	awake.store(false, Ordering::Relaxed);
 	bench.console.look(false);
-	bench.wait(|r| (r == Report::Port(Port::Unknown)).then_some(()));
+	bench.wait(|r| (r == Report::Port(Port::Unknown, 0)).then_some(()));
 	bench.console.look(false);
 	gone();
 	assert_eq!(tries.lock().unwrap().len(), 3);
@@ -977,7 +983,7 @@ fn a_console_on_wifi_is_tried_again_only_when_somebody_asks() {
 		bench.wait(|r| matches!(r, Report::Done(_)).then_some(r)),
 		Report::Done(text::UNLOCKED.into())
 	);
-	bench.wait(|r| (r == Report::Port(Port::Unknown)).then_some(()));
+	bench.wait(|r| (r == Report::Port(Port::Unknown, 0)).then_some(()));
 	assert!(bench.commands().ends_with("panel on"), "{}", bench.commands());
 	assert_eq!(bench.answer(Job::Unlock), text::NOT_CONNECTED);
 	assert_eq!(tries.lock().unwrap().last(), Some(&None));
@@ -1084,6 +1090,229 @@ fn lists_only_the_folder_that_somebody_waits_for() {
 	assert!(!bench.reports.try_iter().any(|r| matches!(r, Report::Listed(..))));
 }
 
+/// A console on USB where this happens before a request.
+fn uneasy(vita: State, hook: impl Fn(&str, &str) -> Happens + Clone + Send + 'static) -> Bench {
+	let backend = vita.clone();
+	let bench = Bench::with(vita, Box::new(move |_| Ok(Box::new(moody(&backend, hook.clone())))));
+	bench.ready();
+	bench
+}
+
+/// Wait in a hook until the test goes on.
+fn hold(until: &AtomicBool) {
+	let end = Instant::now() + Duration::from_secs(10);
+	while !until.load(Ordering::Relaxed) && Instant::now() < end {
+		thread::sleep(Duration::from_millis(2));
+	}
+}
+
+#[test]
+fn a_listing_that_nobody_waits_for_stops() {
+	let (begun, go) = (flag(), flag());
+	let (begins, goes) = (begun.clone(), go.clone());
+	let bench = uneasy(State::new(), move |request, path| {
+		if (request, path) == ("list", "ux0:data") {
+			begins.store(true, Ordering::Relaxed);
+			hold(&goes);
+		}
+		Ok(())
+	});
+	bench.console.list("ux0:data".parse().unwrap());
+	hold(&begun);
+	let new = bench.console.list("ur0:tai".parse().unwrap());
+	go.store(true, Ordering::Relaxed);
+	let first = bench.wait(|r| match r {
+		Report::Listed(ticket, _) => Some(ticket),
+		_ => None,
+	});
+	assert_eq!(first, new);
+}
+
+/// Nothing tells two consoles apart, and both can have a save file with the same name, size and time.
+#[test]
+fn work_for_a_console_that_went_away_is_not_done_on_the_next_one() {
+	let (a, b) = (State::new(), State::new());
+	for state in [&a, &b] {
+		let mut vita = state.lock();
+		for file in ["game.srm", "note", "big"] {
+			vita.write(&format!("ux0:data/{file}"), vec![1; 9]).unwrap();
+		}
+	}
+	let (go, pulled) = (flag(), flag());
+	let (first, second, goes, gone) = (a.clone(), b.clone(), go.clone(), pulled.clone());
+	let connect: Connect = Box::new(move |_| {
+		if gone.load(Ordering::Relaxed) {
+			return Ok(Box::new(moody(&second, |_, _| Ok(()))));
+		}
+		let (goes, gone) = (goes.clone(), gone.clone());
+		Ok(Box::new(moody(&first, move |request, _| {
+			if request == "get" {
+				hold(&goes);
+				gone.store(true, Ordering::Relaxed);
+			}
+			match gone.load(Ordering::Relaxed) {
+				true => Err(Error::Disconnected("the cable was pulled".into())),
+				false => Ok(()),
+			}
+		})))
+	});
+	let bench = Bench::with(a.clone(), connect);
+	bench.ready();
+	let path = |name: &str| format!("ux0:data/{name}").parse::<VitaPath>().unwrap();
+	let paths = vec![path("game.srm")];
+	let tally = bench.counted(bench.console.count(paths.clone())).unwrap();
+	let dir = tempfile::tempdir().unwrap();
+	let file = dir.path().join("sent.bin");
+	fs::write(&file, "sent").unwrap();
+	let download = Download {
+		from: vec![(path("big"), "big".to_owned())],
+		to: dir.path().to_owned(),
+		replace: Vec::new(),
+		only: false,
+	};
+	bench.console.send(Job::Fetch(7, download, flag()));
+	let removal = Removal { paths, tally };
+	bench.console.send(Job::Delete(1, removal.clone(), flag()));
+	bench.console.send(Job::Send(1, upload(&file), flag()));
+	bench.console.send(Job::Rename(path("note"), path("renamed")));
+	bench.console.send(Job::Folder(path("new")));
+	bench.console.send(Job::Remove("VITASHELL".parse().unwrap()));
+	go.store(true, Ordering::Relaxed);
+	let other = || text::OTHER_CONNECTION.to_owned();
+	assert_eq!(
+		[bench.end(), bench.end()],
+		[Step::Failed(other()), Step::Failed(other())]
+	);
+	for _ in 0..3 {
+		assert_eq!(bench.wait(Some), Report::Failed(other()));
+	}
+	bench.console.look(false);
+	bench.ready();
+	for state in [&a, &b] {
+		let vita = state.lock();
+		assert!(vita.get("ux0:data/game.srm").is_ok() && vita.get("ux0:data/note").is_ok());
+		assert!(vita.get("ux0:data/new").is_err() && vita.get("ux0:data/from_pc").is_err());
+	}
+	// What the user asks for now is about this one.
+	bench.console.send(Job::Delete(1, removal, flag()));
+	assert!(matches!(bench.end(), Step::Done(_) | Step::Recount(_)));
+}
+
+#[test]
+fn an_upload_replaces_only_the_files_that_the_user_agreed_to() {
+	let vita = State::new();
+	let names = ["a.txt", "y.txt", "z.txt"];
+	let target = |name: &str| format!("ux0:data/tree/{name}");
+	{
+		let mut vita = vita.lock();
+		vita.mkdir("ux0:data/tree").unwrap();
+		vita.write(&target(names[0]), b"old".to_vec()).unwrap();
+	}
+	// An application on the console saves while the first file is sent.
+	let (console, puts) = (vita.clone(), Arc::new(AtomicUsize::new(0)));
+	let count = puts.clone();
+	let bench = uneasy(vita, move |request, path| {
+		if request == "put" && count.fetch_add(1, Ordering::Relaxed) == 0 {
+			for name in &names[1..] {
+				if !path.contains(name) {
+					let _ = console.lock().write(&target(name), b"mine".to_vec());
+				}
+			}
+		}
+		Ok(())
+	});
+	let dir = tempfile::tempdir().unwrap();
+	let tree = dir.path().join("tree");
+	fs::create_dir(&tree).unwrap();
+	names.iter().for_each(|name| fs::write(tree.join(name), "new").unwrap());
+	let read = |path: &str| bench.vita.lock().read(path).unwrap().to_vec();
+	let mut agreed = Upload {
+		folder: "ux0:data".parse().unwrap(),
+		replace: vec![target(names[0])],
+		..upload(&tree)
+	};
+	let Step::Came(came) = bench.send(agreed.clone()) else {
+		panic!("nothing came")
+	};
+	assert!(!came.is_empty() && came.is_sorted() && !came.contains(&target(names[0])));
+	for path in names.map(target) {
+		let expected: &[u8] = if came.contains(&path) { b"mine" } else { b"new" };
+		assert_eq!(read(&path), expected, "{path}");
+	}
+	// The next answer is about those only.
+	bench.vita.lock().write(&target(names[0]), b"played".to_vec()).unwrap();
+	(agreed.replace, agreed.only) = (came, true);
+	assert_eq!(bench.send(agreed), done());
+	assert_eq!(names.map(|name| read(&target(name))), [&b"played"[..], b"new", b"new"]);
+}
+
+#[test]
+fn a_folder_that_is_gone_is_not_created_again() {
+	let bench = Bench::new();
+	let dir = tempfile::tempdir().unwrap();
+	let file = dir.path().join("a.bin");
+	fs::write(&file, "one").unwrap();
+	let open = Upload {
+		create: false,
+		..upload(&file)
+	};
+	let step = bench.send(open.clone());
+	assert!(
+		matches!(&step, Step::Failed(why) if why.contains("from_pc")),
+		"{step:?}"
+	);
+	assert!(!bench.has("ux0:data/from_pc"));
+	assert_eq!(bench.send(upload(&file)), done());
+	assert_eq!(
+		bench.send(Upload {
+			replace: vec!["ux0:data/from_pc/a.bin".into()],
+			..open
+		}),
+		done()
+	);
+}
+
+#[test]
+fn reloads_do_not_pile_up() {
+	let (go, looks) = (flag(), Arc::new(AtomicUsize::new(0)));
+	let (goes, count) = (go.clone(), looks.clone());
+	let bench = uneasy(State::new(), move |request, path| {
+		match (request, path) {
+			("mkdir", _) => hold(&goes),
+			("stat", "ux0:app") => drop(count.fetch_add(1, Ordering::Relaxed)),
+			_ => {}
+		}
+		Ok(())
+	});
+	let folder = |name: &str| Job::Folder(format!("ux0:data/{name}").parse().unwrap());
+	bench.console.send(folder("first"));
+	(0..300).for_each(|_| bench.console.send(Job::Places));
+	bench.console.send(folder("last"));
+	go.store(true, Ordering::Relaxed);
+	bench.wait(|r| matches!(r, Report::Changed(_, Some(name), _) if name == "last").then_some(()));
+	assert!(looks.load(Ordering::Relaxed) <= 2, "{looks:?}");
+}
+
+#[test]
+fn a_long_list_of_findings_is_cut() {
+	let finding = |level, n: usize| Finding {
+		level,
+		line: Some(n),
+		text: format!("finding {n}"),
+	};
+	let short: Vec<_> = (0..FINDINGS).map(|n| finding(Level::Warning, n)).collect();
+	assert_eq!(few(short.clone()), short);
+	let mut long: Vec<_> = (0..100_000).map(|n| finding(Level::Warning, n)).collect();
+	long.push(finding(Level::Danger, 7));
+	let cut = few(long);
+	assert_eq!(cut.len(), FINDINGS + 1);
+	assert_eq!((cut[0].level, cut[1].text.as_str()), (Level::Danger, "finding 0"));
+	assert_eq!(
+		(cut[FINDINGS].line, cut[FINDINGS].text.as_str()),
+		(None, "99\u{A0}901 more")
+	);
+}
+
 #[test]
 fn a_listing_comes_between_the_pieces_of_a_file() {
 	let bench = Bench::new();
@@ -1103,7 +1332,7 @@ fn a_listing_comes_between_the_pieces_of_a_file() {
 	let since = Instant::now();
 	bench.console.want(vec![small.clone()]);
 	let seen = bench.wait(|r| match r {
-		Report::Seen(want, look) => Some((want, look.text)),
+		Report::Seen(_, want, look) => Some((want, look.text)),
 		_ => None,
 	});
 	assert_eq!(seen, (small, "text".to_owned()));
@@ -1119,6 +1348,7 @@ fn copies_from_the_console_and_can_be_cancelled() {
 		from: vec![("ux0:data/big".parse().unwrap(), "big".to_owned())],
 		to: dir.path().to_owned(),
 		replace: Vec::new(),
+		only: false,
 	};
 	let cancel = flag();
 	bench.console.send(Job::Fetch(1, download.clone(), cancel.clone()));
@@ -1178,6 +1408,10 @@ fn creates_and_renames() {
 	assert_eq!(bench.vita.lock().read("ux0:data/b").unwrap(), b"b");
 	assert_eq!(changed(Job::Rename(path("ur0:tai"), path("ur0:old"))).1, None);
 	assert!(bench.has("ur0:tai/config.txt"));
+	// The driver would do this.
+	let (_, name, why) = changed(Job::Rename(path("ux0:app/VITASHELL"), path("ux0:app/OTHER")));
+	assert!(name.is_none() && why.contains(text::VITASHELL_STAYS), "{why}");
+	assert!(bench.has("ux0:app/VITASHELL"));
 }
 
 #[test]

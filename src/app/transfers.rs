@@ -14,7 +14,7 @@ use vita_link::VitaPath;
 
 use super::kit::{self, Flow, Glyph, Kind};
 use super::look::{self, board};
-use super::questions::{Doomed, Question};
+use super::questions::{Doomed, Question, There};
 use super::{App, Event, Tab, open};
 use crate::console::files::{Download, Removal};
 use crate::console::{Id, Job, Package, Step, Upload};
@@ -146,6 +146,20 @@ impl Transfers {
 		}
 	}
 
+	/// The console went away, and no answer about it is waited for any more. Whether one was.
+	pub fn forget_questions(&mut self) -> bool {
+		let mut asked = false;
+		for transfer in &mut self.rows {
+			if let Some(Step::Exists(_) | Step::Came(_) | Step::Recount(_) | Step::Unsafe(_) | Step::Ask(_)) =
+				transfer.step
+			{
+				transfer.step = Some(Step::Failed(text::OTHER_CONNECTION.to_owned()));
+				asked = true;
+			}
+		}
+		asked
+	}
+
 	pub fn cancel_all(&self) {
 		for transfer in &self.rows {
 			transfer.cancel.store(true, Ordering::Relaxed);
@@ -165,6 +179,7 @@ impl App {
 	/// Send files and folders to this folder. Without one, it is the one that the Transfers tab names, and a package is
 	/// installed.
 	pub fn receive(&mut self, paths: Vec<PathBuf>, to: Option<VitaPath>) {
+		let create = to.is_none();
 		for path in paths {
 			let package = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("vpk")) && path.is_file();
 			if package && to.is_none() {
@@ -180,7 +195,9 @@ impl App {
 					let upload = Upload {
 						from: path.clone(),
 						folder,
+						create,
 						replace: Vec::new(),
+						only: false,
 						accepted: false,
 					};
 					self.queue(file_name(&path), glyph, Work::Send(upload));
@@ -247,6 +264,22 @@ impl App {
 		self.console.send(job);
 	}
 
+	/// Try a transfer again, on the console that is there now. What the user agreed to before was for one run.
+	fn again(&mut self, id: Id) {
+		let Some(transfer) = self.transfers.get(id) else { return };
+		match &mut transfer.work {
+			Work::Send(upload) => (upload.replace, upload.only, upload.accepted) = (Vec::new(), false, false),
+			Work::Fetch(download, _) => (download.replace, download.only) = (Vec::new(), false),
+			Work::Install(package) => (package.installed, package.findings) = (None, Vec::new()),
+			Work::Delete(removal) => {
+				let paths = removal.paths.clone();
+				self.transfers.rows.retain(|t| t.id != id);
+				return self.ask_to_delete(paths);
+			}
+		}
+		self.start(id);
+	}
+
 	/// The user answered a question about a transfer.
 	pub fn answer(&mut self, id: Id, yes: bool) {
 		let Some(transfer) = self.transfers.get(id) else { return };
@@ -264,14 +297,20 @@ impl App {
 	pub fn replace(&mut self, id: Id, yes: bool) {
 		let Some(transfer) = self.transfers.get(id) else { return };
 		if !yes {
-			return self.step(id, Step::Cancelled);
+			// All others are there.
+			let step = match &transfer.step {
+				Some(Step::Came(paths)) => Step::Done(text::kept(paths.len())),
+				_ => Step::Cancelled,
+			};
+			return self.step(id, step);
 		}
 		if let (
-			Work::Send(Upload { replace, .. }) | Work::Fetch(Download { replace, .. }, _),
-			Some(Step::Exists(paths)),
+			Work::Send(Upload { replace, only, .. }) | Work::Fetch(Download { replace, only, .. }, _),
+			Some(step @ (Step::Exists(paths) | Step::Came(paths))),
 		) = (&mut transfer.work, &transfer.step)
 		{
 			replace.clone_from(paths);
+			*only = matches!(step, Step::Came(_));
 		}
 		self.start(id);
 	}
@@ -280,6 +319,7 @@ impl App {
 		let Some(transfer) = self.transfers.get(id) else { return };
 		let name = transfer.name.clone();
 		let (mut file, mut package, mut opens, mut changed) = (None, None, None, Vec::new());
+		let there = there(&transfer.work, &step);
 		let message = match (&step, &transfer.work) {
 			(Step::Runs(..), _) => None,
 			(Step::Done(more), Work::Send(_)) => Some(format!("{} {more}", text::sent(&name)).trim_end().to_owned()),
@@ -305,8 +345,7 @@ impl App {
 			(Step::Done(more), Work::Delete(_)) => {
 				Some(format!("{} {more}", text::deleted(&name)).trim_end().to_owned())
 			}
-			(Step::Exists(paths), Work::Fetch(..)) => Some(text::exists_here(paths)),
-			(Step::Exists(paths), _) => Some(text::exists(paths)),
+			(Step::Exists(paths) | Step::Came(paths), _) => Some(there.words(paths)),
 			(Step::Recount(_), _) => Some(text::RECOUNT.to_owned()),
 			(Step::Unsafe(_), _) => Some(text::unsafe_programs(&name)),
 			(Step::Ask(_), _) => Some(text::not_installed_yet(&name)),
@@ -323,10 +362,8 @@ impl App {
 			}
 		}
 		match &step {
-			Step::Exists(paths) if self.tab == Tab::Files => {
-				let here = matches!(transfer.work, Work::Fetch(..));
-				let paths = paths.clone();
-				self.ask_to_replace(id, paths, here);
+			Step::Exists(paths) | Step::Came(paths) if self.tab == Tab::Files => {
+				self.ask_to_replace(id, paths.clone(), there);
 			}
 			Step::Recount(tally) => {
 				if let Work::Delete(removal) = &transfer.work {
@@ -467,7 +504,7 @@ impl App {
 					transfer.step = Some(Step::Cancelled);
 				}
 			}
-			Act::Again => self.start(id),
+			Act::Again => self.again(id),
 			Act::Replace => self.replace(id, true),
 			Act::Forget => self.transfers.rows.retain(|t| t.id != id),
 		}
@@ -500,6 +537,13 @@ impl App {
 		let Some(pick) = self.transfers.pick.take_if(|_| !cfg!(test)) else {
 			return;
 		};
+		let number = self.console.known();
+		let about = move |event| Event::About(number, Box::new(event));
+		// The folder that the Transfers tab names is for any console.
+		let picked = move |paths, to: Option<VitaPath>| match to {
+			Some(_) => about(Event::Picked(paths, to)),
+			None => Event::Picked(paths, None),
+		};
 		let dialog = rfd::AsyncFileDialog::new().set_parent(frame);
 		let paths = |files: Option<Vec<rfd::FileHandle>>| -> Vec<PathBuf> {
 			files.into_iter().flatten().map(|f| f.path().to_owned()).collect()
@@ -509,12 +553,12 @@ impl App {
 			Pick::Files(to) => {
 				let chosen = dialog.pick_files();
 				self.tell
-					.run(move || Event::Picked(paths(futures_lite::future::block_on(chosen)), to));
+					.run(move || picked(paths(futures_lite::future::block_on(chosen)), to));
 			}
 			Pick::Folder(to) => {
 				let chosen = dialog.pick_folders();
 				self.tell
-					.run(move || Event::Picked(paths(futures_lite::future::block_on(chosen)), to));
+					.run(move || picked(paths(futures_lite::future::block_on(chosen)), to));
 			}
 			Pick::Package => {
 				let chosen = dialog.add_filter("VPK", &["vpk", "VPK"]).pick_files();
@@ -525,7 +569,7 @@ impl App {
 				let chosen = dialog.pick_folder();
 				self.tell.run(move || {
 					let to = futures_lite::future::block_on(chosen).map(|folder| folder.path().to_owned());
-					Event::Target(from, to)
+					about(Event::Target(from, to))
 				});
 			}
 		}
@@ -533,10 +577,16 @@ impl App {
 }
 
 fn file_name(path: &Path) -> String {
-	path.file_name()
-		.unwrap_or(path.as_os_str())
-		.to_string_lossy()
-		.into_owned()
+	text::name(&path.file_name().unwrap_or(path.as_os_str()).to_string_lossy())
+}
+
+/// Where the files are that a transfer found.
+fn there(work: &Work, step: &Step) -> There {
+	match (step, work) {
+		(Step::Came(_), _) => There::Meanwhile,
+		(_, Work::Fetch(..)) => There::Here,
+		_ => There::OnTheVita,
+	}
 }
 
 /// The window library does not take files that are dropped under Wayland.
@@ -594,10 +644,9 @@ fn row(ui: &mut Ui, transfer: &Transfer) -> Option<Act> {
 						}));
 					}
 					Some(Step::Done(more)) => drop(ui.label(dim(format!("{} {more}", text::DONE)))),
-					Some(Step::Exists(paths)) => drop(ui.label(match transfer.work {
-						Work::Fetch(..) => text::exists_here(paths),
-						_ => text::exists(paths),
-					})),
+					Some(step @ (Step::Exists(paths) | Step::Came(paths))) => {
+						ui.label(there(&transfer.work, step).words(paths));
+					}
 					Some(Step::Recount(_)) => drop(ui.label(text::RECOUNT)),
 					Some(Step::Unsafe(_)) => drop(ui.label(text::unsafe_programs(name))),
 					Some(Step::Ask(_)) => drop(ui.label(text::not_installed_yet(name))),
@@ -615,7 +664,7 @@ fn row(ui: &mut Ui, transfer: &Transfer) -> Option<Act> {
 			},
 			|ui| match &transfer.step {
 				None | Some(Step::Runs(..)) => offer(ui, Kind::Plain, text::CANCEL, Act::Cancel),
-				Some(Step::Exists(paths)) => {
+				Some(Step::Exists(paths) | Step::Came(paths)) => {
 					offer(ui, Kind::Plain, text::SKIP, Act::Forget);
 					offer(ui, Kind::Gold, &text::replace(paths.len()), Act::Replace);
 				}

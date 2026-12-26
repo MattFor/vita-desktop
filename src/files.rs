@@ -429,12 +429,14 @@ impl Folder {
 		}
 	}
 
-	/// Choose the entry with this name, as after it was created or renamed.
-	pub fn select(&mut self, name: &str) {
+	/// Choose the entry with this name, as after it was created or renamed. `false` when it does not show.
+	pub fn select(&mut self, name: &str) -> bool {
 		let same = |i: &&usize| self.items[**i].folded == name.to_lowercase();
-		if let Some(i) = self.shown.iter().find(same).copied() {
+		let found = self.shown.iter().find(same).copied();
+		if let Some(i) = found {
 			self.pick(i, Pick::One);
 		}
+		found.is_some()
 	}
 
 	/// Why the chosen entries cannot be renamed or deleted.
@@ -657,7 +659,7 @@ pub struct Tally {
 	pub files: usize,
 	pub folders: usize,
 	pub bytes: u64,
-	/// Changes with every path and size, in whatever order they come.
+	/// Changes with every path, size and time, in whatever order they come.
 	print: u64,
 }
 
@@ -670,7 +672,7 @@ impl Tally {
 			self.bytes = self.bytes.saturating_add(entry.size);
 		}
 		let mut hash = DefaultHasher::new();
-		(path, entry.is_dir, entry.size).hash(&mut hash);
+		(path, entry.is_dir, entry.size, entry.modified).hash(&mut hash);
 		self.print = self.print.wrapping_add(hash.finish());
 	}
 

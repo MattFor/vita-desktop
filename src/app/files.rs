@@ -181,17 +181,25 @@ impl Files {
 
 	/// The console went away, and the next one can be another one. The place stays.
 	pub fn forget(&mut self) {
-		self.folder = None;
-		self.failed = None;
+		self.close();
 		self.asked = None;
 		self.again = None;
 		self.places = None;
-		self.rename = None;
 		self.seen = Cache::new(KEPT);
 		self.wanted.clear();
 		self.unnamed.clear();
+		(self.fresh, self.choose) = (None, None);
+	}
+
+	/// The list is not on the window any more, with everything that aims at it.
+	fn close(&mut self) {
+		self.folder = None;
+		self.failed = None;
+		self.rename = None;
 		self.count = None;
 		self.dropped = None;
+		self.targets.clear();
+		self.band = None;
 	}
 
 	/// The console is there with these partitions.
@@ -351,7 +359,7 @@ impl App {
 			Do::Reload => {
 				let path = self.files.history.path().clone();
 				self.files.seen.forget(&path);
-				self.files.count = None;
+				self.stop_count();
 				self.console.send(Job::Places);
 				self.list_files();
 			}
@@ -369,10 +377,14 @@ impl App {
 				let to = self.files.history.path().clone();
 				self.transfers.pick(Pick::Folder(Some(to)));
 			}
-			Do::New => self.new_folder(),
+			Do::New => {
+				// The new one has to be on the window to get its name.
+				self.filter(String::new());
+				self.new_folder();
+			}
 			Do::Rename => self.files.start_rename(),
 			Do::Delete => {
-				self.files.count = None;
+				self.stop_count();
 				self.ask_to_delete(self.files.chosen_paths());
 			}
 			Do::Install => self.fetch_copy(After::Install),
@@ -437,16 +449,19 @@ impl App {
 		self.arrive();
 	}
 
+	/// Nobody waits for the count any more.
+	fn stop_count(&mut self) {
+		if self.files.count.take().is_some_and(|count| count.result.is_none()) {
+			self.console.count(Vec::new());
+		}
+	}
+
 	/// Another folder is open now.
 	fn arrive(&mut self) {
+		self.stop_count();
 		let files = &mut self.files;
-		files.folder = None;
-		files.failed = None;
-		files.rename = None;
+		files.close();
 		files.typed = None;
-		files.count = None;
-		files.band = None;
-		files.dropped = None;
 		files.filter.clear();
 		files.choose = files.history.name().map(|name| (name.to_owned(), false));
 		files.focus = true;
@@ -489,8 +504,7 @@ impl App {
 				files.again = busy.then(|| Instant::now() + AGAIN);
 				// What is on the window stays true while another program is busy.
 				if !busy || files.folder.is_none() {
-					files.folder = None;
-					files.rename = None;
+					files.close();
 					files.failed = Some(why);
 				}
 				return;
@@ -512,8 +526,9 @@ impl App {
 		// The entry with the name that is being typed is gone.
 		let there = |rename: &Rename| folder.items.iter().any(|item| item.name == rename.from);
 		files.rename = files.rename.take().filter(there);
-		if let Some((name, rename)) = files.choose.take() {
-			folder.select(&name);
+		if let Some((name, rename)) = files.choose.take()
+			&& folder.select(&name)
+		{
 			files.scroll = true;
 			if rename {
 				files.start_rename();
@@ -529,7 +544,7 @@ impl App {
 			for path in paths {
 				self.files.seen.forget(path);
 			}
-			self.files.count = None;
+			self.stop_count();
 			self.list_files();
 		}
 	}
@@ -619,6 +634,7 @@ impl App {
 					from: vec![(path, name)],
 					to,
 					replace: Vec::new(),
+					only: false,
 				};
 				self.queue(label, glyph, Work::Fetch(download, after));
 			}
@@ -633,6 +649,7 @@ impl App {
 			from,
 			to,
 			replace: Vec::new(),
+			only: false,
 		};
 		self.queue(names, Glyph::Fetch, Work::Fetch(download, After::Keep));
 	}

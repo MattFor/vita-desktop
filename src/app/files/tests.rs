@@ -2,15 +2,19 @@
 
 use std::fs;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use eframe::egui::{MouseWheelSource, MouseWheelUnit, TouchPhase, vec2};
 use egui_kittest::kittest::{NodeT, Queryable};
+use vita_link::sim::State;
 use vita_link::{Entry, Error};
 
 use super::*;
+use crate::app::Tab;
 use crate::app::tests::Window;
+use crate::console::Report;
+use crate::console::files::Look;
 use crate::console::files::tests::{Happens, moody};
 use crate::demo::{MANY, PHOTO};
 
@@ -498,6 +502,173 @@ fn a_new_folder_takes_its_name_at_once() {
 }
 
 #[test]
+fn a_new_folder_shows_behind_a_filter() {
+	let mut window = Window::at("playing", "ux0:data");
+	window.write("mar");
+	window.key(Key::ArrowDown);
+	assert_eq!(
+		(window.shown(), window.chosen()),
+		(vec!["marbles".to_owned()], vec!["marbles".to_owned()])
+	);
+	window.click(text::NEW_FOLDER);
+	window.wait_for(text::NEW_NAME);
+	window.press(Modifiers::COMMAND, Key::A);
+	window.write("maps");
+	window.key(Key::Enter);
+	window.says("New folder is now maps.");
+	assert!(window.read_file("ux0:data/marbles/scores.bin").is_some());
+
+	// A filter that comes while the folder is created: no other entry gets the field for the name.
+	window.until("the list has it", |w| w.shown().contains(&"maps".to_owned()));
+	window.choose("marbles");
+	let files = &mut window.harness.state_mut().files;
+	files.choose = Some(("New folder".into(), true));
+	files.folder.as_mut().unwrap().filter("mar");
+	window.key(Key::F5);
+	window.listed();
+	assert!(window.files().rename.is_none(), "{:?}", window.chosen());
+}
+
+#[test]
+fn a_drop_never_goes_to_a_list_that_is_gone() {
+	let held = Arc::new(AtomicBool::new(false));
+	let hold = held.clone();
+	let mut window = Window::moody("ux0:data", move |request, path| {
+		while request == "list" && path == "ux0:data/packages" && hold.load(Ordering::Relaxed) {
+			thread::sleep(Duration::from_millis(5));
+		}
+		Ok(())
+	});
+	let old = pos(&window, "marbles, Folder");
+	held.store(true, Ordering::Relaxed);
+	window.harness.state_mut().go(p("ux0:data/packages"));
+	window.wait_for(text::READS_FOLDER);
+	window.drop_at("in.txt", Some(old));
+	held.store(false, Ordering::Relaxed);
+	window.says("in.txt was sent.");
+	assert!(window.read_file("ux0:data/marbles/in.txt").is_none());
+	assert_eq!(window.read_file("ux0:data/packages/in.txt").unwrap(), b"dropped");
+}
+
+/// A window on console A, which console B replaces as soon as the flag is set. Both have the same save file.
+fn replaced() -> (Window, State, Arc<AtomicBool>) {
+	let (b, gone) = (State::new(), Arc::new(AtomicBool::new(false)));
+	let (second, pulled) = (b.clone(), gone.clone());
+	let mut window = Window::with("playing", |backend, a| {
+		for state in [&a, &second] {
+			state.lock().write("ux0:data/game.srm", b"a save".to_vec()).unwrap();
+		}
+		backend.connect = Box::new(move |_| {
+			if pulled.load(Ordering::Relaxed) {
+				return Ok(Box::new(moody(&second, |_, _| Ok(()))));
+			}
+			let pulled = pulled.clone();
+			Ok(Box::new(moody(&a, move |_, _| match pulled.load(Ordering::Relaxed) {
+				true => Err(Error::Disconnected("the cable".into())),
+				false => Ok(()),
+			})))
+		});
+	});
+	window.open("ux0:data");
+	(window, b, gone)
+}
+
+impl Window {
+	/// Until the next console is there.
+	fn next(&mut self, gone: &AtomicBool) {
+		gone.store(true, Ordering::Relaxed);
+		self.harness.state().console.look(false);
+		self.until("the console is gone", |w| w.harness.state().facts.info().is_none());
+		self.harness.state().console.look(false);
+		self.connected();
+	}
+}
+
+#[test]
+fn a_question_goes_away_with_its_console() {
+	let (mut window, b, gone) = replaced();
+	window.choose("game.srm");
+	window.key(Key::Delete);
+	window.wait_for("1 file, 1 kB go from the Vita.");
+	window.next(&gone);
+	window.harness.step();
+	assert!(!window.shows("Delete game.srm?") && window.harness.state().questions.is_empty());
+	assert_eq!(window.message(), text::OTHER_CONNECTION);
+	assert!(window.read_file("ux0:data/game.srm").is_some() && b.lock().get("ux0:data/game.srm").is_ok());
+}
+
+#[test]
+fn a_transfer_that_waits_for_an_answer_stops_with_its_console() {
+	let (mut window, b, gone) = replaced();
+	let file = window.dir.path().join("game.srm");
+	fs::write(&file, "from here").unwrap();
+	window.harness.state_mut().open_tab(Tab::Transfers);
+	window.tell(Event::Picked(vec![file.clone()], Some(p("ux0:data"))));
+	window.wait_for("exists on the Vita already");
+	// These dialogs are open meanwhile.
+	let number = window.harness.state().console.known();
+	window.next(&gone);
+	window.harness.step();
+	assert!(
+		!window.shows(&text::replace(1)),
+		"the answer would go to the next console"
+	);
+	assert!(window.shows(text::OTHER_CONNECTION));
+	let other = window.dir.path().join("other.bin");
+	fs::write(&other, "one").unwrap();
+	let from = vec![(p("ux0:data/game.srm"), "game.srm".to_owned())];
+	let out = window.dir.path().join("out");
+	for event in [
+		Event::Picked(vec![other], Some(p("ux0:data"))),
+		Event::Target(from, Some(out)),
+	] {
+		window.harness.state_mut().message.text.clear();
+		window.tell(Event::About(number, Box::new(event)));
+		assert_eq!(window.message(), text::OTHER_CONNECTION);
+	}
+	assert!(!window.harness.state().transfers.unfinished());
+	// Again is about the console that is there, and it asks.
+	window.click(text::TRY_AGAIN);
+	window.wait_for("exists on the Vita already");
+	assert_eq!(b.lock().read("ux0:data/game.srm").unwrap(), b"a save");
+	window.click(&text::replace(1));
+	window.says("game.srm was sent.");
+	assert_eq!(b.lock().read("ux0:data/game.srm").unwrap(), b"from here");
+	assert_eq!(window.read_file("ux0:data/game.srm").unwrap(), b"a save");
+}
+
+#[test]
+fn a_late_answer_changes_nothing() {
+	let (mut window, _, gone) = replaced();
+	let old = window.harness.state().console.known();
+	window.next(&gone);
+	window.listed();
+	let app = window.harness.state_mut();
+	let want = Want {
+		path: p("ux0:data/game.srm"),
+		size: 6,
+		modified: None,
+		large: true,
+	};
+	app.report(Report::Seen(old, want.clone(), Look::default()));
+	assert!(!app.files.seen.has(&want), "a look into a file of the last console");
+	app.report(Report::Seen(app.console.known(), want.clone(), Look::default()));
+	assert!(app.files.seen.has(&want));
+
+	// Nobody waits for this listing, and for this error of one.
+	let shown = window.shown();
+	let app = window.harness.state_mut();
+	let ticket = app.console.list(p("ux0:data"));
+	let asked = Some((ticket, Instant::now()));
+	app.files.asked = asked;
+	app.report(Report::Listed(ticket - 1, Ok(Vec::new())));
+	assert_eq!(app.files.asked, asked);
+	app.report(Report::Listed(ticket - 1, Err(NotListed::Missing)));
+	assert!(app.files.failed.is_none());
+	assert_eq!(window.shown(), shown);
+}
+
+#[test]
 fn deletes_only_after_the_question_and_only_what_was_counted() {
 	let mut window = Window::at("playing", "ux0:data");
 	window.choose("marbles");
@@ -635,6 +806,85 @@ fn copies_to_the_computer_and_replaces_only_after_a_question() {
 	assert!(matches!(picked, Some(Pick::Target(from)) if from.len() == 1));
 	window.tell(Event::Target(Vec::new(), None));
 	assert!(!window.harness.state().transfers.unfinished());
+}
+
+#[test]
+fn try_again_asks_again() {
+	let broken = Arc::new(AtomicBool::new(false));
+	let now = broken.clone();
+	let mut window = Window::moody("ux0:data/marbles", move |request, path| {
+		let fails = matches!(request, "get" | "remove") && path.ends_with("settings.ini");
+		match fails && now.load(Ordering::Relaxed) {
+			true => Err(Error::Refused("0x80010005".into())),
+			false => Ok(()),
+		}
+	});
+	let to = window.dir.path().join("out");
+	fs::create_dir(&to).unwrap();
+	fs::write(to.join("settings.ini"), b"old copy").unwrap();
+	window.choose("settings.ini");
+	window.copy_to(&to);
+	window.wait_for("Replace settings.ini?");
+	broken.store(true, Ordering::Relaxed);
+	window.click(text::REPLACE_NOW);
+	window.says("The Vita refused");
+	// The answer was for that run. This file is another one.
+	broken.store(false, Ordering::Relaxed);
+	fs::write(to.join("settings.ini"), b"a day of work").unwrap();
+	window.harness.state_mut().open_tab(Tab::Transfers);
+	window.wait_for(text::TRY_AGAIN);
+	window.harness.run_steps(2);
+	window.click(text::TRY_AGAIN);
+	window.wait_for("exists on this computer already");
+	assert_eq!(fs::read(to.join("settings.ini")).unwrap(), b"a day of work");
+	window.click(text::SKIP);
+
+	window.open("ux0:data/marbles");
+	window.choose("settings.ini");
+	broken.store(true, Ordering::Relaxed);
+	window.key(Key::Delete);
+	window.wait_for("1 file, 1 kB go from the Vita.");
+	window.click(text::DELETE_NOW);
+	window.says("The Vita refused");
+	broken.store(false, Ordering::Relaxed);
+	window.harness.state_mut().open_tab(Tab::Transfers);
+	window.wait_for(text::TRY_AGAIN);
+	window.harness.run_steps(2);
+	window.click(text::TRY_AGAIN);
+	window.wait_for("Delete settings.ini?");
+	window.wait_for("1 file, 1 kB go from the Vita.");
+	assert!(window.read_file("ux0:data/marbles/settings.ini").is_some());
+	window.click(text::DELETE_NOW);
+	window.says("settings.ini was deleted.");
+}
+
+#[test]
+fn a_file_that_comes_during_the_copy_gets_its_own_question() {
+	let (out, comes) = (tempfile::tempdir().unwrap(), Arc::new(AtomicBool::new(false)));
+	let (late, now) = (out.path().join("settings.ini"), comes.clone());
+	let file = late.clone();
+	let mut window = Window::moody("ux0:data/marbles", move |request, path| {
+		if request == "get" && path.ends_with("settings.ini") && now.swap(false, Ordering::Relaxed) {
+			fs::write(&file, "mine").unwrap();
+		}
+		Ok(())
+	});
+	window.press(Modifiers::COMMAND, Key::A);
+	for replaces in [false, true] {
+		comes.store(true, Ordering::Relaxed);
+		window.copy_to(out.path());
+		window.wait_for("Replace settings.ini?");
+		assert!(window.shows("settings.ini appeared during the transfer and was not replaced."));
+		assert_eq!(fs::read(&late).unwrap(), b"mine");
+		assert!(out.path().join("scores.bin").exists());
+		window.click(if replaces { text::REPLACE_NOW } else { text::CANCEL });
+		window.says("was copied to");
+		assert_eq!(window.message().contains("1 file was not replaced."), !replaces);
+		assert_eq!(fs::read(&late).unwrap().starts_with(b"[sound]"), replaces);
+		for file in ["settings.ini", "scores.bin"] {
+			fs::remove_file(out.path().join(file)).unwrap();
+		}
+	}
 }
 
 #[test]
@@ -792,6 +1042,70 @@ fn counts_a_folder_when_asked() {
 }
 
 #[test]
+fn a_count_ends_when_nobody_waits_for_it() {
+	const FOLDERS: usize = 150;
+	let lists = Arc::new(AtomicUsize::new(0));
+	let count = lists.clone();
+	let mut window = Window::with("playing", |backend, vita| {
+		{
+			let mut console = vita.lock();
+			console.mkdir("ux0:data/deep").unwrap();
+			(0..FOLDERS).for_each(|n| console.mkdir(&format!("ux0:data/deep/{n}")).unwrap());
+		}
+		backend.connect = Box::new(move |_| {
+			let count = count.clone();
+			Ok(Box::new(moody(&vita, move |request, path| {
+				if request == "list" && path.starts_with("ux0:data/deep/") {
+					count.fetch_add(1, Ordering::Relaxed);
+					thread::sleep(Duration::from_millis(20));
+				}
+				Ok(())
+			})))
+		});
+	});
+	let steps: [(&str, fn(&mut Window)); 3] = [
+		("another folder", |w| w.harness.state_mut().go(p("ux0:music"))),
+		("a reload", |w| w.key(Key::F5)),
+		("a change", |w| {
+			w.harness.state_mut().files_changed(&[p("ux0:data/new")])
+		}),
+	];
+	for (what, leave) in steps {
+		window.open("ux0:data");
+		window.choose("deep");
+		lists.store(0, Ordering::Relaxed);
+		window.click(text::COUNT);
+		window.until("it counts", |_| lists.load(Ordering::Relaxed) > 3);
+		leave(&mut window);
+		window.listed();
+		assert!(window.files().count.is_none());
+		// The next job comes after a count.
+		let next = format!("ux0:music/after {what}");
+		window.harness.state().console.send(Job::Folder(p(&next)));
+		window.until("the job is done", |w| w.vita.lock().get(&next).is_ok());
+		let lists = lists.load(Ordering::Relaxed);
+		assert!(lists < FOLDERS / 2, "{what}: {lists}");
+	}
+}
+
+#[test]
+fn the_first_question_does_not_stop_the_count_of_the_second() {
+	let mut window = Window::at("playing", "ux0:data");
+	for name in ["marbles", "levels"] {
+		window
+			.harness
+			.state_mut()
+			.ask_to_delete(vec![p(&format!("ux0:data/{name}"))]);
+	}
+	window.wait_for("2 files in 1 folder");
+	window.click(text::CANCEL);
+	window.wait_for("Delete levels?");
+	window.wait_for("5\u{A0}000 files in 1 folder");
+	window.click(text::CANCEL);
+	window.until("no question", |w| w.harness.state().questions.is_empty());
+}
+
+#[test]
 fn the_menu_opens_by_the_keyboard() {
 	let mut window = Window::at("playing", "ux0:data");
 	window.choose("notes");
@@ -844,6 +1158,26 @@ fn a_console_that_goes_away_leaves_a_sentence() {
 	window.until("it is back", |w| w.files().folder.is_some());
 	assert_eq!(window.files().path(), "ux0:data/marbles");
 	assert_eq!(window.shown(), ["scores.bin", "settings.ini"]);
+}
+
+/// A change of capitals is two renames. When the cable goes between them, only the driver knows the name.
+#[test]
+fn a_lost_console_tells_the_name_that_a_folder_has_now() {
+	let mut window = Window::moody("ux0:data", |request, path| match (request, path) {
+		("rename", "ux0:data/marbles") => {
+			let note = "the cable; if ux0:data/Marbles is missing now, its old copy is ux0:data/marbles.vita-old";
+			Err(Error::Disconnected(note.into()))
+		}
+		_ => Ok(()),
+	});
+	window.choose("marbles");
+	window.key(Key::F2);
+	window.harness.step();
+	window.press(Modifiers::COMMAND, Key::A);
+	window.write("Marbles");
+	window.key(Key::Enter);
+	window.says("its old copy is ux0:data/marbles.vita-old");
+	assert!(window.message().contains("The connection to the Vita broke."));
 }
 
 #[test]
@@ -917,6 +1251,111 @@ fn a_transfer_shows_why_the_folder_waits() {
 	});
 	window.harness.state().transfers.cancel_all();
 	window.wait_for("next time.txt, Text");
+}
+
+#[test]
+fn a_file_that_was_not_read_is_tried_again_and_then_says_so() {
+	let (reads, works) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicBool::new(true)));
+	let (count, now) = (reads.clone(), works.clone());
+	let mut window = Window::moody("ux0:data/notes", move |request, path| {
+		if request == "get" && path.contains("next time") {
+			let first = count.fetch_add(1, Ordering::Relaxed) == 0;
+			if first || !now.load(Ordering::Relaxed) {
+				return Err(Error::Timeout("a lost answer".into()));
+			}
+		}
+		Ok(())
+	});
+	window.choose("next time.txt");
+	window.until("the text", |w| {
+		!w.shows(text::READS_FILE) && reads.load(Ordering::Relaxed) == 2
+	});
+	assert!(!window.shows(text::FILE_NOT_READ));
+	works.store(false, Ordering::Relaxed);
+	window.key(Key::F5);
+	window.listed();
+	window
+		.vita
+		.lock()
+		.write("ux0:data/notes/next time.txt", b"another text".to_vec())
+		.unwrap();
+	window.key(Key::F5);
+	window.listed();
+	window.wait_for(text::FILE_NOT_READ);
+	assert!(!window.shows(text::READS_FILE));
+}
+
+/// A package in which every file is damaged: one finding for each.
+pub fn damaged(files: usize) -> Vec<u8> {
+	let mut out = Vec::new();
+	let mut zip = rawzip::ZipArchiveWriter::new(&mut out);
+	for i in 0..files {
+		let (mut entry, config) = zip.new_file(&format!("a{i}")).start().unwrap();
+		let mut writer = config.wrap(&mut entry);
+		std::io::Write::write_all(&mut writer, b"QZQZQ").unwrap();
+		let (_, done) = writer.finish().unwrap();
+		entry.finish(done).unwrap();
+	}
+	zip.finish().unwrap();
+	for i in 0..out.len().saturating_sub(5) {
+		if &out[i..i + 5] == b"QZQZQ" {
+			out[i] = b'R';
+		}
+	}
+	out
+}
+
+#[test]
+fn a_package_with_very_many_findings_shows_the_first_ones() {
+	let mut window = Window::with("playing", |_, vita| {
+		let mut console = vita.lock();
+		console.write("ux0:data/evil.vpk", damaged(3000)).unwrap();
+	});
+	window.open("ux0:data");
+	window.choose("evil.vpk");
+	window.wait_for("2\u{A0}902 more");
+	let findings = window.texts().iter().filter(|text| text.contains("damaged")).count();
+	assert!((90..110).contains(&findings), "{findings}");
+	window.click(text::INSTALL_HERE);
+	window.until("the question", |w| !w.harness.state().questions.is_empty());
+	window.harness.step();
+	assert_eq!(window.harness.query_all_by_label_contains("2\u{A0}902 more").count(), 2);
+}
+
+#[test]
+fn a_transfer_shows_no_raw_name() {
+	let held = Arc::new(AtomicBool::new(false));
+	let hold = held.clone();
+	let mut window = Window::moody("ux0:data/notes", move |request, path| {
+		while request == "get" && path.contains("gnp") && hold.load(Ordering::Relaxed) {
+			thread::sleep(Duration::from_millis(5));
+		}
+		Ok(())
+	});
+	let to = window.dir.path().join("out");
+	fs::create_dir(&to).unwrap();
+	window.choose("photo\u{202E}gnp.exe");
+	window.until("the preview", |w| {
+		w.files().preview_want().is_none_or(|want| w.files().seen.has(&want))
+	});
+	held.store(true, Ordering::Relaxed);
+	window.copy_to(&to);
+	window.harness.state_mut().open_tab(Tab::Transfers);
+	window.wait_for("4 kB: ux0:data/notes/photo\u{FFFD}gnp.exe");
+	let raw = |w: &Window| w.texts().iter().any(|text| text.contains('\u{202E}'));
+	assert!(!raw(&window));
+	held.store(false, Ordering::Relaxed);
+	window.says("was copied to");
+
+	// A file of this computer, in its row, in the question and in the message.
+	let file = window.dir.path().join("photo\u{202E}gnp.exe");
+	fs::write(&file, "one").unwrap();
+	for _ in 0..2 {
+		window.tell(Event::Picked(vec![file.clone()], Some(p("ux0:data"))));
+	}
+	window.says("exists on the Vita already");
+	window.harness.step();
+	assert!(!raw(&window) && !window.message().contains('\u{202E}'));
 }
 
 #[test]
