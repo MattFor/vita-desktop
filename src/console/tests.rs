@@ -209,79 +209,13 @@ fn done() -> Step {
 	Step::Done(String::new())
 }
 
-fn put(data: &mut [u8], at: usize, value: &[u8]) {
-	data[at..at + value.len()].copy_from_slice(value);
-}
-
-/// A program that imports one function by number from a library. Only what the check reads is there.
-pub fn module(library: &str, function: u32) -> Vec<u8> {
-	const BASE: u32 = 0x8100_0000;
-	const TABLE: usize = 0x80;
-	const ROW: usize = 0x34;
-	let mut code = vec![0; 0x200];
-	put(&mut code, 0x10 + 44, &(TABLE as u32).to_le_bytes());
-	put(&mut code, 0x10 + 48, &((TABLE + ROW) as u32).to_le_bytes());
-	code[TABLE] = ROW as u8;
-	put(&mut code, TABLE + 6, &1_u16.to_le_bytes());
-	put(&mut code, TABLE + 20, &(BASE + 0x100).to_le_bytes());
-	put(&mut code, TABLE + 28, &(BASE + 0x180).to_le_bytes());
-	put(&mut code, 0x100, library.as_bytes());
-	put(&mut code, 0x180, &function.to_le_bytes());
-
-	let mut out = vec![0; 0x1000];
-	put(&mut out, 0, b"SCE\0\x03\0\0\0");
-	let (elf, programs, segments, info) = (0xA0_usize, 0xE0_usize, 0x120_usize, 0x80_usize);
-	let numbers: [(usize, u64); 9] = [
-		(0x38, info as u64),
-		(0x40, elf as u64),
-		(0x48, programs as u64),
-		(0x58, segments as u64),
-		(info, 0x2F00_0000_0000_0002),
-		(segments, 0x1000),
-		(segments + 8, code.len() as u64),
-		(segments + 16, 1),
-		(segments + 24, 2),
-	];
-	for (at, value) in numbers {
-		put(&mut out, at, &value.to_le_bytes());
-	}
-	put(&mut out, elf, b"\x7FELF\x01\x01\x01");
-	put(&mut out, elf + 16, &0xFE04_u16.to_le_bytes());
-	put(&mut out, elf + 24, &0x10_u32.to_le_bytes());
-	put(&mut out, elf + 28, &0x34_u32.to_le_bytes());
-	put(&mut out, elf + 42, &32_u16.to_le_bytes());
-	put(&mut out, elf + 44, &1_u16.to_le_bytes());
-	for (i, value) in [1, 0x1000, BASE, 0, code.len() as u32, code.len() as u32, 5, 0x10]
-		.iter()
-		.enumerate()
-	{
-		put(&mut out, programs + 4 * i, &value.to_le_bytes());
-	}
-	out.extend(code);
-	out
-}
-
 /// `vshIoMount`, as `vita-formats` knows it.
 pub const MOUNT: u32 = 0x3C52_2C35;
 
 /// A package with this program.
 pub fn package(dir: &Path, id: &str, version: &str, eboot: &[u8]) -> PathBuf {
 	let path = dir.join(format!("{id}-{version}.vpk"));
-	let mut archive = rawzip::ZipArchiveWriter::new(File::create(&path).unwrap());
-	let sfo = demo::sfo(&[("APP_VER", version), ("TITLE", "A Game"), ("TITLE_ID", id)]);
-	let files = [
-		("eboot.bin", eboot.to_vec()),
-		("sce_sys/param.sfo", sfo),
-		("sce_sys/icon0.png", demo::icon(1)),
-	];
-	for (name, data) in files {
-		let (mut entry, config) = archive.new_file(name).start().unwrap();
-		let mut writer = config.wrap(&mut entry);
-		writer.write_all(&data).unwrap();
-		let (_, descriptor) = writer.finish().unwrap();
-		entry.finish(descriptor).unwrap();
-	}
-	archive.finish().unwrap();
+	fs::write(&path, demo::package(id, "A Game", version, eboot)).unwrap();
 	path
 }
 
@@ -335,7 +269,7 @@ fn a_program_that_can_brick_the_console_is_never_sent() {
 	fs::create_dir_all(folder.join("deep")).unwrap();
 	fs::write(folder.join("readme.txt"), "text").unwrap();
 	let bad = folder.join("deep/eboot.bin");
-	fs::write(&bad, module("SceVshBridge", MOUNT)).unwrap();
+	fs::write(&bad, demo::module("SceVshBridge", MOUNT)).unwrap();
 	// Alone, in a folder, into an installed application, and also when the user agreed to everything.
 	for from in [&bad, &folder] {
 		for accepted in [false, true] {
@@ -354,7 +288,9 @@ fn a_program_that_can_brick_the_console_is_never_sent() {
 			);
 		}
 	}
-	assert!(!bench.has("ux0:app/DEMO00001/eboot.bin") && !bench.has("ux0:app/DEMO00001/patch"));
+	let bad = fs::read(&bad).unwrap();
+	assert!(bench.vita.lock().read("ux0:app/DEMO00001/eboot.bin").unwrap() != bad);
+	assert!(!bench.has("ux0:app/DEMO00001/patch"));
 }
 
 #[test]
@@ -362,7 +298,7 @@ fn an_unsafe_program_is_sent_only_after_a_question() {
 	let bench = Bench::new();
 	let dir = tempfile::tempdir().unwrap();
 	let plugin = dir.path().join("plugin.suprx");
-	fs::write(&plugin, module("ScePromoterUtil", 1)).unwrap();
+	fs::write(&plugin, demo::module("ScePromoterUtil", 1)).unwrap();
 	let step = bench.send(upload(&plugin));
 	assert!(
 		matches!(&step, Step::Unsafe(f) if f.len() == 1 && f[0].text.contains("plugin.suprx")),
@@ -377,7 +313,7 @@ fn an_unsafe_program_is_sent_only_after_a_question() {
 	assert!(bench.has("ux0:data/from_pc/plugin.suprx"));
 	// An ordinary program raises no question.
 	let plain = dir.path().join("plain.suprx");
-	fs::write(&plain, module("SceLibKernel", 1)).unwrap();
+	fs::write(&plain, demo::module("SceLibKernel", 1)).unwrap();
 	assert_eq!(bench.send(upload(&plain)), done());
 }
 
@@ -485,7 +421,7 @@ fn inspects_a_package_and_installs_it() {
 	let bench = Bench::new();
 	let dir = tempfile::tempdir().unwrap();
 	let inspect = |path: &Path| bench.inspect(path).unwrap();
-	let plain = module("SceLibKernel", 1);
+	let plain = demo::module("SceLibKernel", 1);
 	let first = package(dir.path(), "GAME00001", "01.00", &plain);
 	let seen = inspect(&first);
 	assert_eq!((seen.name.as_str(), seen.id.as_str()), ("A Game", "GAME00001"));
@@ -496,7 +432,7 @@ fn inspects_a_package_and_installs_it() {
 	assert_eq!(inspect(&second).installed.as_deref(), Some("01.00"));
 
 	// Even a job that nobody should send is refused.
-	let bad = package(dir.path(), "BAD000001", "01.00", &module("SceVshBridge", MOUNT));
+	let bad = package(dir.path(), "BAD000001", "01.00", &demo::module("SceVshBridge", MOUNT));
 	let bad = inspect(&bad);
 	assert_eq!(bad.level(), Some(Level::Danger));
 	assert!(matches!(bench.install(bad), Step::Failed(why) if why.contains("brick")));
@@ -518,7 +454,7 @@ fn installs_only_what_the_user_saw() {
 		let sfo = read_sfo(demo::device(&bench.vita, Link::Usb, |_, reply| reply).as_mut(), &app);
 		sfo.unwrap().unwrap().version().unwrap().to_owned()
 	};
-	let path = package(dir.path(), "DEMO00001", "00.01", &module("SceLibKernel", 1));
+	let path = package(dir.path(), "DEMO00001", "00.01", &demo::module("SceLibKernel", 1));
 	let seen = bench.inspect(&path).unwrap();
 	assert_eq!(seen.installed.as_deref(), Some("01.02"));
 	// Nobody was asked: the console was away when the package was looked at.
@@ -537,7 +473,7 @@ fn installs_only_what_the_user_saw() {
 	assert!(!bench.commands().contains("destroy") && !bench.commands().contains("kill"));
 	// The file changed since.
 	fs::copy(
-		package(dir.path(), "DEMO00001", "00.02", &module("ScePromoterUtil", 1)),
+		package(dir.path(), "DEMO00001", "00.02", &demo::module("ScePromoterUtil", 1)),
 		&path,
 	)
 	.unwrap();
@@ -553,7 +489,7 @@ fn installs_only_what_the_user_saw() {
 fn a_package_is_not_called_new_while_nobody_can_look() {
 	let (bench, busy) = shared();
 	let dir = tempfile::tempdir().unwrap();
-	let path = package(dir.path(), "DEMO00001", "00.01", &module("SceLibKernel", 1));
+	let path = package(dir.path(), "DEMO00001", "00.01", &demo::module("SceLibKernel", 1));
 	busy.store(true, Ordering::Relaxed);
 	let why = bench.inspect(&path).unwrap_err();
 	assert!(why.contains("another program"), "{why}");
@@ -565,7 +501,7 @@ fn a_package_is_checked_under_any_name_and_in_a_folder() {
 	let dir = tempfile::tempdir().unwrap();
 	let folder = dir.path().join("downloads");
 	fs::create_dir(&folder).unwrap();
-	let bad = package(&folder, "BAD000001", "01.00", &module("SceVshBridge", MOUNT));
+	let bad = package(&folder, "BAD000001", "01.00", &demo::module("SceVshBridge", MOUNT));
 	let zip = dir.path().join("game.zip");
 	fs::copy(&bad, &zip).unwrap();
 	for from in [&folder, &zip] {
@@ -906,7 +842,7 @@ fn lists_only_the_folder_that_somebody_waits_for() {
 	assert_eq!(bench.list("ux0:app"), Err(NotListed::Busy));
 	busy.store(false, Ordering::Relaxed);
 	let tickets = ["ux0:app", "ux0:data", "ur0:tai"].map(|path| bench.console.list(path.parse().unwrap()));
-	assert_eq!(bench.listed(tickets[2]).unwrap(), ["config.txt"]);
+	assert!(bench.listed(tickets[2]).unwrap().contains(&"config.txt".to_owned()));
 	// The first one may have been on its way already.
 	assert!(!bench.reports.try_iter().any(|r| matches!(r, Report::Listed(..))));
 }

@@ -19,7 +19,7 @@ use vita_formats::{Finding, Level, Sfo, Vpk};
 use vita_link::command::{Button, Input, Panel, UsbMode};
 use vita_link::{Cancel, Command, Error, Link, Progress, TitleId, Vita, VitaPath, WriteOptions, ops};
 
-use crate::files::{Area, Item, Kind, Tally, Want};
+use crate::files::{Area, Item, Kind, Tally, Want, locked};
 use crate::input::{Controls, HOLD};
 use crate::state::Port;
 use crate::text;
@@ -601,7 +601,7 @@ impl Worker {
 			None => Err(Error::Disconnected(String::new())),
 		};
 		match step {
-			Ok((tally, false)) if count.told.is_some_and(|told| told.elapsed() < REPORT) => drop(tally),
+			Ok((_, false)) if count.told.is_some_and(|told| told.elapsed() < REPORT) => {}
 			Ok((tally, done)) => {
 				count.told = Some(Instant::now());
 				if done {
@@ -737,7 +737,10 @@ impl Worker {
 				return self.changed(&path, result);
 			}
 			Job::Rename(from, to) => {
-				let result = vita.rename(&from, &to).map(|()| text::renamed(from.name(), to.name()));
+				let result = match locked(&from) {
+					Some(why) => Err(Error::NotAllowed(why)),
+					None => vita.rename(&from, &to).map(|()| text::renamed(from.name(), to.name())),
+				};
 				return self.changed(&to, result);
 			}
 			Job::Places => {

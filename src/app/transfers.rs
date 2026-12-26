@@ -1,4 +1,4 @@
-//! The Transfers tab: files and packages on their way to the console.
+//! The Transfers tab: files and packages on their way, and what is being deleted.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -14,25 +14,41 @@ use vita_link::VitaPath;
 
 use super::kit::{self, Flow, Glyph, Kind};
 use super::look::{self, board};
-use super::questions::Question;
-use super::{App, Event, open};
+use super::questions::{Doomed, Question};
+use super::{App, Event, Tab, open};
+use crate::console::files::{Download, Removal};
 use crate::console::{Id, Job, Package, Step, Upload};
+use crate::files::{Copies, Tally};
 use crate::text;
 
 /// How often the daemon is asked.
 const ASK: Duration = Duration::from_secs(3);
 
 /// What to choose in the system's file dialog.
-#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Pick {
-	Files,
-	Folder,
+	/// Files for this folder on the console, or for the one that the Transfers tab names.
+	Files(Option<VitaPath>),
+	Folder(Option<VitaPath>),
 	Package,
+	/// The folder on this computer for these, each with its name there.
+	Target(Vec<(VitaPath, String)>),
 }
 
-enum Work {
+/// What to do with a copy once it is on this computer.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum After {
+	Keep,
+	/// Open it with the system's program.
+	Open,
+	/// Install it on the console.
+	Install,
+}
+
+pub enum Work {
 	Send(Upload),
 	Install(Package),
+	Fetch(Download, After),
+	Delete(Removal),
 }
 
 struct Transfer {
@@ -78,10 +94,15 @@ impl Transfers {
 		self.pick = Some(pick);
 	}
 
-	/// The name of what is on its way.
-	pub fn running(&self) -> Option<&str> {
+	/// What runs now, in words.
+	pub fn running(&self) -> Option<String> {
 		let running = |t: &&Transfer| matches!(t.step, Some(Step::Runs(..)));
-		self.rows.iter().find(running).map(|t| t.name.as_str())
+		let transfer = self.rows.iter().find(running)?;
+		Some(match transfer.work {
+			Work::Send(_) | Work::Install(_) => text::is_sent(&transfer.name),
+			Work::Fetch(..) => text::is_copied(&transfer.name),
+			Work::Delete(_) => text::is_deleted(&transfer.name),
+		})
 	}
 
 	/// How much of it is there, from 0 to 1.
@@ -108,6 +129,17 @@ impl Transfers {
 		}
 	}
 
+	/// The user agreed to delete this much.
+	pub fn agree_to_delete(&mut self, id: Id, tally: Tally) {
+		if let Some(Transfer {
+			work: Work::Delete(removal),
+			..
+		}) = self.get(id)
+		{
+			removal.tally = tally;
+		}
+	}
+
 	pub fn cancel_all(&self) {
 		for transfer in &self.rows {
 			transfer.cancel.store(true, Ordering::Relaxed);
@@ -124,16 +156,19 @@ enum Act {
 }
 
 impl App {
-	/// Send files and folders; look at packages first.
-	pub fn receive(&mut self, paths: Vec<PathBuf>) {
+	/// Send files and folders to this folder. Without one, it is the one that the Transfers tab names, and a package is
+	/// installed.
+	pub fn receive(&mut self, paths: Vec<PathBuf>, to: Option<VitaPath>) {
 		for path in paths {
 			let package = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("vpk")) && path.is_file();
-			if package {
-				self.transfers.looks += 1;
-				self.console.send(Job::Inspect(path));
+			if package && to.is_none() {
+				self.inspect(path);
 				continue;
 			}
-			match VitaPath::parse(self.transfers.folder.trim_end_matches('/')) {
+			let to = to
+				.clone()
+				.map_or_else(|| VitaPath::parse(self.transfers.folder.trim_end_matches('/')), Ok);
+			match to {
 				Ok(folder) => {
 					let glyph = if path.is_dir() { Glyph::Folder } else { Glyph::File };
 					let upload = Upload {
@@ -149,11 +184,19 @@ impl App {
 		}
 	}
 
+	fn inspect(&mut self, package: PathBuf) {
+		self.transfers.looks += 1;
+		self.console.send(Job::Inspect(package));
+	}
+
 	/// A package was looked at: install it, unless there is something to ask or to say.
 	pub fn package(&mut self, package: Result<Package, String>) {
 		self.transfers.looks = self.transfers.looks.saturating_sub(1);
 		match package {
-			Ok(package) if package.asks() => self.questions.push_back(Question::Package(package, None)),
+			// One that came from the console waited for its copy, so the user is asked in any case.
+			Ok(package) if package.asks() || self.files.copies.holds(&package.path) => {
+				self.questions.push_back(Question::Package(package, None));
+			}
 			Ok(package) => self.install(package),
 			Err(why) => self.say(why),
 		}
@@ -165,7 +208,7 @@ impl App {
 		}
 	}
 
-	fn queue(&mut self, name: String, glyph: Glyph, work: Work) {
+	pub fn queue(&mut self, name: String, glyph: Glyph, work: Work) {
 		self.transfers.last += 1;
 		let id = self.transfers.last;
 		self.transfers.rows.push(Transfer {
@@ -192,6 +235,8 @@ impl App {
 		let job = match &transfer.work {
 			Work::Send(upload) => Job::Send(new, upload.clone(), cancel),
 			Work::Install(package) => Job::Install(new, package.clone(), cancel),
+			Work::Fetch(download, _) => Job::Fetch(new, download.clone(), cancel),
+			Work::Delete(removal) => Job::Delete(new, removal.clone(), cancel),
 		};
 		self.console.send(job);
 	}
@@ -209,32 +254,104 @@ impl App {
 		}
 	}
 
+	/// The user said whether the files that a transfer found are replaced.
+	pub fn replace(&mut self, id: Id, yes: bool) {
+		let Some(transfer) = self.transfers.get(id) else { return };
+		if !yes {
+			return self.step(id, Step::Cancelled);
+		}
+		if let (
+			Work::Send(Upload { replace, .. }) | Work::Fetch(Download { replace, .. }, _),
+			Some(Step::Exists(paths)),
+		) = (&mut transfer.work, &transfer.step)
+		{
+			replace.clone_from(paths);
+		}
+		self.start(id);
+	}
+
 	pub fn step(&mut self, id: Id, step: Step) {
 		let Some(transfer) = self.transfers.get(id) else { return };
 		let name = transfer.name.clone();
+		let (mut file, mut package, mut opens, mut changed) = (None, None, None, Vec::new());
 		let message = match (&step, &transfer.work) {
 			(Step::Runs(..), _) => None,
 			(Step::Done(more), Work::Send(_)) => Some(format!("{} {more}", text::sent(&name)).trim_end().to_owned()),
-			(Step::Done(_), Work::Install(_)) => Some(text::installed(&name)),
+			(Step::Done(_), Work::Install(package)) => {
+				self.files.copies.discard(&package.path);
+				Some(text::installed(&name))
+			}
+			(Step::Done(more), Work::Fetch(download, After::Keep)) => {
+				file = Some(download.first());
+				let done = text::copied(&name, &download.to);
+				Some(format!("{done} {more}").trim_end().to_owned())
+			}
+			(Step::Done(_), Work::Fetch(download, After::Open)) => {
+				Copies::lock(&download.first());
+				opens = Some(download.first());
+				Some(text::opened(&name))
+			}
+			(Step::Done(_), Work::Fetch(download, After::Install)) => {
+				Copies::lock(&download.first());
+				package = Some(download.first());
+				None
+			}
+			(Step::Done(more), Work::Delete(_)) => {
+				Some(format!("{} {more}", text::deleted(&name)).trim_end().to_owned())
+			}
+			(Step::Exists(paths), Work::Fetch(..)) => Some(text::exists_here(paths)),
 			(Step::Exists(paths), _) => Some(text::exists(paths)),
-			(Step::Recount(_), _) => None,
+			(Step::Recount(_), _) => Some(text::RECOUNT.to_owned()),
 			(Step::Unsafe(_), _) => Some(text::unsafe_programs(&name)),
 			(Step::Ask(_), _) => Some(text::not_installed_yet(&name)),
 			(Step::Cancelled, _) => Some(text::cancelled(&name)),
 			(Step::Failed(why), _) => Some(format!("{name}: {why}")),
 		};
+		if !matches!(step, Step::Runs(..)) {
+			// It may have changed a part of it before it failed.
+			match &transfer.work {
+				Work::Send(upload) => changed.push(upload.folder.clone()),
+				Work::Delete(removal) => changed.clone_from(&removal.paths),
+				Work::Install(_) => changed.extend(VitaPath::parse("ux0:app").ok()),
+				Work::Fetch(..) => {}
+			}
+		}
 		match &step {
-			Step::Unsafe(findings) => self.questions.push_back(Question::Unsafe(id, name, findings.clone())),
+			Step::Exists(paths) if self.tab == Tab::Files => {
+				let here = matches!(transfer.work, Work::Fetch(..));
+				let paths = paths.clone();
+				self.ask_to_replace(id, paths, here);
+			}
+			Step::Recount(tally) => {
+				if let Work::Delete(removal) = &transfer.work {
+					let doomed = Doomed::again(id, removal.paths.clone(), *tally);
+					self.questions.push_back(Question::Delete(doomed));
+				}
+			}
+			Step::Unsafe(findings) => {
+				let question = Question::Unsafe(id, name.clone(), findings.clone());
+				self.questions.push_back(question);
+			}
 			Step::Ask(package) => {
 				let package = Package::clone(package);
 				self.questions.push_back(Question::Package(package, Some(id)));
 			}
 			_ => {}
 		}
-		transfer.step = Some(step);
+		if let Some(transfer) = self.transfers.get(id) {
+			transfer.step = Some(step);
+		}
 		if let Some(message) = message {
 			self.say(message);
+			self.message.file = file;
 		}
+		if let Some(copy) = opens {
+			self.open_copy(name, copy);
+		}
+		if let Some(package) = package {
+			self.inspect(package);
+		}
+		self.files_changed(&changed);
 	}
 
 	/// Ask the daemon now and then, while somebody looks.
@@ -273,10 +390,10 @@ impl App {
 		let keys = ui.format_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND, Key::O));
 		let send = Button::new(text::SEND_FILES).shortcut_text(keys);
 		if kit::button(ui, Kind::Plain, folder, send).clicked() {
-			self.transfers.pick(Pick::Files);
+			self.transfers.pick(Pick::Files(None));
 		}
 		if kit::plain(ui, folder, text::SEND_FOLDER).clicked() {
-			self.transfers.pick(Pick::Folder);
+			self.transfers.pick(Pick::Folder(None));
 		}
 		if kit::plain(ui, true, text::INSTALL).clicked() {
 			self.transfers.pick(Pick::Package);
@@ -346,12 +463,7 @@ impl App {
 				}
 			}
 			Act::Again => self.start(id),
-			Act::Replace => {
-				if let (Work::Send(upload), Some(Step::Exists(paths))) = (&mut transfer.work, &transfer.step) {
-					upload.replace.clone_from(paths);
-				}
-				self.start(id);
-			}
+			Act::Replace => self.replace(id, true),
 			Act::Forget => self.transfers.rows.retain(|t| t.id != id),
 		}
 	}
@@ -359,12 +471,21 @@ impl App {
 	/// Files that are held over the window, or let go on it.
 	pub fn drops(&mut self, ctx: &Context) {
 		let (over, dropped) = ctx.input(|i| (!i.raw.hovered_files.is_empty(), i.raw.dropped_files.clone()));
+		// The folder that shows takes them, not the one that the Transfers tab names.
+		let explorer = self.tab == Tab::Files && self.facts.info().is_some();
 		if over {
-			kit::drop_here(ctx, &text::drop_files(&self.transfers.folder));
+			let text = if explorer {
+				text::drop_in(self.files.path())
+			} else {
+				text::drop_files(&self.transfers.folder)
+			};
+			kit::drop_here(ctx, &text);
 		}
 		let paths: Vec<_> = dropped.into_iter().map(|file| file.path().to_owned()).collect();
-		if !paths.is_empty() {
-			self.receive(paths);
+		if explorer {
+			self.drop_into(ctx, paths);
+		} else if !paths.is_empty() {
+			self.receive(paths, None);
 		}
 	}
 
@@ -377,20 +498,27 @@ impl App {
 		};
 		// The dialog is made here, because macOS wants that, and waited for elsewhere.
 		match pick {
-			Pick::Files => {
+			Pick::Files(to) => {
 				let chosen = dialog.pick_files();
 				self.tell
-					.run(move || Event::Picked(paths(futures_lite::future::block_on(chosen))));
+					.run(move || Event::Picked(paths(futures_lite::future::block_on(chosen)), to));
 			}
-			Pick::Folder => {
+			Pick::Folder(to) => {
 				let chosen = dialog.pick_folders();
 				self.tell
-					.run(move || Event::Picked(paths(futures_lite::future::block_on(chosen))));
+					.run(move || Event::Picked(paths(futures_lite::future::block_on(chosen)), to));
 			}
 			Pick::Package => {
 				let chosen = dialog.add_filter("VPK", &["vpk", "VPK"]).pick_files();
 				self.tell
-					.run(move || Event::Picked(paths(futures_lite::future::block_on(chosen))));
+					.run(move || Event::Picked(paths(futures_lite::future::block_on(chosen)), None));
+			}
+			Pick::Target(from) => {
+				let chosen = dialog.pick_folder();
+				self.tell.run(move || {
+					let to = futures_lite::future::block_on(chosen).map(|folder| folder.path().to_owned());
+					Event::Target(from, to)
+				});
 			}
 		}
 	}
@@ -404,7 +532,7 @@ fn file_name(path: &Path) -> String {
 }
 
 /// The window library does not take files that are dropped under Wayland.
-fn can_drop() -> bool {
+pub fn can_drop() -> bool {
 	!cfg!(target_os = "linux") || std::env::var_os("WAYLAND_DISPLAY").is_none_or(|name| name.is_empty())
 }
 
@@ -448,17 +576,25 @@ fn row(ui: &mut Ui, transfer: &Transfer) -> Option<Act> {
 						let part = progress.done as f32 / progress.total.max(1) as f32;
 						let width = ui.available_width().min(420.0);
 						kit::progress(ui, width, Flow::Part(part), name);
-						ui.label(dim(text::progress(file, progress.done, progress.total)));
+						ui.label(dim(match transfer.work {
+							Work::Delete(_) => text::deletes(file, progress.done, progress.total),
+							_ => text::progress(file, progress.done, progress.total),
+						}));
 					}
 					Some(Step::Done(more)) => drop(ui.label(dim(format!("{} {more}", text::DONE)))),
-					Some(Step::Exists(paths)) => drop(ui.label(text::exists(paths))),
-					Some(Step::Recount(_)) => {}
+					Some(Step::Exists(paths)) => drop(ui.label(match transfer.work {
+						Work::Fetch(..) => text::exists_here(paths),
+						_ => text::exists(paths),
+					})),
+					Some(Step::Recount(_)) => drop(ui.label(text::RECOUNT)),
 					Some(Step::Unsafe(_)) => drop(ui.label(text::unsafe_programs(name))),
 					Some(Step::Ask(_)) => drop(ui.label(text::not_installed_yet(name))),
 					Some(Step::Cancelled) => {
 						let text = match transfer.work {
 							Work::Send(_) => text::CANCELLED_FILES,
 							Work::Install(_) => text::CANCELLED,
+							Work::Fetch(..) => text::CANCELLED_COPY,
+							Work::Delete(_) => text::NOTHING_DELETED,
 						};
 						ui.label(dim(text.into()));
 					}

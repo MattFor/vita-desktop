@@ -10,15 +10,15 @@ use std::time::Instant;
 use eframe::egui::{Color32, ColorImage};
 use vita_formats::dump::Dump;
 use vita_formats::{Finding, Sfo, Vpk, tai};
-use vita_link::path::{check_change, private};
-use vita_link::{Access, Error, Progress, Vita, VitaPath, ops};
+use vita_link::path::private;
+use vita_link::{Error, Progress, Vita, VitaPath, ops};
 use zune_jpeg::JpegDecoder;
 use zune_jpeg::zune_core::bytestream::ZCursor;
 use zune_jpeg::zune_core::colorspace::ColorSpace;
 use zune_jpeg::zune_core::options::DecoderOptions;
 
 use super::{Step, brief, title};
-use crate::files::{Kind, Tally, Want};
+use crate::files::{Kind, Tally, Want, locked};
 use crate::text;
 
 /// The start of a text.
@@ -41,6 +41,15 @@ pub struct Download {
 	pub to: PathBuf,
 	/// The files on this computer that the user agreed to replace, in order.
 	pub replace: Vec<String>,
+}
+
+impl Download {
+	/// Where the first one goes.
+	pub fn first(&self) -> PathBuf {
+		self.from
+			.first()
+			.map_or_else(|| self.to.clone(), |(_, name)| self.to.join(name))
+	}
 }
 
 /// Entries to delete, as the user saw them.
@@ -239,7 +248,9 @@ pub fn delete(
 			tree => tree?,
 		};
 		for (path, entry) in &tree.entries {
-			check_change(path, Access::Normal)?;
+			if let Some(why) = locked(path) {
+				return Err(Error::NotAllowed(why).into());
+			}
 			now.add(path, entry);
 		}
 		if let Some(name) = tree.skipped.first() {

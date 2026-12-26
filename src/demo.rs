@@ -1,5 +1,7 @@
 //! `--demo`: the app on a synthetic camera and a simulated console, in any of the states a real one can be in.
 
+mod files;
+
 use std::io::{Read, Write};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -12,6 +14,8 @@ use crate::app::{Backend, UsbReport};
 use crate::audio::AudioError;
 use crate::state::usb::Usb;
 use crate::video::synthetic::{Fault, Synthetic};
+#[cfg(test)]
+pub use files::{MANY, module, package};
 
 /// What the simulated console is like.
 #[derive(Clone, Copy)]
@@ -136,6 +140,8 @@ pub fn backend(name: Option<&str>, console: State) -> std::result::Result<Backen
 			})
 		}),
 		captures: std::env::temp_dir().join("vita-desktop-demo"),
+		settings: std::env::temp_dir().join("vita-desktop-demo/files"),
+		copies: std::env::temp_dir().join("vita-desktop-demo/copies"),
 	})
 }
 
@@ -179,7 +185,7 @@ const APPS: [(&str, &str, &str); 9] = [
 	("VITASHELL", "VitaShell", "02.02"),
 ];
 
-/// Put the applications on a simulated console.
+/// Put the applications and the files on a simulated console.
 pub fn fill(console: &State) {
 	let mut console = console.lock();
 	for (i, (id, name, version)) in APPS.iter().enumerate() {
@@ -191,6 +197,7 @@ pub fn fill(console: &State) {
 		let _ = console.write(&format!("{folder}/sce_sys/param.sfo"), sfo);
 		let _ = console.write(&format!("{folder}/sce_sys/icon0.png"), icon(i as u8));
 	}
+	files::fill(&mut console);
 }
 
 /// A `param.sfo` with these texts.
@@ -271,6 +278,14 @@ struct Slow {
 	answer: Answer,
 }
 
+impl Slow {
+	/// USB does not tell when a file was changed.
+	fn dated(&self, entry: Entry) -> Entry {
+		let modified = entry.modified.filter(|_| self.inner.link == Link::Net);
+		Entry { modified, ..entry }
+	}
+}
+
 const PIECE: u64 = 1 << 18;
 const PIECE_TIME: Duration = Duration::from_millis(20);
 
@@ -288,11 +303,13 @@ impl Transport for Slow {
 	}
 
 	fn list(&mut self, path: &str) -> Result<Vec<Entry>> {
-		self.inner.list(path)
+		let entries = self.inner.list(path)?;
+		Ok(entries.into_iter().map(|entry| self.dated(entry)).collect())
 	}
 
 	fn stat(&mut self, path: &str) -> Result<Entry> {
-		self.inner.stat(path)
+		let entry = self.inner.stat(path)?;
+		Ok(self.dated(entry))
 	}
 
 	fn get(&mut self, path: &str, offset: u64, len: u64, sink: &mut dyn Write) -> Result<u64> {

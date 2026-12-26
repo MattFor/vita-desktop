@@ -21,6 +21,8 @@ gilrs = "0.11"
 jiff = "1"
 nusb = "0.2"
 png = "0.18"
+# For the package of `--demo`; `vita-formats` already uses it.
+rawzip = "0.5"
 rfd = "0.18"
 thiserror = "2"
 vita-formats = { path = "../vita-driver/crates/vita-formats", features = ["install"] }
@@ -60,7 +62,6 @@ winresource = "0.1"
 
 [dev-dependencies]
 egui_kittest = { version = "0.38", features = ["eframe"] }
-rawzip = "0.5"
 tempfile = "3"
 
 [lints.rust]

@@ -142,8 +142,17 @@ impl Item {
 	}
 }
 
+/// Why a path cannot be renamed or deleted.
+pub fn locked(path: &VitaPath) -> Option<String> {
+	let shell = VitaPath::parse("ux0:app/VITASHELL").is_ok_and(|shell| within(path, &shell));
+	if shell {
+		return Some(text::full_stop(text::VITASHELL_STAYS));
+	}
+	refused(path)
+}
+
 /// Why a path cannot be changed, in the words of the driver.
-fn locked(path: &VitaPath) -> Option<String> {
+fn refused(path: &VitaPath) -> Option<String> {
 	match check_change(path, Access::Normal) {
 		Err(Error::NotAllowed(why)) => Some(text::sentence(&text::short(&why))),
 		Err(e) => Some(text::error(&e)),
@@ -155,7 +164,7 @@ fn locked(path: &VitaPath) -> Option<String> {
 pub fn closed(folder: &VitaPath) -> Option<String> {
 	// Any ordinary name will do.
 	let inside = folder.join("a").ok()?;
-	locked(&inside).map(|_| text::closed(folder.as_str()))
+	refused(&inside).map(|_| text::closed(folder.as_str()))
 }
 
 /// Order names as a person does: `file 2` before `file 10`. Both are in lower case.
@@ -769,6 +778,27 @@ impl Copies {
 				Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
 				result => return result.map(|()| folder),
 			}
+		}
+	}
+
+	/// Whether this is one of the copies.
+	pub fn holds(&self, file: &Path) -> bool {
+		file.starts_with(&self.base)
+	}
+
+	/// A copy is not sent back, so nobody should write into it.
+	pub fn lock(file: &Path) {
+		if let Ok(meta) = fs::metadata(file) {
+			let mut permissions = meta.permissions();
+			permissions.set_readonly(true);
+			let _ = fs::set_permissions(file, permissions);
+		}
+	}
+
+	/// Delete this file if it is one of the copies.
+	pub fn discard(&self, file: &Path) {
+		if let Some(folder) = file.parent().filter(|_| self.holds(file)) {
+			Self::remove(folder);
 		}
 	}
 

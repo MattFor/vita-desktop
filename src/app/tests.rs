@@ -10,7 +10,7 @@ use vita_link::sim::State;
 
 use super::*;
 use crate::console::Package;
-use crate::console::tests::{MOUNT, module, package};
+use crate::console::tests::{MOUNT, package};
 use crate::demo;
 
 struct Window {
@@ -30,6 +30,8 @@ impl Window {
 		let (vita, dir) = (State::new(), tempfile::tempdir().unwrap());
 		let mut backend = demo::backend(Some(state), vita.clone()).unwrap();
 		backend.captures = dir.path().join("Vita");
+		backend.settings = dir.path().join("settings/files");
+		backend.copies = dir.path().join("copies");
 		change(&mut backend, vita.clone());
 		let harness = Harness::builder()
 			.with_size([980.0, 680.0])
@@ -370,7 +372,12 @@ fn a_package_replaces_an_application_only_after_a_question() {
 		});
 	});
 	window.press(Modifiers::COMMAND, Key::Num4);
-	let path = package(window.dir.path(), "DEMO00001", "00.01", &module("SceLibKernel", 1));
+	let path = package(
+		window.dir.path(),
+		"DEMO00001",
+		"00.01",
+		&demo::module("SceLibKernel", 1),
+	);
 	// Nobody can see yet that it is installed already.
 	window.drop_path(path);
 	window.wait_for(text::NOT_CONNECTED);
@@ -398,7 +405,7 @@ fn a_cancelled_transfer_can_start_again_at_once() {
 		window.drop_file(name, &vec![1; 8 << 20]);
 	}
 	window.until("the first one runs", |w| {
-		w.harness.state().transfers.running() == Some("one.bin")
+		w.harness.state().transfers.running() == Some(text::is_sent("one.bin"))
 	});
 	// The newest row is on top, and the one that runs is the last.
 	window.until("three rows", |w| {
@@ -408,7 +415,7 @@ fn a_cancelled_transfer_can_start_again_at_once() {
 	window.harness.step();
 	window.click(text::TRY_AGAIN);
 	window.until("the third one runs", |w| {
-		w.harness.state().transfers.running() == Some("three.bin")
+		w.harness.state().transfers.running() == Some(text::is_sent("three.bin"))
 	});
 	assert!(
 		!window.shows(text::CANCELLED_FILES),
@@ -422,7 +429,7 @@ fn a_question_takes_no_answer_that_was_for_something_else() {
 	let mut window = Window::new("playing");
 	window.connected();
 	for id in ["DEMO00001", "DEMO00002"] {
-		let path = package(window.dir.path(), id, "00.01", &module("SceLibKernel", 1));
+		let path = package(window.dir.path(), id, "00.01", &demo::module("SceLibKernel", 1));
 		window.drop_path(path);
 	}
 	let questions = |w: &Window| w.harness.state().questions.len();
@@ -605,7 +612,11 @@ fn text_from_outside_leaves_room_for_the_rest() {
 	let folder = window.dir.path().join("mods");
 	fs::create_dir(&folder).unwrap();
 	for n in 0..60 {
-		fs::write(folder.join(format!("plugin{n}.suprx")), module("SceVshBridge", MOUNT)).unwrap();
+		fs::write(
+			folder.join(format!("plugin{n}.suprx")),
+			demo::module("SceVshBridge", MOUNT),
+		)
+		.unwrap();
 	}
 	window.drop_path(folder);
 	window.wait_for("The app found 59 more.");

@@ -92,6 +92,17 @@ impl Apps {
 		}
 	}
 
+	/// The name and the picture of an application, as far as they are known.
+	pub fn known(&self, id: &TitleId) -> Option<(&str, Thumb<'_>)> {
+		let row = self.rows.iter().flatten().find(|row| row.id == *id)?;
+		Some((&row.name, row.thumb()))
+	}
+
+	/// The names that are known.
+	pub fn names(&self) -> impl Iterator<Item = (&TitleId, &str)> {
+		self.rows.iter().flatten().map(|row| (&row.id, row.name.as_str()))
+	}
+
 	fn selected(&self) -> Option<&Row> {
 		let id = self.selected.as_ref()?;
 		self.rows.iter().flatten().find(|row| row.id == *id)

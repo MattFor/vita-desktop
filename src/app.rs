@@ -2,10 +2,7 @@
 
 mod apps;
 mod files;
-// The Files tab uses the rest.
-#[allow(dead_code)]
 mod glyph;
-#[allow(dead_code)]
 mod kit;
 mod look;
 mod questions;
@@ -29,6 +26,7 @@ use eframe::egui::{
 	RichText, Sides, TextWrapMode, Theme, Ui, ViewportCommand, accesskit,
 };
 use eframe::{CreationContext, egui_wgpu, wgpu};
+use vita_link::VitaPath;
 
 use crate::audio::{AudioError, Player, Tap};
 use crate::console::{Connect, Console, Job, Report};
@@ -63,6 +61,10 @@ pub struct Backend {
 	pub daemon: Daemon,
 	/// The folder for photos and recordings.
 	pub captures: PathBuf,
+	/// The file for what the Files tab remembers.
+	pub settings: PathBuf,
+	/// The folder for copies that the system's programs open. Nothing else is in it.
+	pub copies: PathBuf,
 }
 
 /// What the threads tell the window.
@@ -81,8 +83,12 @@ enum Event {
 	/// A photo or a screenshot is a file now.
 	Saved(Result<PathBuf, RecordError>),
 	Console(Report),
-	/// The user chose these files or folders to send.
-	Picked(Vec<PathBuf>),
+	/// The user chose these files or folders to send, to this folder if it is not the usual one.
+	Picked(Vec<PathBuf>, Option<VitaPath>),
+	/// The user chose the folder on this computer for these, or none.
+	Target(Vec<(VitaPath, String)>, Option<PathBuf>),
+	/// The system has no program for the copy with this name.
+	NotOpened(String),
 	Daemon(Option<vitad::Status>),
 }
 
@@ -239,6 +245,7 @@ pub struct App {
 	/// The tab that was opened by a shortcut takes the focus.
 	focus_tab: bool,
 	screen: screen::Screen,
+	files: files::Files,
 	apps: apps::Apps,
 	transfers: transfers::Transfers,
 	/// Photos and screenshots that are being written.
@@ -301,6 +308,7 @@ impl App {
 			before: None,
 			focus_tab: false,
 			screen: screen::Screen::default(),
+			files: files::Files::new(backend.settings, backend.copies),
 			apps: apps::Apps::default(),
 			transfers: transfers::Transfers::default(),
 			saves: 0,
@@ -406,7 +414,10 @@ impl App {
 				}
 			}
 			Event::Console(report) => self.report(report),
-			Event::Picked(paths) => self.receive(paths),
+			Event::Picked(paths, to) => self.receive(paths, to),
+			Event::Target(from, Some(to)) => self.fetch(from, to),
+			Event::Target(_, None) => {}
+			Event::NotOpened(name) => self.say(text::no_program(&name)),
 			Event::Daemon(status) => self.transfers.daemon = status,
 		}
 	}
@@ -419,8 +430,12 @@ impl App {
 						let line = text::companion(info);
 						self.note(&line);
 						self.console.send(Job::Apps);
+						self.files.arrived(&info.partitions);
 					}
-					_ => self.apps.forget(),
+					_ => {
+						self.apps.forget();
+						self.files.forget();
+					}
 				}
 				self.facts.port = port;
 			}
@@ -436,10 +451,17 @@ impl App {
 			}
 			Report::Dark(dark) => self.screen.dark = dark,
 			Report::Apps(ids) => self.apps.list(ids),
-			Report::App(app) => self.apps.read(&self.tell.ctx, app),
+			Report::App(app) => {
+				self.files.named(&app.id, &app.name);
+				self.apps.read(&self.tell.ctx, app);
+			}
 			Report::Package(package) => self.package(package),
 			Report::Step(id, step) => self.step(id, step),
-			Report::Listed(..) | Report::Counted(..) | Report::Seen(..) | Report::Places(_) | Report::Changed(..) => {}
+			Report::Listed(ticket, items) => self.listed(ticket, items),
+			Report::Counted(ticket, tally) => self.count_told(ticket, tally),
+			Report::Seen(want, look) => self.seen(want, look),
+			Report::Places(places) => self.files.places(places),
+			Report::Changed(folder, name, text) => self.changed(&folder, name, text),
 			Report::Screenshot(png) => self.save(move |dir| record::screenshot(&png, dir)),
 			Report::Done(text) | Report::Failed(text) => self.say(text),
 		}
@@ -504,7 +526,8 @@ impl App {
 				i.consume_key(modifiers, key) && first
 			})
 		};
-		if pressed(Modifiers::NONE, Key::F2) {
+		// There it gives a file another name.
+		if self.tab != Tab::Files && pressed(Modifiers::NONE, Key::F2) {
 			self.photo();
 		}
 		if pressed(Modifiers::NONE, Key::F3) {
@@ -517,8 +540,8 @@ impl App {
 		if pressed(Modifiers::COMMAND, Key::Q) {
 			ctx.send_viewport_cmd(ViewportCommand::Close);
 		}
-		if pressed(Modifiers::COMMAND, Key::O) {
-			self.transfers.pick(transfers::Pick::Files);
+		if self.tab != Tab::Files && pressed(Modifiers::COMMAND, Key::O) {
+			self.transfers.pick(transfers::Pick::Files(None));
 		}
 		for (tab, key) in TABS {
 			if pressed(Modifiers::COMMAND, key) {
@@ -576,7 +599,7 @@ impl App {
 			});
 		}
 		let message = match self.transfers.running() {
-			Some(name) => text::buttons_paused(name),
+			Some(what) => text::buttons_paused(&what),
 			None if self.paused => text::OTHERS_PAUSE.to_owned(),
 			None => self.message.text.clone(),
 		};
@@ -664,6 +687,9 @@ impl eframe::App for App {
 		if self.tab != Tab::Screen {
 			self.let_go();
 		}
+		if self.tab != Tab::Files {
+			self.files_hidden();
+		}
 		if full {
 			self.screen_tab(ui, full, window);
 		} else {
@@ -713,6 +739,7 @@ impl eframe::App for App {
 			let _ = recorder.stop();
 		}
 		self.viewer.close(until);
+		self.files.copies.clean();
 	}
 }
 
@@ -722,15 +749,19 @@ fn live(ui: &Ui, label: &eframe::egui::Response) {
 		.accesskit_node_builder(label.id, |node| node.set_live(accesskit::Live::Polite));
 }
 
-/// Show a folder in the system's file manager.
-fn open(folder: &Path) {
-	let program = match () {
+/// What opens a folder in the system's file manager, and a file with the program for it.
+fn opener() -> &'static str {
+	match () {
 		() if cfg!(windows) => "explorer",
 		() if cfg!(target_os = "macos") => "open",
 		() => "xdg-open",
-	};
+	}
+}
+
+/// Show a folder in the system's file manager.
+fn open(folder: &Path) {
 	let folder: &OsStr = folder.as_ref();
-	let mut command = Command::new(program);
+	let mut command = Command::new(opener());
 	command.arg(folder);
 	// It is waited for, so that it leaves no zombie.
 	thread::spawn(move || command.status());

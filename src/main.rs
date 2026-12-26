@@ -17,6 +17,7 @@ mod state;
 mod text;
 mod video;
 
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -39,6 +40,11 @@ fn wait_for(thread: &JoinHandle<()>, until: Instant, enough: impl Fn() -> bool) 
 	}
 }
 
+/// This app's part of a folder of the user.
+fn own(folder: Option<PathBuf>) -> PathBuf {
+	folder.unwrap_or_else(std::env::temp_dir).join("vita-desktop")
+}
+
 /// The real console: the one on USB, or the one that has this address.
 fn vita(address: Option<String>) -> Backend {
 	Backend {
@@ -57,6 +63,8 @@ fn vita(address: Option<String>) -> Backend {
 			.or_else(dirs::home_dir)
 			.unwrap_or_default()
 			.join("Vita"),
+		settings: own(dirs::config_dir()).join("files"),
+		copies: own(dirs::cache_dir()).join("copies"),
 	}
 }
 

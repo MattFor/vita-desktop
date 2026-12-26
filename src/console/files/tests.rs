@@ -397,13 +397,13 @@ const PHOTO: &[u8] = include_bytes!("../../demo/photo.jpg");
 #[test]
 fn shows_pictures() {
 	let small = want("ux0:picture/a.JPG", PHOTO, false);
-	assert_eq!(small.picture.unwrap().size(), [160, 90]);
+	assert_eq!(small.picture.unwrap().resolution(), [160, 90]);
 	let large = want("ux0:picture/a.jpg", PHOTO, true);
-	assert_eq!(large.picture.unwrap().size(), [640, 362]);
+	assert_eq!(large.picture.unwrap().resolution(), [640, 362]);
 	assert_eq!(large.facts, [(text::PIXELS, "960 x 544".to_owned())]);
 	// A name does not tell what a file is.
 	let icon = want("ux0:picture/a.jpg", &demo::icon(1), false);
-	assert_eq!(icon.picture.unwrap().size(), [128, 128]);
+	assert_eq!(icon.picture.unwrap().resolution(), [128, 128]);
 }
 
 #[test]
@@ -426,7 +426,7 @@ fn a_bad_picture_is_only_a_note() {
 fn a_smaller_picture_is_the_mean() {
 	let pixels = [[255, 0, 0, 255], [0, 0, 255, 255], [9, 9, 9, 0], [255; 4]].concat();
 	let small = shrink(&pixels, [4, 1], 2);
-	assert_eq!(small.size(), [2, 1]);
+	assert_eq!(small.resolution(), [2, 1]);
 	assert_eq!(small.pixels()[0], Color32::from_rgba_premultiplied(127, 0, 127, 255));
 	assert_eq!(small.pixels()[1], Color32::from_rgba_premultiplied(127, 127, 127, 127));
 }

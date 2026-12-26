@@ -8,10 +8,10 @@ use std::time::Duration;
 use eframe::egui::Key;
 use vita_formats::Level;
 use vita_link::command::Button;
-use vita_link::{Error, Info, Link};
+use vita_link::{Error, Info, Link, VitaPath};
 
 use crate::capture::Size;
-use crate::files::Tally;
+use crate::files::{Area, Kind, Tally};
 use crate::state::{Check, Problem, Status};
 
 /// A problem in words.
@@ -209,8 +209,12 @@ fn with_code(message: &str) -> String {
 	}
 }
 
-/// A capital letter first and a full stop at the end.
+/// A capital letter first and a full stop at the end. A path keeps its first letter.
 pub fn sentence(text: &str) -> String {
+	let first = text.split_whitespace().next().unwrap_or_default();
+	if first.trim_end_matches(':').contains([':', '/', '\\']) {
+		return full_stop(text);
+	}
 	let mut letters = text.trim().chars();
 	let first = letters.next().map(|c| c.to_uppercase().to_string()).unwrap_or_default();
 	full_stop(&(first + letters.as_str()))
@@ -379,9 +383,6 @@ pub fn not_recorded(why: &str, kept: &[PathBuf]) -> String {
 	text
 }
 
-// The Files tab.
-pub const FILES_OFFLINE: &str = "The files appear when the Vita is connected.";
-
 // The Apps tab.
 pub const LAUNCH: &str = "Launch";
 pub const QUIT: &str = "Quit";
@@ -485,6 +486,8 @@ pub const WAITS: &str = "Waits";
 pub const DONE: &str = "Done";
 pub const CANCELLED: &str = "Cancelled.";
 pub const CANCELLED_FILES: &str = "Cancelled. Files that were complete stay on the Vita.";
+pub const CANCELLED_COPY: &str = "Cancelled. Files that were complete stay on this computer.";
+pub const NOTHING_DELETED: &str = "Cancelled. Nothing was deleted.";
 pub const SKIP: &str = "Skip";
 
 pub fn bad_folder(why: &str) -> String {
@@ -496,6 +499,17 @@ pub fn exists(paths: &[String]) -> String {
 		[path] => format!("{path} exists on the Vita already. Nothing was replaced."),
 		_ => format!(
 			"{} files exist on the Vita already, such as {}. Nothing was replaced.",
+			paths.len(),
+			paths.first().map_or("", String::as_str)
+		),
+	}
+}
+
+pub fn exists_here(paths: &[String]) -> String {
+	match paths {
+		[path] => format!("{path} exists on this computer already. Nothing was replaced."),
+		_ => format!(
+			"{} files exist on this computer already, such as {}. Nothing was replaced.",
 			paths.len(),
 			paths.first().map_or("", String::as_str)
 		),
@@ -549,8 +563,26 @@ pub fn cancelled(name: &str) -> String {
 	format!("{name} was cancelled.")
 }
 
-pub fn buttons_paused(name: &str) -> String {
-	format!("Buttons are paused while {name} is sent. Video can lose pictures.")
+/// `what` is what runs: "a.bin is sent".
+pub fn buttons_paused(what: &str) -> String {
+	format!("Buttons are paused while {what}. Video can lose pictures.")
+}
+
+pub fn is_sent(name: &str) -> String {
+	format!("{name} is sent")
+}
+
+pub fn is_copied(name: &str) -> String {
+	format!("{name} is copied")
+}
+
+pub fn is_deleted(name: &str) -> String {
+	format!("{name} is deleted")
+}
+
+/// How far deleting is.
+pub fn deletes(path: &str, done: u64, total: u64) -> String {
+	format!("{} of {total}: {path}", done.min(total))
 }
 
 pub const OTHERS_PAUSE: &str = "Buttons are paused while another program sends files to the Vita.";
@@ -582,6 +614,177 @@ pub const QUIT_TEXT: &str = "All transfers are cancelled, also those that wait. 
 	sent is not kept on the Vita.";
 
 // The Files tab.
+pub const FILES_OFFLINE: &str = "The files appear when the Vita is connected.";
+pub const COPY_OUT: &str = "Copy to computer…";
+pub const NEW_FOLDER: &str = "New folder";
+pub const DELETE: &str = "Delete…";
+pub const DELETE_NOW: &str = "Delete";
+pub const MORE: &str = "More";
+pub const PREVIEW: &str = "Preview";
+pub const BACK: &str = "Back";
+pub const FORWARD: &str = "Forward";
+pub const UP: &str = "One folder up";
+pub const FILTER: &str = "Filter";
+pub const CLEAR_FILTER: &str = "Clear the filter";
+pub const TYPE_PATH: &str = "Path of the folder";
+pub const OPEN: &str = "Open";
+pub const RENAME: &str = "Rename";
+pub const NEW_NAME: &str = "New name";
+pub const INSTALL_HERE: &str = "Install…";
+pub const COPY_PATH: &str = "Copy the path";
+pub const COUNT: &str = "Count the files";
+pub const CHOOSE_ALL: &str = "Choose all";
+pub const PIN: &str = "Pin to the places";
+pub const UNPIN: &str = "Unpin";
+pub const KIND: &str = "Kind";
+pub const CHANGED: &str = "Changed";
+pub const PROTECTED: &str = "Protected";
+pub const FOLDERS: &str = "Folders";
+pub const SIZE_OF_FILES: &str = "Size of these files";
+pub const ONLY_THE_START: &str = "Only the start of the file shows.";
+pub const EMPTY_FOLDER: &str = "The folder is empty.";
+pub const DROP_IN: &str = "Drop files or folders here to send them.";
+pub const READS_FOLDER: &str = "Reading the folder.";
+pub const READS_FILE: &str = "Reading the file.";
+pub const READS_LATER: &str = "The folder shows when the transfer is done.";
+pub const SHOW_TRANSFERS: &str = "Show the transfers";
+pub const OTHER_PROGRAM: &str = "Another program uses the Vita.";
+pub const OTHER_PROGRAM_FIX: &str = "The folder shows when that program is done.";
+pub const NOT_READ: &str = "The folder cannot be read.";
+pub const RECOUNT: &str = "The files changed since they were counted. Nothing was deleted.";
+pub const ICON_STAYS: &str = "The icon of the application stays on the home screen. To remove both, use Remove on the \
+	Apps tab.";
+
+pub fn area(area: Area) -> &'static str {
+	match area {
+		Area::Applications => "Applications",
+		Area::Saves => "Saves",
+		Area::Pictures => "Pictures",
+		Area::Music => "Music",
+		Area::Videos => "Videos",
+		Area::Data => "Homebrew data",
+		Area::Plugins => "Plugins",
+		Area::Other => FILES,
+	}
+}
+
+pub fn kind(kind: Kind) -> &'static str {
+	match kind {
+		Kind::Folder => "Folder",
+		Kind::Application => "Application",
+		Kind::Save => "Save",
+		Kind::Picture => "Picture",
+		Kind::Text => "Text",
+		Kind::Sound => "Sound",
+		Kind::Film => "Film",
+		Kind::Package => "Package",
+		Kind::Plugin => "Plugin",
+		Kind::Program => "Program",
+		Kind::Description => "Description",
+		Kind::Dump => "Crash report",
+		Kind::Other => "File",
+	}
+}
+
+pub fn files_in(folder: &str) -> String {
+	format!("Files in {folder}")
+}
+
+/// What a click on the head of a column does. `down` tells how it sorts now, if it does.
+pub fn sorts(column: &str, down: Option<bool>) -> String {
+	match down {
+		None => format!("Sort by {column}"),
+		Some(false) => format!("Sort by {column}, sorted from the first to the last"),
+		Some(true) => format!("Sort by {column}, sorted from the last to the first"),
+	}
+}
+
+pub fn drop_in(folder: &str) -> String {
+	format!("Drop to send to {folder}, or on a folder in the list to send to that one.")
+}
+
+pub fn no_folder(path: &str) -> String {
+	format!("The Vita has no folder {}.", cut(path, 100))
+}
+
+pub fn no_match(filter: &str) -> String {
+	format!("No name has {} in it.", cut(filter, 60))
+}
+
+pub fn some_entries(shown: usize, all: usize) -> String {
+	format!("{} of {}", number(shown), entries(all))
+}
+
+pub fn chosen(count: usize, size: u64) -> String {
+	match size {
+		0 => format!("{} chosen", number(count)),
+		_ => format!("{} chosen, {}", number(count), bytes(size)),
+	}
+}
+
+pub fn counting(so_far: &Tally) -> String {
+	format!("Counting. So far: {}.", tally(so_far))
+}
+
+pub fn not_counted(why: &str) -> String {
+	format!("The files cannot be counted. {why}")
+}
+
+pub fn name_taken(name: &str) -> String {
+	format!("{} exists in this folder already. Type another name.", short(name))
+}
+
+pub fn bad_name(why: &str) -> String {
+	format!("This name cannot be used: {}", full_stop(&short(why)))
+}
+
+pub fn no_program(name: &str) -> String {
+	format!("This computer has no program that opens {name}. Copy it to the computer instead.")
+}
+
+pub fn opened(name: &str) -> String {
+	format!("{name} opens as a copy that cannot be changed. Nothing goes back to the Vita.")
+}
+
+pub fn copied(name: &str, folder: &Path) -> String {
+	format!("{name} was copied to {}.", folder.display())
+}
+
+pub fn deleted(name: &str) -> String {
+	format!("{name} was deleted.")
+}
+
+pub fn delete_title<'a>(entries: impl ExactSizeIterator<Item = &'a str> + Clone) -> String {
+	match entries.len() {
+		1 => format!("Delete {}?", names(entries)),
+		count => format!("Delete {}?", self::entries(count)),
+	}
+}
+
+/// What is deleted, and where it is.
+pub fn from_folder(paths: &[VitaPath]) -> String {
+	let folder = paths.first().and_then(VitaPath::parent);
+	let folder = folder.map(|folder| short(folder.as_str())).unwrap_or_default();
+	match paths {
+		[_] => format!("It is in {folder}."),
+		_ => format!("{}, all in {folder}.", names(paths.iter().map(VitaPath::name))),
+	}
+}
+
+pub fn goes(all: &Tally) -> String {
+	format!("{} go from the Vita. This cannot be undone.", tally(all))
+}
+
+pub fn replace_title(files: &[String]) -> String {
+	match files {
+		[file] => {
+			let name = file.rsplit(['/', '\\']).next().unwrap_or(file);
+			format!("Replace {}?", short(name))
+		}
+		_ => format!("Replace {} files?", number(files.len())),
+	}
+}
+
 pub const ONLY_THE_VITA: &str = "Only the Vita itself can use this name.";
 pub const PRIVATE: &str = "This is account or licence data. The app does not read or copy it.";
 pub const NOT_OPENED: &str = "Only pictures, sound, films, texts and PDF files open here, because another file can be a \

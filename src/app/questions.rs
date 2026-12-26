@@ -2,14 +2,17 @@
 
 use std::time::{Duration, Instant};
 
-use eframe::egui::{Button, Context, Id as WidgetId, Key, RichText, ScrollArea};
+use eframe::egui::{Button, Context, Id as WidgetId, Key, RichText, ScrollArea, Ui};
 use vita_formats::{Finding, Level};
-use vita_link::TitleId;
+use vita_link::{TitleId, VitaPath};
 
 use super::App;
-use super::kit::{self, Kind};
+use super::kit::{self, Glyph, Kind};
 use super::look::board;
-use crate::console::{Id, Job, Package};
+use super::transfers::Work;
+use crate::console::files::Removal;
+use crate::console::{Id, Job, Package, Step};
+use crate::files::Tally;
 use crate::text;
 
 /// How many seconds a question shows before an answer counts. A second click or a held key is for what was there before.
@@ -33,6 +36,69 @@ pub enum Question {
 	Unsafe(Id, String, Vec<Finding>),
 	/// Quit while files are sent.
 	Quit,
+	Delete(Doomed),
+	/// Replace these files with the ones that the transfers bring, on this computer or on the console.
+	Replace(Vec<Id>, Vec<String>, bool),
+}
+
+/// What the user wants to delete.
+pub struct Doomed {
+	paths: Vec<VitaPath>,
+	/// The count that looks how much it is.
+	ticket: u64,
+	/// So much was counted.
+	tally: Tally,
+	/// Whether that is all, or why it cannot be counted.
+	counted: Option<Result<(), String>>,
+	/// It was asked before, for this transfer, and is not the same any more.
+	row: Option<Id>,
+}
+
+impl Doomed {
+	/// The user agreed already, but to delete something else.
+	pub fn again(row: Id, paths: Vec<VitaPath>, tally: Tally) -> Self {
+		Self {
+			paths,
+			ticket: 0,
+			tally,
+			counted: Some(Ok(())),
+			row: Some(row),
+		}
+	}
+
+	fn words(&self) -> Words<'_> {
+		let names = self.paths.iter().map(VitaPath::name);
+		let mut text = vec![text::from_folder(&self.paths)];
+		let mut yes = None;
+		match &self.counted {
+			None => text.push(text::counting(&self.tally)),
+			Some(Ok(())) => {
+				if self.row.is_some() {
+					text.push(text::RECOUNT.to_owned());
+				}
+				text.push(text::goes(&self.tally));
+				yes = Some(text::DELETE_NOW);
+			}
+			Some(Err(why)) => text.push(text::not_counted(why)),
+		}
+		if self.paths.iter().any(is_app) {
+			text.push(text::ICON_STAYS.to_owned());
+		}
+		Words {
+			title: text::delete_title(names),
+			text,
+			findings: &[],
+			yes,
+			no: text::CANCEL,
+			kind: Kind::Danger,
+		}
+	}
+}
+
+/// Whether this is the whole folder of an application.
+fn is_app(path: &VitaPath) -> bool {
+	path.parent()
+		.is_some_and(|folder| folder.as_str().eq_ignore_ascii_case("ux0:app"))
 }
 
 /// What a question looks like. Without `yes`, there is nothing to agree to.
@@ -41,6 +107,7 @@ struct Words<'a> {
 	text: Vec<String>,
 	findings: &'a [Finding],
 	yes: Option<&'static str>,
+	no: &'static str,
 	kind: Kind,
 }
 
@@ -51,6 +118,7 @@ impl Question {
 			text: vec![text],
 			findings: &[],
 			yes: Some(yes),
+			no: text::CANCEL,
 			kind: Kind::Danger,
 		};
 		match self {
@@ -66,9 +134,23 @@ impl Question {
 				text: vec![text::UNSAFE.into()],
 				findings,
 				yes: Some(text::SEND_ANYWAY),
+				no: text::CANCEL,
 				kind: Kind::Danger,
 			},
 			Self::Package(package, _) => package_words(package),
+			Self::Delete(doomed) => doomed.words(),
+			Self::Replace(_, files, here) => Words {
+				title: text::replace_title(files),
+				text: vec![if *here {
+					text::exists_here(files)
+				} else {
+					text::exists(files)
+				}],
+				findings: &[],
+				yes: Some(text::REPLACE_NOW),
+				no: text::CANCEL,
+				kind: Kind::Danger,
+			},
 		}
 	}
 }
@@ -100,8 +182,23 @@ fn package_words(package: &Package) -> Words<'_> {
 		title,
 		text,
 		findings: &package.findings,
+		no: if yes.is_some() { text::CANCEL } else { text::CLOSE },
 		yes,
 		kind: Kind::Gold,
+	}
+}
+
+/// Write what was found in a file.
+pub fn findings(ui: &mut Ui, findings: &[Finding]) {
+	for finding in findings {
+		ui.horizontal_wrapped(|ui| {
+			let level = RichText::new(text::level(finding.level));
+			ui.label(match finding.level {
+				Level::Warning => level.strong(),
+				Level::Error | Level::Danger => level.color(board(ui).fault),
+			});
+			ui.label(text::full_stop(&finding.text));
+		});
 	}
 }
 
@@ -117,6 +214,56 @@ impl App {
 		}
 	}
 
+	/// Ask before these are deleted. The question shows at once, and can be answered when everything is counted.
+	pub fn ask_to_delete(&mut self, paths: Vec<VitaPath>) {
+		let ticket = self.console.count(paths.clone());
+		self.questions.push_back(Question::Delete(Doomed {
+			paths,
+			ticket,
+			tally: Tally::default(),
+			counted: None,
+			row: None,
+		}));
+	}
+
+	/// So much was counted. `false` when no question waits for it.
+	pub fn counted(&mut self, ticket: u64, result: &Result<(Tally, bool), String>) -> bool {
+		let found = self
+			.questions
+			.iter_mut()
+			.enumerate()
+			.find_map(|(i, question)| match question {
+				Question::Delete(doomed) if doomed.ticket == ticket && doomed.row.is_none() => Some((i, doomed)),
+				_ => None,
+			});
+		let Some((i, doomed)) = found else { return false };
+		match result {
+			Ok((tally, done)) => {
+				doomed.tally = *tally;
+				doomed.counted = done.then_some(Ok(()));
+			}
+			Err(why) => doomed.counted = Some(Err(why.clone())),
+		}
+		if i == 0 && doomed.counted.is_some() {
+			// It says something else now, which takes time to read too.
+			self.shown = None;
+		}
+		true
+	}
+
+	/// Ask before these files are replaced, together with the ones that wait for the same answer.
+	pub fn ask_to_replace(&mut self, id: Id, files: Vec<String>, here: bool) {
+		let shows = self.shown.is_some() && self.questions.len() == 1;
+		if let Some(Question::Replace(ids, all, h)) = self.questions.back_mut().filter(|_| !shows)
+			&& *h == here
+		{
+			ids.push(id);
+			all.extend(files);
+		} else {
+			self.questions.push_back(Question::Replace(vec![id], files, here));
+		}
+	}
+
 	/// Show the first question, and do what the answer says.
 	pub fn ask(&mut self, ctx: &Context) {
 		let Some(question) = self.questions.front() else {
@@ -125,6 +272,7 @@ impl App {
 				if let Some(widget) = widget {
 					ctx.memory_mut(|m| m.request_focus(widget));
 				}
+				self.files.take_focus();
 				// A picture that comes back later takes it too.
 				if widget.is_none() || !self.facts.playing(Instant::now()) {
 					self.screen.take_focus();
@@ -152,24 +300,13 @@ impl App {
 				ScrollArea::vertical()
 					.animated(false)
 					.max_height(height)
-					.show(ui, |ui| {
-						for finding in words.findings {
-							ui.horizontal_wrapped(|ui| {
-								let level = RichText::new(text::level(finding.level));
-								ui.label(match finding.level {
-									Level::Warning => level.strong(),
-									Level::Error | Level::Danger => level.color(board(ui).fault),
-								});
-								ui.label(text::full_stop(&finding.text));
-							});
-						}
-					});
+					.show(ui, |ui| findings(ui, words.findings));
 			}
 			kit::answers(ui, |ui| {
 				let yes = words
 					.yes
 					.is_some_and(|yes| kit::button(ui, words.kind, true, Button::new(yes)).clicked());
-				let no = kit::plain(ui, true, if words.yes.is_some() { text::CANCEL } else { text::CLOSE });
+				let no = kit::plain(ui, true, words.no);
 				// The harmless answer has the focus first.
 				if ui.memory(|m| m.focused().is_none()) || first {
 					no.request_focus();
@@ -199,6 +336,25 @@ impl App {
 				}
 				self.answer(id, answer);
 			}
+			Question::Replace(ids, ..) => ids.into_iter().for_each(|id| self.replace(id, answer)),
+			Question::Delete(doomed) if !answer => {
+				self.console.count(Vec::new());
+				if let Some(id) = doomed.row {
+					self.step(id, Step::Cancelled);
+				}
+			}
+			Question::Delete(Doomed { paths, tally, row, .. }) => match row {
+				Some(id) => {
+					self.transfers.agree_to_delete(id, tally);
+					self.answer(id, true);
+				}
+				None => {
+					let name = text::names(paths.iter().map(VitaPath::name));
+					self.queue(name, Glyph::Close, Work::Delete(Removal { paths, tally }));
+				}
+			},
+			// Its copy is not needed any more.
+			Question::Package(package, None) if !answer => self.files.copies.discard(&package.path),
 			_ if !answer => {}
 			Question::Remove(id, _) => self.console.send(Job::Remove(id)),
 			Question::Restart => self.console.send(Job::Restart),
