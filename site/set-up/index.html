@@ -102,7 +102,8 @@
                         </li>
                         <li>
                             <h3>Add them to the list of plugins</h3>
-                            <p>Open <code>ur0:tai/config.txt</code> and add these lines. Keep the lines that are there. Leave out vitastream when only files and buttons are wanted.</p>
+                            <p>Open <code>ur0:tai/config.txt</code> and add these lines. Keep the lines that are there, except an older video plugin such as <code>udcd_uvc.skprx</code>: two of them must never load together, so put a <code>#</code> before its line. Leave out vitastream when only files and buttons are wanted.</p>
+                            <p>If the memory card has a file <code>ux0:tai/config.txt</code>, the console reads that one and not <code>ur0:tai/config.txt</code>. Then change and save that file.</p>
                             <div class="sheet copy">
                                 <pre>
 *KERNEL
@@ -196,7 +197,7 @@ ur0:tai/vitacompanion.suprx</pre>
                             </tr>
                             <tr>
                                 <th scope="row">The console does not go to sleep</th>
-                                <td>That is so while VitaCompanion runs. The power button still works.</td>
+                                <td>That is so while VitaCompanion runs. The power button still works. Take the cable out before the console sleeps: with vitastream, sleep can fail while the cable is in.</td>
                             </tr>
                             <tr>
                                 <th scope="row">No console answers on <span class="keep">Wi-Fi</span></th>

@@ -105,7 +105,9 @@ The Vita needs HENkaku or h-encore, and two plugins. They are the work of others
 1. Download `vitastream.skprx` from vitastream, and `vitacompanion.suprx` and `vitacompanion_kernel.skprx` from
    VitaCompanion.
 2. With VitaShell, copy the three files to `ur0:tai/`.
-3. Add them to `ur0:tai/config.txt`. Keep the lines that are there:
+3. Save a copy of `ur0:tai/config.txt` outside of that folder, then add the plugins to it. If the memory card has a file
+   `ux0:tai/config.txt`, the Vita reads that one instead: then change that. Keep the lines that are there, except an older
+   video plugin such as `udcd_uvc.skprx`. Two of them must never load together, so put a `#` before its line:
 
    ```
    *KERNEL
@@ -123,6 +125,8 @@ The Vita needs HENkaku or h-encore, and two plugins. They are the work of others
 
 While the plugins use the cable, Content Manager and the USB mode of VitaShell cannot. To get them back, delete
 `vitacompanion_usb.txt`, take the line of vitastream out of `config.txt`, and restart the Vita.
+
+Take the cable out before the Vita sleeps: with vitastream, sleep can fail while the cable is in.
 
 A mistake in `config.txt` can stop the Vita from starting its plugins. Hold L while it starts: then it loads none, and
 the file can be corrected.
