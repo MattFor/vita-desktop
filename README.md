@@ -37,17 +37,7 @@ endorsed by Sony.
 
 ## Install
 
-On Linux:
-
-```sh
-curl -LO https://github.com/MattFor/vita-desktop/releases/latest/download/vita-desktop-x86_64.AppImage
-chmod +x vita-desktop-x86_64.AppImage
-./vita-desktop-x86_64.AppImage
-```
-
-For Windows there is a single `.exe`, for macOS a `.dmg`, both on the
-[releases page](https://github.com/MattFor/vita-desktop/releases/latest). Neither is signed by a known publisher, so
-each system asks once: [docs/install.md](docs/install.md) says what to click.
+There is no release yet: until the first one, see [Building](#building).
 
 ## Usage
 

@@ -1,5 +1,8 @@
 # Installing
 
+There is no release yet, so nothing on this page can be downloaded: until the first one, see
+[Building](../README.md#building). [The Vita](#the-vita) needs the same steps.
+
 The [releases page](https://github.com/MattFor/vita-desktop/releases/latest) has a file for each system, and
 `SHA256SUMS`. Then prepare [the Vita](#the-vita) once.
 
