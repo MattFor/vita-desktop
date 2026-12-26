@@ -1,76 +1,160 @@
-//! Fonts, lines and colours: the system's fonts, light or dark like the system, square and without motion.
+//! Colours, fonts and lines: a circuit board in petrol or white, with gold for what is live or chosen.
 
-use eframe::egui::epaint::text::{FontInsert, FontPriority, InsertFontFamily};
-use eframe::egui::style::{HandleShape, ScrollStyle};
-use eframe::egui::{Color32, Context, CornerRadius, FontData, FontFamily, FontId, Shadow, Stroke, TextStyle, vec2};
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use eframe::egui::style::{HandleShape, ScrollStyle, Selection};
+use eframe::egui::{
+	Color32, Context, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Shadow, Stroke, Style, TextStyle,
+	Ui, Visuals, vec2,
+};
 use eframe::{CreationContext, wgpu};
 use fontique::{Collection, CollectionOptions, GenericFamily, QueryFont, QueryStatus, SourceCache};
 
 use super::Tell;
 
-pub fn apply(ctx: &Context) {
-	fonts(ctx);
-	ctx.all_styles_mut(|style| {
-		style.animation_time = 0.0;
-		style.text_styles = [
-			(TextStyle::Small, FontId::proportional(11.0)),
-			(TextStyle::Body, FontId::proportional(13.0)),
-			(TextStyle::Button, FontId::proportional(13.0)),
-			(TextStyle::Heading, FontId::proportional(15.0)),
-			(TextStyle::Monospace, FontId::monospace(12.0)),
-		]
-		.into();
-		style.spacing.item_spacing = vec2(6.0, 5.0);
-		style.spacing.button_padding = vec2(7.0, 3.0);
-		style.spacing.slider_width = 90.0;
-		style.spacing.scroll = ScrollStyle::solid();
-		style.spacing.scroll.bar_width = 10.0;
-		style.spacing.scroll.fade.strength = 0.0;
-		let visuals = &mut style.visuals;
-		visuals.window_shadow = Shadow::NONE;
-		visuals.popup_shadow = Shadow::NONE;
-		visuals.window_corner_radius = CornerRadius::ZERO;
-		visuals.menu_corner_radius = CornerRadius::ZERO;
-		visuals.handle_shape = HandleShape::Rect { aspect_ratio: 0.5 };
-		// Full contrast, and buttons that look like buttons.
-		let (text, line) = if visuals.dark_mode {
-			(Color32::from_gray(224), Color32::from_gray(92))
-		} else {
-			(Color32::from_gray(16), Color32::from_gray(150))
-		};
-		// egui's own red is hard to read on both.
-		visuals.error_fg_color = if visuals.dark_mode {
-			Color32::from_rgb(255, 125, 115)
-		} else {
-			Color32::from_rgb(170, 0, 0)
-		};
-		visuals.widgets.noninteractive.fg_stroke.color = text;
-		visuals.widgets.inactive.fg_stroke.color = text;
-		visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, line);
-		// The handle of a scroll bar and the line of a slider.
-		visuals.widgets.inactive.bg_fill = Color32::from_gray(if visuals.dark_mode { 84 } else { 200 });
-		if !visuals.dark_mode {
-			visuals.hyperlink_color = Color32::from_rgb(0, 85, 175);
-		}
-		// The widget with the focus has a dark line, and does not look chosen.
-		visuals.widgets.active.weak_bg_fill = visuals.widgets.hovered.weak_bg_fill;
-		visuals.widgets.active.bg_stroke = Stroke::new(1.0, text);
-		let widgets = &mut visuals.widgets;
-		for widget in [
-			&mut widgets.noninteractive,
-			&mut widgets.inactive,
-			&mut widgets.hovered,
-			&mut widgets.active,
-			&mut widgets.open,
-		] {
-			widget.corner_radius = CornerRadius::ZERO;
-			widget.expansion = 0.0;
-		}
-	});
+/// The colours of one theme.
+pub struct Board {
+	/// The window.
+	pub mask: Color32,
+	/// Content: lists, text fields, what is around the picture.
+	pub deep: Color32,
+	/// Buttons, and what the pointer is on.
+	pub raised: Color32,
+	/// Lines that only divide.
+	pub line: Color32,
+	/// Outlines of controls, and traces that are not live.
+	pub edge: Color32,
+	/// Text.
+	pub silk: Color32,
+	/// Second text.
+	pub silk_dim: Color32,
+	/// Live or chosen, and nothing else.
+	pub gold: Color32,
+	/// Text on gold.
+	pub on_gold: Color32,
+	/// Errors, a broken trace, deleting.
+	pub fault: Color32,
 }
 
-/// The system's own fonts come first; egui's stay for what they lack.
-fn fonts(ctx: &Context) {
+pub const DARK: Board = Board {
+	mask: Color32::from_rgb(0x0F, 0x2A, 0x2E),
+	deep: Color32::from_rgb(0x0A, 0x1E, 0x21),
+	raised: Color32::from_rgb(0x17, 0x39, 0x3E),
+	line: Color32::from_rgb(0x2B, 0x55, 0x5B),
+	edge: Color32::from_rgb(0x4C, 0x86, 0x8D),
+	silk: Color32::from_rgb(0xE8, 0xEF, 0xEA),
+	silk_dim: Color32::from_rgb(0x9D, 0xB6, 0xB4),
+	gold: Color32::from_rgb(0xE2, 0xB2, 0x53),
+	on_gold: Color32::from_rgb(0x1B, 0x15, 0x03),
+	fault: Color32::from_rgb(0xFF, 0x8A, 0x73),
+};
+
+pub const LIGHT: Board = Board {
+	mask: Color32::from_rgb(0xEE, 0xF1, 0xEF),
+	deep: Color32::from_rgb(0xFF, 0xFF, 0xFF),
+	raised: Color32::from_rgb(0xDD, 0xE4, 0xE1),
+	line: Color32::from_rgb(0xB4, 0xC2, 0xBE),
+	edge: Color32::from_rgb(0x64, 0x7E, 0x7B),
+	silk: Color32::from_rgb(0x10, 0x29, 0x2C),
+	silk_dim: Color32::from_rgb(0x4A, 0x64, 0x66),
+	gold: Color32::from_rgb(0x83, 0x59, 0x00),
+	on_gold: Color32::from_rgb(0xFF, 0xFF, 0xFF),
+	fault: Color32::from_rgb(0xA8, 0x20, 0x0D),
+};
+
+/// The colours of the theme that shows.
+pub fn board(ui: &Ui) -> &'static Board {
+	of(ui.visuals())
+}
+
+pub fn of(visuals: &Visuals) -> &'static Board {
+	if visuals.dark_mode { &DARK } else { &LIGHT }
+}
+
+/// How much is left of a control that is off.
+const OFF: f32 = 0.7;
+
+const MEDIUM: &str = "Barlow Semi Condensed Medium";
+const SEMIBOLD: &str = "Barlow Semi Condensed SemiBold";
+
+/// Navigation and buttons.
+pub fn medium(size: f32) -> FontId {
+	FontId::new(size, FontFamily::Name(MEDIUM.into()))
+}
+
+/// Headings.
+pub fn semibold(size: f32) -> FontId {
+	FontId::new(size, FontFamily::Name(SEMIBOLD.into()))
+}
+
+pub fn apply(ctx: &Context) {
+	ctx.set_fonts(fonts());
+	ctx.all_styles_mut(style);
+}
+
+fn style(style: &mut Style) {
+	style.animation_time = 0.0;
+	style.text_styles = [
+		(TextStyle::Small, FontId::proportional(13.0)),
+		(TextStyle::Body, FontId::proportional(14.0)),
+		(TextStyle::Button, medium(15.0)),
+		(TextStyle::Heading, semibold(17.0)),
+		(TextStyle::Monospace, FontId::monospace(13.0)),
+	]
+	.into();
+	let spacing = &mut style.spacing;
+	spacing.item_spacing = vec2(8.0, 6.0);
+	spacing.button_padding = vec2(10.0, 4.0);
+	spacing.interact_size.y = 28.0;
+	spacing.slider_width = 96.0;
+	spacing.scroll = ScrollStyle::solid();
+	spacing.scroll.bar_width = 8.0;
+	spacing.scroll.fade.strength = 0.0;
+
+	let board = of(&style.visuals);
+	let visuals = &mut style.visuals;
+	visuals.window_shadow = Shadow::NONE;
+	visuals.popup_shadow = Shadow::NONE;
+	visuals.window_corner_radius = CornerRadius::ZERO;
+	visuals.menu_corner_radius = CornerRadius::ZERO;
+	visuals.window_fill = board.deep;
+	visuals.window_stroke = Stroke::new(1.0, board.edge);
+	visuals.panel_fill = board.mask;
+	visuals.faint_bg_color = board.raised;
+	visuals.extreme_bg_color = board.deep;
+	visuals.weak_text_color = Some(board.silk_dim);
+	visuals.hyperlink_color = board.silk;
+	visuals.error_fg_color = board.fault;
+	visuals.warn_fg_color = board.fault;
+	visuals.selection = Selection {
+		bg_fill: board.gold,
+		stroke: Stroke::new(1.0, board.on_gold),
+	};
+	visuals.text_cursor.stroke = Stroke::new(2.0, board.gold);
+	visuals.handle_shape = HandleShape::Circle;
+	visuals.disabled_alpha = OFF;
+	let widgets = &mut visuals.widgets;
+	for (widget, fill, outline) in [
+		(&mut widgets.noninteractive, Color32::TRANSPARENT, board.line),
+		(&mut widgets.inactive, board.raised, board.edge),
+		(&mut widgets.hovered, board.line, board.silk),
+		(&mut widgets.active, board.line, board.silk),
+		(&mut widgets.open, board.line, board.silk),
+	] {
+		widget.weak_bg_fill = fill;
+		// The handle of a scroll bar and the line of a slider.
+		widget.bg_fill = outline;
+		widget.bg_stroke = Stroke::new(1.0, outline);
+		widget.fg_stroke = Stroke::new(1.0, board.silk);
+		widget.corner_radius = CornerRadius::ZERO;
+		widget.expansion = 0.0;
+	}
+}
+
+/// The system's own fonts, then egui's for what they lack. Names and headings have a font that comes with the app, and
+/// fall back to the same ones.
+fn fonts() -> FontDefinitions {
 	let mut collection = Collection::new(CollectionOptions {
 		shared: false,
 		system_fonts: true,
@@ -86,7 +170,8 @@ fn fonts(ctx: &Context) {
 		});
 		found
 	};
-	let wanted = [
+	let mut fonts = FontDefinitions::default();
+	let system = [
 		(
 			"system",
 			FontFamily::Proportional,
@@ -94,19 +179,37 @@ fn fonts(ctx: &Context) {
 		),
 		("system mono", FontFamily::Monospace, find(&[GenericFamily::Monospace])),
 	];
-	for (name, family, font) in wanted {
+	for (name, family, font) in system {
 		if let Some(font) = font {
-			let place = InsertFontFamily {
-				family,
-				priority: FontPriority::Highest,
-			};
-			ctx.add_font(FontInsert::new(
-				name,
-				FontData::from_blob(font.blob.into_raw_parts().0, font.index),
-				vec![place],
-			));
+			let data = FontData::from_blob(font.blob.into_raw_parts().0, font.index);
+			fonts.font_data.insert(name.to_owned(), Arc::new(data));
+			fonts.families.entry(family).or_default().insert(0, name.to_owned());
 		}
 	}
+	let text = fonts
+		.families
+		.get(&FontFamily::Proportional)
+		.cloned()
+		.unwrap_or_default();
+	let own: BTreeMap<&str, &'static [u8]> = [
+		(
+			MEDIUM,
+			include_bytes!("../../packaging/fonts/BarlowSemiCondensed-Medium.ttf").as_slice(),
+		),
+		(
+			SEMIBOLD,
+			include_bytes!("../../packaging/fonts/BarlowSemiCondensed-SemiBold.ttf").as_slice(),
+		),
+	]
+	.into();
+	for (name, data) in own {
+		fonts
+			.font_data
+			.insert(name.to_owned(), Arc::new(FontData::from_static(data)));
+		let chain = [name.to_owned()].into_iter().chain(text.iter().cloned()).collect();
+		fonts.families.insert(FontFamily::Name(name.into()), chain);
+	}
+	fonts
 }
 
 /// Follow the system's choice of light or dark. The window library does it, except on Linux.
@@ -184,15 +287,57 @@ pub fn present_mode(cc: &CreationContext<'_>) -> Option<wgpu::PresentMode> {
 		.then_some(wgpu::PresentMode::Mailbox)
 }
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(test)]
 mod tests {
-	use eframe::egui::Theme;
-	use zbus::zvariant::Value;
+	use eframe::egui::{Color32, Rgba};
 
-	use super::scheme;
+	use super::{DARK, LIGHT, OFF};
+
+	fn contrast(a: Color32, b: Color32) -> f32 {
+		let light = |c| {
+			let c = Rgba::from(c);
+			0.2126 * c.r() + 0.7152 * c.g() + 0.0722 * c.b() + 0.05
+		};
+		let (a, b) = (light(a), light(b));
+		a.max(b) / a.min(b)
+	}
 
 	#[test]
+	fn every_colour_can_be_read() {
+		for (theme, b) in [("dark", DARK), ("light", LIGHT)] {
+			let check = |what: &str, colour: Color32, on: Color32, least: f32| {
+				let contrast = contrast(colour, on);
+				assert!(contrast >= least, "{theme} {what}: {contrast:.2}, not {least}");
+			};
+			for (name, ground) in [("mask", b.mask), ("deep", b.deep), ("raised", b.raised)] {
+				check(&format!("silk on {name}"), b.silk, ground, 4.5);
+				check(&format!("silk_dim on {name}"), b.silk_dim, ground, 4.5);
+				check(&format!("gold on {name}"), b.gold, ground, 4.5);
+				check(&format!("fault on {name}"), b.fault, ground, 4.5);
+				let off = |i: usize| (f32::from(b.silk[i]) * OFF + f32::from(ground[i]) * (1.0 - OFF)) as u8;
+				check(
+					&format!("off on {name}"),
+					Color32::from_rgb(off(0), off(1), off(2)),
+					ground,
+					4.5,
+				);
+			}
+			check("on_gold", b.on_gold, b.gold, 4.5);
+			// What the pointer is on.
+			check("silk on line", b.silk, b.line, 4.5);
+			check("edge on mask", b.edge, b.mask, 3.0);
+			check("edge on deep", b.edge, b.deep, 3.0);
+		}
+	}
+
+	#[cfg(target_os = "linux")]
+	#[test]
 	fn no_preference_is_light() {
+		use eframe::egui::Theme;
+		use zbus::zvariant::Value;
+
+		use super::scheme;
+
 		let themes = [Theme::Light, Theme::Dark, Theme::Light];
 		for (value, theme) in (0_u32..).zip(themes) {
 			assert_eq!(scheme(&Value::U32(value)), Some(theme));

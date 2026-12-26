@@ -1,8 +1,15 @@
 //! The window: what it knows, what reaches it from the threads, and what is on every tab.
 
 mod apps;
+mod files;
+// The Files tab uses the rest.
+#[allow(dead_code)]
+mod glyph;
+#[allow(dead_code)]
+mod kit;
 mod look;
 mod questions;
+mod rail;
 mod screen;
 mod setup;
 mod sound;
@@ -18,8 +25,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use eframe::egui::{
-	Align, CentralPanel, Context, Event as Input, Id, Key, KeyboardShortcut, Label, Layout, Modifiers, Panel, RichText,
-	Sides, TextWrapMode, Theme, Ui, ViewportCommand, accesskit,
+	Button, CentralPanel, Context, Event as Input, Frame as Room, Id, Key, KeyboardShortcut, Margin, Modifiers, Panel,
+	RichText, Sides, TextWrapMode, Theme, Ui, ViewportCommand, accesskit,
 };
 use eframe::{CreationContext, egui_wgpu, wgpu};
 
@@ -132,6 +139,7 @@ impl Listener for CameraThread {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tab {
 	Screen,
+	Files,
 	Apps,
 	Transfers,
 	Setup,
@@ -144,11 +152,12 @@ const FULL_SCREEN: KeyboardShortcut = if cfg!(target_os = "macos") {
 	KeyboardShortcut::new(Modifiers::NONE, Key::F11)
 };
 
-const TABS: [(Tab, Key); 4] = [
+const TABS: [(Tab, Key); 5] = [
 	(Tab::Screen, Key::Num1),
-	(Tab::Apps, Key::Num2),
-	(Tab::Transfers, Key::Num3),
-	(Tab::Setup, Key::Num4),
+	(Tab::Files, Key::Num2),
+	(Tab::Apps, Key::Num3),
+	(Tab::Transfers, Key::Num4),
+	(Tab::Setup, Key::Num5),
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -531,9 +540,8 @@ impl App {
 	fn state_line(&self) -> StateLine {
 		let now = Instant::now();
 		let playing = self.facts.playing(now);
-		let usb = self.facts.usb.is_some().then_some(vita_link::Link::Usb);
 		StateLine {
-			link: usb.or(self.facts.info().map(|info| info.link)),
+			link: self.link_kind(),
 			starting: self.facts.video_starts(now),
 			video: playing.then(|| self.viewer.latest.size()).flatten(),
 			rate: self.rate.fps,
@@ -545,22 +553,10 @@ impl App {
 		}
 	}
 
-	fn top(&mut self, ui: &mut Ui) {
-		ui.horizontal(|ui| {
-			for ((tab, _), name) in TABS.into_iter().zip(text::TABS) {
-				let label = ui.selectable_label(self.tab == tab, name);
-				if self.tab == tab && std::mem::take(&mut self.focus_tab) {
-					label.request_focus();
-				}
-				if label.clicked() {
-					self.open_tab(tab);
-				}
-			}
-			let line = self.state_line().to_string();
-			ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-				ui.add(Label::new(line).truncate());
-			});
-		});
+	/// How the console is reached, if it is.
+	fn link_kind(&self) -> Option<vita_link::Link> {
+		let usb = self.facts.usb.is_some().then_some(vita_link::Link::Usb);
+		usb.or(self.facts.info().map(|info| info.link))
 	}
 
 	/// The problem, unless the tab itself shows it, and the last message.
@@ -568,12 +564,12 @@ impl App {
 		let elsewhere = match self.tab {
 			Tab::Screen => !self.facts.playing(Instant::now()),
 			Tab::Setup => true,
-			Tab::Apps | Tab::Transfers => false,
+			Tab::Files | Tab::Apps | Tab::Transfers => false,
 		};
 		if let Some(problem) = self.problem.clone().filter(|_| !elsewhere) {
 			let words = text::problem(&problem);
 			ui.horizontal_wrapped(|ui| {
-				let what = ui.label(RichText::new(&*words.what).strong());
+				let what = ui.label(RichText::new(&*words.what).color(look::board(ui).fault));
 				live(ui, &what);
 				ui.label(words.fix);
 				self.remedy_button(ui, &problem);
@@ -592,12 +588,12 @@ impl App {
 				live(ui, &message);
 			},
 			|ui| {
-				if ui.button(text::DETAILS).clicked() {
+				if kit::plain(ui, true, text::DETAILS).clicked() {
 					self.open_tab(Tab::Setup);
 					self.show_log = true;
 				}
 				if let Some(file) = &self.message.file
-					&& ui.button(text::SHOW_IN_FOLDER).clicked()
+					&& kit::plain(ui, true, text::SHOW_IN_FOLDER).clicked()
 				{
 					open(file.parent().unwrap_or(file));
 				}
@@ -621,7 +617,7 @@ impl App {
 			Remedy::Restart => text::RESTART,
 			Remedy::CopyRule => text::COPY_RULE,
 		};
-		if ui.button(name).clicked() {
+		if kit::button(ui, kit::Kind::Gold, true, Button::new(name)).clicked() {
 			match remedy {
 				Remedy::StartVideo => {
 					self.facts.video = VideoStart::Wanted;
@@ -664,22 +660,49 @@ impl eframe::App for App {
 		if self.questions.is_empty() {
 			self.shortcuts(&ctx, full);
 		}
-		if !full {
-			Panel::top("top").show(ui, |ui| self.top(ui));
-			Panel::bottom("bottom").show(ui, |ui| self.bottom(ui));
-		}
 		let window = ctx.input(|i| i.focused);
 		if self.tab != Tab::Screen {
 			self.let_go();
 		}
-		match self.tab {
-			Tab::Screen => self.screen_tab(ui, full, window),
-			Tab::Apps => drop(CentralPanel::default().show(ui, |ui| self.apps_tab(ui))),
-			Tab::Transfers => drop(CentralPanel::default().show(ui, |ui| self.transfers_tab(ui))),
-			Tab::Setup => drop(CentralPanel::default().show(ui, |ui| self.setup_tab(ui))),
+		if full {
+			self.screen_tab(ui, full, window);
+		} else {
+			let mask = Room::new().fill(look::board(ui).mask);
+			Panel::left("rail")
+				.exact_size(rail::width(ui.max_rect().width()))
+				.show_separator_line(false)
+				.frame(mask)
+				.show(ui, |ui| self.rail(ui));
+			let margin = Margin {
+				left: 2,
+				right: 8,
+				top: 6,
+				bottom: 6,
+			};
+			Panel::bottom("bottom")
+				.show_separator_line(false)
+				.frame(mask.inner_margin(margin))
+				.show(ui, |ui| self.bottom(ui));
+			let margin = Margin {
+				right: 8,
+				top: 8,
+				..Margin::ZERO
+			};
+			CentralPanel::no_frame()
+				.frame(mask.inner_margin(margin))
+				.show(ui, |ui| {
+					kit::sheet(ui, |ui| match self.tab {
+						Tab::Screen => self.screen_tab(ui, full, window),
+						Tab::Files => self.files_tab(ui),
+						Tab::Apps => self.apps_tab(ui),
+						Tab::Transfers => self.transfers_tab(ui),
+						Tab::Setup => self.setup_tab(ui),
+					});
+				});
 		}
 		self.ask(&ctx);
 		self.drops(&ctx);
+		kit::focus(&ctx);
 		self.choose_files(frame);
 	}
 

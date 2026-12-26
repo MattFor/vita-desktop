@@ -253,21 +253,25 @@ pub struct StateLine {
 	pub paused: bool,
 }
 
+impl StateLine {
+	/// Only the picture: its size, and how many a second.
+	pub fn picture(&self) -> String {
+		match (self.video, self.rate) {
+			(Some((width, height)), Some(rate)) => format!("{width}x{height} · {rate} fps"),
+			(Some((width, height)), None) => format!("{width}x{height}"),
+			_ => String::new(),
+		}
+	}
+}
+
 impl fmt::Display for StateLine {
 	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-		f.write_str(match self.link {
-			None => "No Vita",
-			Some(Link::Usb) => "USB",
-			Some(Link::Net) => "Wi-Fi",
-		})?;
+		f.write_str(self.link.map_or("No Vita", link))?;
 		if self.starting {
 			f.write_str(" · video starts")?;
 		}
-		if let Some((width, height)) = self.video {
-			write!(f, " · video {width}x{height}")?;
-			if let Some(rate) = self.rate {
-				write!(f, " · {rate} fps")?;
-			}
+		if self.video.is_some() {
+			write!(f, " · video {}", self.picture())?;
 		}
 		if let Some(since) = self.recording {
 			write!(f, " · recording {}", time(since))?;
@@ -282,7 +286,16 @@ impl fmt::Display for StateLine {
 // The window.
 pub const APP: &str = "Vita Desktop";
 pub const VERSION_LINE: &str = concat!("Vita Desktop ", env!("CARGO_PKG_VERSION"));
-pub const TABS: [&str; 4] = ["Screen", "Apps", "Transfers", "Set-up"];
+pub const TABS: [&str; 5] = [SCREEN, FILES, APPS, TRANSFERS, SET_UP];
+pub const SCREEN: &str = "Screen";
+pub const FILES: &str = "Files";
+pub const APPS: &str = "Apps";
+pub const TRANSFERS: &str = "Transfers";
+pub const SET_UP: &str = "Set-up";
+/// The two ends of the link.
+pub const COMPUTER: &str = "Computer";
+pub const CONSOLE: &str = "Vita";
+pub const NO_LINK: &str = "Not connected";
 pub const DETAILS: &str = "Details";
 pub const SHOW_IN_FOLDER: &str = "Show in folder";
 pub const CANCEL: &str = "Cancel";
@@ -291,6 +304,23 @@ pub const COPY: &str = "Copy";
 pub const COPIED: &str = "Copied.";
 pub const NOT_CONNECTED: &str = "The Vita is not connected.";
 pub const TRY_AGAIN: &str = "Try again";
+
+/// How the console is reached.
+pub fn link(link: Link) -> &'static str {
+	match link {
+		Link::Usb => "USB",
+		Link::Net => "Wi-Fi",
+	}
+}
+
+/// The same while files go over it; `part` is from 0 to 1.
+pub fn link_part(kind: Link, part: f32) -> String {
+	format!("{} {} %", link(kind), percent(part))
+}
+
+pub fn percent(part: f32) -> u32 {
+	(part.clamp(0.0, 1.0) * 100.0) as u32
+}
 
 pub fn drop_files(folder: &str) -> String {
 	format!("Drop to send to {folder}. A .vpk file is installed.")
@@ -349,6 +379,9 @@ pub fn not_recorded(why: &str, kept: &[PathBuf]) -> String {
 	text
 }
 
+// The Files tab.
+pub const FILES_OFFLINE: &str = "The files appear when the Vita is connected.";
+
 // The Apps tab.
 pub const LAUNCH: &str = "Launch";
 pub const QUIT: &str = "Quit";
@@ -356,6 +389,8 @@ pub const QUIT_HINT: &str = "Ends the application. What it did not save is lost.
 pub const REMOVE: &str = "Remove…";
 pub const REMOVE_NOW: &str = "Remove";
 pub const REFRESH: &str = "Refresh";
+pub const TILES: &str = "Tiles";
+pub const LIST: &str = "List";
 pub const INSTALL: &str = "Install package…";
 pub const INSTALL_NOW: &str = "Install";
 pub const REPLACE_NOW: &str = "Replace";
@@ -445,6 +480,7 @@ pub const FAILED_SAVES: &str = "Saved on the drive, but not on the Vita:";
 pub const OPEN_CAPTURES: &str = "Open captures folder";
 pub const CLEAR: &str = "Clear finished";
 pub const DROP_HERE: &str = "Drop files or folders on this window to send them. A .vpk file is installed.";
+pub const NOTHING_SENT: &str = "No files are on their way.";
 pub const WAITS: &str = "Waits";
 pub const DONE: &str = "Done";
 pub const CANCELLED: &str = "Cancelled.";
