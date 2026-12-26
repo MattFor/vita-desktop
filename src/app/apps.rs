@@ -1,21 +1,23 @@
 //! The Apps tab: what is installed, to start, end and remove, and packages to install.
 
 use eframe::egui::{
-	Align2, Button, Color32, Context, EventFilter, FontId, Id, Key, Modifiers, Rect, Role, ScrollArea, Sense,
-	TextStyle, TextWrapMode, TextureHandle, TextureOptions, Ui, WidgetInfo, WidgetText, pos2, vec2,
+	Align2, Button, Context, EventFilter, Id, Key, Modifiers, Rect, Response, Role, ScrollArea, Sense, TextureHandle,
+	TextureOptions, Ui, WidgetInfo, pos2, vec2,
 };
 use vita_link::TitleId;
 
+use super::kit::{self, Glyph, Kind, Mark, Thumb};
+use super::look::{self, board};
 use super::transfers::Pick;
 use super::{App, questions::Question};
 use crate::console::{Installed, Job, removable};
 use crate::text;
 
-const ROW: f32 = 36.0;
-const ICON: f32 = 32.0;
+const ROW: f32 = 56.0;
+const ICON: f32 = 48.0;
 /// Where the columns after the name start, from the right.
-const ID: f32 = 170.0;
-const VERSION: f32 = 60.0;
+const ID: f32 = 190.0;
+const VERSION: f32 = 70.0;
 
 struct Row {
 	id: TitleId,
@@ -24,11 +26,27 @@ struct Row {
 	icon: Option<TextureHandle>,
 }
 
+impl Row {
+	fn thumb(&self) -> Thumb<'_> {
+		self.icon.as_ref().map_or(Thumb::Glyph(Glyph::App), Thumb::Picture)
+	}
+
+	fn name(&self) -> &str {
+		if self.name.is_empty() {
+			self.id.as_str()
+		} else {
+			&self.name
+		}
+	}
+}
+
 #[derive(Default)]
 pub struct Apps {
 	/// `None` until the console was asked.
 	rows: Option<Vec<Row>>,
 	selected: Option<TitleId>,
+	/// Rows in the place of tiles.
+	list: bool,
 }
 
 impl Apps {
@@ -83,111 +101,131 @@ impl Apps {
 impl App {
 	pub fn apps_tab(&mut self, ui: &mut Ui) {
 		let connected = self.facts.info().is_some();
-		let selected = self.apps.selected().map(|row| (row.id.clone(), row.name.clone()));
-		ui.horizontal_wrapped(|ui| {
-			let one = connected && selected.is_some();
-			let launch = ui.add_enabled(one, Button::new(text::LAUNCH)).clicked();
-			let quit = ui
-				.add_enabled(one, Button::new(text::QUIT))
-				.on_hover_text(text::QUIT_HINT);
-			let stays = selected.as_ref().is_some_and(|(id, _)| !removable(id));
-			let remove = ui.add_enabled(one && !stays, Button::new(text::REMOVE));
-			let remove = if stays {
-				remove.on_disabled_hover_text(text::VITASHELL_STAYS)
-			} else {
-				remove
-			};
-			if let Some((id, name)) = selected {
-				if launch {
-					self.console.send(Job::Launch(id));
-				} else if quit.clicked() {
-					self.console.send(Job::Quit(id));
-				} else if remove.clicked() {
-					self.questions.push_back(Question::Remove(id, name));
-				}
-			}
-			ui.separator();
-			if ui.button(text::INSTALL).clicked() {
-				self.transfers.pick(Pick::Package);
-			}
-			if ui.add_enabled(connected, Button::new(text::REFRESH)).clicked() {
-				self.console.send(Job::Apps);
-			}
-		});
-		ui.separator();
+		kit::header(ui, text::APPS, |ui| self.app_actions(ui, connected));
 		match &self.apps.rows {
-			None if connected => drop(ui.label(text::APPS_READ)),
-			None => drop(ui.label(text::APPS_OFFLINE)),
-			Some(rows) if rows.is_empty() => drop(ui.label(text::NO_APPS)),
+			None if connected => drop(kit::empty(ui, Glyph::App, text::APPS_READ, "", |_| {})),
+			None => drop(kit::empty(
+				ui,
+				Glyph::App,
+				text::NOT_CONNECTED,
+				text::APPS_OFFLINE,
+				|_| {},
+			)),
+			Some(rows) if rows.is_empty() => drop(kit::empty(ui, Glyph::App, text::NO_APPS, "", |_| {})),
 			Some(_) => self.app_list(ui),
 		}
 	}
 
+	fn app_actions(&mut self, ui: &mut Ui, connected: bool) {
+		let selected = self.apps.selected().map(|row| (row.id.clone(), row.name().to_owned()));
+		let one = connected && selected.is_some();
+		let launch = kit::plain(ui, one, text::LAUNCH).clicked();
+		let quit = kit::plain(ui, one, text::QUIT).on_hover_text(text::QUIT_HINT);
+		let stays = selected.as_ref().is_some_and(|(id, _)| !removable(id));
+		let remove = kit::button(ui, Kind::Danger, one && !stays, Button::new(text::REMOVE));
+		let remove = if stays {
+			remove.on_disabled_hover_text(text::VITASHELL_STAYS)
+		} else {
+			remove
+		};
+		if let Some((id, name)) = selected {
+			if launch {
+				self.console.send(Job::Launch(id));
+			} else if quit.clicked() {
+				self.console.send(Job::Quit(id));
+			} else if remove.clicked() {
+				self.questions.push_back(Question::Remove(id, name));
+			}
+		}
+		ui.add_space(8.0);
+		if kit::plain(ui, true, text::INSTALL).clicked() {
+			self.transfers.pick(Pick::Package);
+		}
+		if kit::tool(ui, Glyph::Reload, text::REFRESH, connected, None).clicked() {
+			self.console.send(Job::Apps);
+		}
+		ui.add_space(8.0);
+		for (list, glyph, name) in [(false, Glyph::Tiles, text::TILES), (true, Glyph::List, text::LIST)] {
+			if kit::tool(ui, glyph, name, true, Some(self.apps.list == list)).clicked() {
+				self.apps.list = list;
+			}
+		}
+	}
+
 	fn app_list(&mut self, ui: &mut Ui) {
-		let (line, _) =
-			ui.allocate_exact_size(vec2(ui.available_width(), ui.spacing().interact_size.y), Sense::hover());
-		let font = TextStyle::Body.resolve(ui.style());
+		let list = self.apps.list;
+		let head = list.then(|| {
+			ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::hover())
+				.0
+		});
 		let Some(rows) = &self.apps.rows else { return };
 		let current = rows.iter().position(|row| Some(&row.id) == self.apps.selected.as_ref());
 		let (mut choose, mut launch) = (None, false);
-		let list = ScrollArea::vertical()
+		let area = ScrollArea::vertical()
 			.animated(false)
 			.auto_shrink(false)
 			.show(ui, |ui| {
 				ui.spacing_mut().item_spacing.y = 0.0;
+				let columns = if list {
+					1
+				} else {
+					kit::tiles(ui.available_width() - 2.0 * MARGIN)
+				};
+				let mut line = Rect::NOTHING;
 				for (i, row) in rows.iter().enumerate() {
 					// Like in any list, Tab goes to one row and the arrows go on from there.
 					let stop = current.unwrap_or(0) == i;
-					let sense = if stop { Sense::click() } else { Sense::CLICK };
-					let (place, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::hover());
-					let response = ui.interact(place, Id::unique(("app", row.id.as_str())), sense);
-					let selected = current == Some(i);
+					let (id, selected) = (Id::unique(("app", row.id.as_str())), current == Some(i));
+					let response = if list {
+						let response = kit::row(ui, id, ROW, Mark::of(i, |i| current == Some(i)), stop);
+						draw(ui, row, response.rect);
+						response
+					} else {
+						let column = i % columns;
+						if column == 0 {
+							(line, _) = ui.allocate_exact_size(vec2(ui.available_width(), kit::TILE.y), Sense::hover());
+						}
+						let corner = line.min + vec2(MARGIN + column as f32 * kit::TILE.x, 0.0);
+						let place = Rect::from_min_size(corner, kit::TILE);
+						let texts = [row.name(), if row.name.is_empty() { "" } else { row.id.as_str() }];
+						kit::tile(ui, id, place, row.thumb(), texts, selected, stop)
+					};
 					response.widget_info(|| {
 						let name = text::app(&row.name, row.id.as_str(), &row.version);
 						WidgetInfo::selected(Role::ListBoxOption, true, selected, name)
 					});
-					if ui.is_rect_visible(place) {
-						draw(
-							ui,
-							row,
-							place,
-							&font,
-							selected,
-							response.has_focus(),
-							response.hovered(),
-						);
-					}
 					if response.clicked() {
 						choose = Some(i);
 					}
 					launch |= response.double_clicked();
 					if response.has_focus() {
-						let keep = EventFilter {
-							vertical_arrows: true,
-							..EventFilter::default()
-						};
-						ui.memory_mut(|m| m.set_focus_lock_filter(response.id, keep));
-						let pressed = |key| ui.input_mut(|i| i.consume_key(Modifiers::NONE, key));
-						launch |= selected && pressed(Key::Enter);
-						if pressed(Key::ArrowDown) {
-							choose = Some(if selected { (i + 1).min(rows.len() - 1) } else { i });
-						} else if pressed(Key::ArrowUp) {
-							choose = Some(i.saturating_sub(1));
-						}
-						if let Some(next) = choose {
-							let step = (next as f32 - i as f32) * ROW;
-							ui.scroll_to_rect(place.translate(vec2(0.0, step)), None);
+						launch |= selected && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter));
+						if let Some(next) = go(ui, &response, i, columns, rows.len()) {
+							// The first press chooses the one that has the focus.
+							let next = if selected { next } else { i };
+							choose = Some(next);
+							let step = vec2(0.0, (next / columns) as f32 - (i / columns) as f32);
+							ui.scroll_to_rect(response.rect.translate(step * response.rect.height()), None);
 						}
 					}
 				}
 			});
-		// Now it is known whether the list has a scroll bar.
-		let line = line.with_max_x(list.inner_rect.right());
-		let names = [text::NAME, text::TITLE_ID, text::VERSION];
-		for (x, name) in columns(line).into_iter().zip(names) {
-			let weak = ui.visuals().weak_text_color();
-			let place = pos2(x, line.center().y);
-			ui.painter().text(place, Align2::LEFT_CENTER, name, font.clone(), weak);
+		if let Some(head) = head {
+			// Now it is known whether the list has a scroll bar.
+			let head = head.with_max_x(area.inner_rect.right());
+			for (place, name) in columns(head)
+				.into_iter()
+				.zip([text::NAME, text::TITLE_ID, text::VERSION])
+			{
+				kit::write(
+					ui,
+					place,
+					Align2::LEFT_CENTER,
+					name,
+					look::medium(14.0),
+					board(ui).silk_dim,
+				);
+			}
 		}
 		if let Some(row) = choose {
 			let id = &rows[row].id;
@@ -201,54 +239,65 @@ impl App {
 	}
 }
 
-/// Where name, title ID and version start.
-fn columns(line: Rect) -> [f32; 3] {
-	[line.left() + ICON + 12.0, line.right() - ID, line.right() - VERSION]
+const MARGIN: f32 = kit::MARGIN - 6.0;
+
+/// Where the arrow keys go from here.
+fn go(ui: &Ui, response: &Response, from: usize, columns: usize, count: usize) -> Option<usize> {
+	let keep = EventFilter {
+		vertical_arrows: true,
+		horizontal_arrows: columns > 1,
+		..EventFilter::default()
+	};
+	ui.memory_mut(|m| m.set_focus_lock_filter(response.id, keep));
+	let pressed = |key| ui.input_mut(|i| i.consume_key(Modifiers::NONE, key));
+	let last = count - 1;
+	if pressed(Key::ArrowDown) {
+		// From above a short last line, to its end.
+		Some(if from / columns == last / columns {
+			from
+		} else {
+			(from + columns).min(last)
+		})
+	} else if pressed(Key::ArrowUp) {
+		Some(from.checked_sub(columns).unwrap_or(from))
+	} else if columns > 1 && pressed(Key::ArrowRight) {
+		Some((from + 1).min(last))
+	} else if columns > 1 && pressed(Key::ArrowLeft) {
+		Some(from.saturating_sub(1))
+	} else if pressed(Key::Home) {
+		Some(0)
+	} else if pressed(Key::End) {
+		Some(last)
+	} else {
+		None
+	}
 }
 
-fn draw(ui: &Ui, row: &Row, place: Rect, font: &FontId, selected: bool, focused: bool, hovered: bool) {
-	let visuals = ui.visuals();
-	let painter = ui.painter();
-	let colour = if selected {
-		painter.rect_filled(place, 0.0, visuals.selection.bg_fill);
-		visuals.selection.stroke.color
-	} else {
-		if hovered {
-			painter.rect_filled(place, 0.0, visuals.faint_bg_color);
-		}
-		visuals.text_color()
-	};
-	if focused {
-		painter.rect_stroke(
-			place,
-			0.0,
-			visuals.widgets.hovered.fg_stroke,
-			eframe::egui::StrokeKind::Inside,
-		);
+/// The places of name, title ID and version.
+fn columns(line: Rect) -> [Rect; 3] {
+	let starts = [
+		line.left() + kit::GUTTER + ICON + 12.0,
+		line.right() - ID,
+		line.right() - VERSION,
+	];
+	let ends = [starts[1] - 8.0, starts[2] - 8.0, line.right()];
+	[0, 1, 2].map(|i| Rect::from_min_max(pos2(starts[i], line.top()), pos2(ends[i], line.bottom())))
+}
+
+fn draw(ui: &Ui, row: &Row, place: Rect) {
+	if !ui.is_rect_visible(place) {
+		return;
 	}
-	if let Some(icon) = &row.icon {
-		let corner = pos2(place.left() + 2.0, place.center().y - ICON / 2.0);
-		let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-		painter.image(
-			icon.id(),
-			Rect::from_min_size(corner, vec2(ICON, ICON)),
-			whole,
-			Color32::WHITE,
-		);
-	}
-	let name = if row.name.is_empty() {
-		row.id.as_str()
-	} else {
-		&row.name
-	};
-	let [first, second, third] = columns(place);
-	let ends = [second - 8.0, third - 8.0, place.right()];
-	for ((x, end), text) in [first, second, third]
-		.into_iter()
-		.zip(ends)
-		.zip([name, row.id.as_str(), &row.version])
+	let icon = pos2(place.left() + kit::GUTTER, place.center().y - ICON / 2.0);
+	row.thumb().paint(ui, Rect::from_min_size(icon, vec2(ICON, ICON)));
+	let board = board(ui);
+	let texts = [row.name(), row.id.as_str(), &row.version];
+	for ((place, text), colour) in
+		columns(place)
+			.into_iter()
+			.zip(texts)
+			.zip([board.silk, board.silk_dim, board.silk_dim])
 	{
-		let text = WidgetText::from(text).into_galley(ui, Some(TextWrapMode::Truncate), end - x, font.clone());
-		painter.galley(pos2(x, place.center().y - text.size().y / 2.0), text, colour);
+		kit::write(ui, place, Align2::LEFT_CENTER, text, kit::body(ui), colour);
 	}
 }

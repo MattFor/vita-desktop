@@ -2,11 +2,13 @@
 
 use std::time::{Duration, Instant};
 
-use eframe::egui::{Align, Context, Id as WidgetId, Key, Layout, Modal, RichText, ScrollArea};
+use eframe::egui::{Button, Context, Id as WidgetId, Key, RichText, ScrollArea};
 use vita_formats::{Finding, Level};
 use vita_link::TitleId;
 
 use super::App;
+use super::kit::{self, Kind};
+use super::look::board;
 use crate::console::{Id, Job, Package};
 use crate::text;
 
@@ -39,6 +41,7 @@ struct Words<'a> {
 	text: Vec<String>,
 	findings: &'a [Finding],
 	yes: Option<&'static str>,
+	kind: Kind,
 }
 
 impl Question {
@@ -48,6 +51,7 @@ impl Question {
 			text: vec![text],
 			findings: &[],
 			yes: Some(yes),
+			kind: Kind::Danger,
 		};
 		match self {
 			Self::Remove(id, name) => plain(
@@ -62,6 +66,7 @@ impl Question {
 				text: vec![text::UNSAFE.into()],
 				findings,
 				yes: Some(text::SEND_ANYWAY),
+				kind: Kind::Danger,
 			},
 			Self::Package(package, _) => package_words(package),
 		}
@@ -96,6 +101,7 @@ fn package_words(package: &Package) -> Words<'_> {
 		text,
 		findings: &package.findings,
 		yes,
+		kind: Kind::Gold,
 	}
 }
 
@@ -137,38 +143,39 @@ impl App {
 			since: now,
 			ready: false,
 		});
-		let modal = Modal::new(WidgetId::unique("question")).show(ctx, |ui| {
-			ui.set_width((ctx.content_rect().width() - 48.0).min(440.0));
-			ui.label(RichText::new(&words.title).strong());
+		let modal = kit::question(ctx, WidgetId::unique("question"), &words.title, |ui| {
 			for text in &words.text {
 				ui.label(text);
 			}
 			if !words.findings.is_empty() {
-				let height = (ctx.content_rect().height() - 220.0).max(60.0);
+				let height = (ctx.content_rect().height() - 260.0).max(60.0);
 				ScrollArea::vertical()
 					.animated(false)
 					.max_height(height)
 					.show(ui, |ui| {
 						for finding in words.findings {
-							ui.label(format!(
-								"{}: {}",
-								text::level(finding.level),
-								text::full_stop(&finding.text)
-							));
+							ui.horizontal_wrapped(|ui| {
+								let level = RichText::new(text::level(finding.level));
+								ui.label(match finding.level {
+									Level::Warning => level.strong(),
+									Level::Error | Level::Danger => level.color(board(ui).fault),
+								});
+								ui.label(text::full_stop(&finding.text));
+							});
 						}
 					});
 			}
-			ui.add_space(4.0);
-			ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-				let yes = words.yes.is_some_and(|yes| ui.button(yes).clicked());
-				let no = ui.button(if words.yes.is_some() { text::CANCEL } else { text::CLOSE });
+			kit::answers(ui, |ui| {
+				let yes = words
+					.yes
+					.is_some_and(|yes| kit::button(ui, words.kind, true, Button::new(yes)).clicked());
+				let no = kit::plain(ui, true, if words.yes.is_some() { text::CANCEL } else { text::CLOSE });
 				// The harmless answer has the focus first.
 				if ui.memory(|m| m.focused().is_none()) || first {
 					no.request_focus();
 				}
 				if yes { Some(true) } else { no.clicked().then_some(false) }
 			})
-			.inner
 		});
 		let answer = if modal.should_close() { Some(false) } else { modal.inner };
 		if !shown.ready {

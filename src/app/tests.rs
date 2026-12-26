@@ -236,7 +236,7 @@ fn starts_the_video_plugin() {
 #[test]
 fn applications_by_keyboard() {
 	let mut window = Window::new("playing");
-	window.press(Modifiers::COMMAND, Key::Num2);
+	window.press(Modifiers::COMMAND, Key::Num3);
 	window.wait_for("Harbour, DEMO00001, version 01.02");
 	window.until("all names", |w| {
 		w.shows("VitaShell, VITASHELL") && w.shows("Terminal, DEMO00008")
@@ -244,8 +244,8 @@ fn applications_by_keyboard() {
 	window.harness.get_by_label("Harbour, DEMO00001, version 01.02").focus();
 	window.harness.step();
 	// The first press chooses it, the second one the next.
-	window.press(Modifiers::NONE, Key::ArrowDown);
-	window.press(Modifiers::NONE, Key::ArrowDown);
+	window.press(Modifiers::NONE, Key::ArrowRight);
+	window.press(Modifiers::NONE, Key::ArrowRight);
 	window.press(Modifiers::NONE, Key::Enter);
 	window.wait_for("DEMO00007 was started.");
 	window.click(text::REMOVE);
@@ -263,7 +263,7 @@ fn applications_by_keyboard() {
 #[test]
 fn a_dropped_file_is_sent_and_replaced_only_after_a_question() {
 	let mut window = Window::new("playing");
-	window.press(Modifiers::COMMAND, Key::Num3);
+	window.press(Modifiers::COMMAND, Key::Num4);
 	window.wait_for("ux0:data/notes/list.txt. Its copy on this computer is ");
 	window.connected();
 	window.drop_file("save.bin", b"one");
@@ -369,7 +369,7 @@ fn a_package_replaces_an_application_only_after_a_question() {
 			}
 		});
 	});
-	window.press(Modifiers::COMMAND, Key::Num3);
+	window.press(Modifiers::COMMAND, Key::Num4);
 	let path = package(window.dir.path(), "DEMO00001", "00.01", &module("SceLibKernel", 1));
 	// Nobody can see yet that it is installed already.
 	window.drop_path(path);
@@ -393,7 +393,7 @@ fn a_package_replaces_an_application_only_after_a_question() {
 fn a_cancelled_transfer_can_start_again_at_once() {
 	let mut window = Window::new("playing");
 	window.connected();
-	window.press(Modifiers::COMMAND, Key::Num3);
+	window.press(Modifiers::COMMAND, Key::Num4);
 	for name in ["one.bin", "two.bin", "three.bin"] {
 		window.drop_file(name, &vec![1; 8 << 20]);
 	}
@@ -445,7 +445,7 @@ fn a_question_takes_no_answer_that_was_for_something_else() {
 	assert_eq!(questions(&window), 1);
 	// A key that is held since before the question, and repeats.
 	window.click(text::CANCEL);
-	window.press(Modifiers::COMMAND, Key::Num4);
+	window.press(Modifiers::COMMAND, Key::Num5);
 	window.harness.key_down(Key::Enter);
 	window.harness.step();
 	window.harness.state_mut().ask_to_restart();
@@ -480,12 +480,12 @@ fn a_question_takes_no_answer_that_was_for_something_else() {
 fn the_focus_goes_where_the_user_is() {
 	let mut window = Window::new("playing");
 	window.wait_for(text::PICTURE);
-	window.press(Modifiers::COMMAND, Key::Num4);
+	window.press(Modifiers::COMMAND, Key::Num5);
 	window.harness.step();
-	assert_eq!(window.focus().as_deref(), Some(text::TABS[3]));
-	window.press(Modifiers::COMMAND, Key::Num2);
+	assert_eq!(window.focus().as_deref(), Some(text::SET_UP));
+	window.press(Modifiers::COMMAND, Key::Num3);
 	window.wait_for("Harbour, DEMO00001, version 01.02");
-	assert_eq!(window.focus().as_deref(), Some(text::TABS[1]));
+	assert_eq!(window.focus().as_deref(), Some(text::APPS));
 	window.click("Harbour, DEMO00001, version 01.02");
 	window.harness.step();
 	window.harness.get_by_label(text::REMOVE).focus();

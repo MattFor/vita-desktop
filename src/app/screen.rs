@@ -3,11 +3,13 @@
 use std::time::Instant;
 
 use eframe::egui::{
-	Button, CentralPanel, Checkbox, Color32, ComboBox, EventFilter, Frame, Id, Panel, RichText, Role, Sense, Slider,
-	Stroke, StrokeKind, Theme, Ui, ViewportCommand, WidgetInfo,
+	Button, CentralPanel, Color32, ComboBox, EventFilter, Frame, Id, Label, Margin, Panel, RichText, Role, Sense,
+	TextStyle, Ui, ViewportCommand, WidgetInfo,
 };
 use eframe::egui_wgpu::Callback;
 
+use super::kit::{self, Glyph, Kind};
+use super::look::{self, board};
 use super::{App, Event, FULL_SCREEN, Recording, lock};
 use crate::capture::Size;
 use crate::console::Job;
@@ -16,9 +18,8 @@ use crate::record::{self, Recorder};
 use crate::text;
 use crate::video::paint::{Paint, letterbox};
 
-/// The line around the picture while keys go to the console: its width, and a colour that shows on black.
-const BORDER: f32 = 2.0;
-const FOCUS: Color32 = Color32::from_rgb(90, 170, 255);
+/// Room for the line around the picture while keys go to the console.
+const BORDER: f32 = 3.0;
 
 /// Room for the menu of picture sizes with its longest text.
 const SIZES_WIDTH: f32 = 180.0;
@@ -67,20 +68,28 @@ impl App {
 	}
 
 	pub fn screen_tab(&mut self, ui: &mut Ui, full: bool, window: bool) {
+		let playing = self.facts.playing(Instant::now());
 		if !full {
-			Panel::bottom("tools").show(ui, |ui| self.tools(ui));
+			kit::header(ui, text::SCREEN, |ui| self.actions(ui));
+			let margin = Margin::symmetric(kit::MARGIN as i8, 6);
+			Panel::bottom("tools")
+				.show_separator_line(false)
+				.frame(Frame::new().inner_margin(margin))
+				.show(ui, |ui| self.tools(ui));
 		}
-		let black = Frame::new().fill(Color32::BLACK);
-		CentralPanel::default().frame(black).show(ui, |ui| {
-			if self.facts.playing(Instant::now()) {
-				self.picture(ui, full, window);
-			} else {
-				// It comes back with the focus it had.
-				self.screen.wants_focus |= self.screen.focused;
-				self.screen.focused = false;
-				self.no_picture(ui);
-			}
-		});
+		let ground = if full { Color32::BLACK } else { Color32::TRANSPARENT };
+		CentralPanel::no_frame()
+			.frame(Frame::new().fill(ground))
+			.show(ui, |ui| {
+				if playing {
+					self.picture(ui, full, window);
+				} else {
+					// It comes back with the focus it had.
+					self.screen.wants_focus |= self.screen.focused;
+					self.screen.focused = false;
+					self.no_picture(ui);
+				}
+			});
 		if !self.screen.focused {
 			self.screen.board = Board::default();
 			// A pad needs no focus on the picture.
@@ -106,10 +115,6 @@ impl App {
 		if !self.screen.focused {
 			return;
 		}
-		if !full {
-			let line = Stroke::new(BORDER, FOCUS);
-			ui.painter().rect_stroke(drawn, 0.0, line, StrokeKind::Outside);
-		}
 		// Tab gives the focus away by itself, and Esc too when it has nothing else to do.
 		let keep = EventFilter {
 			tab: false,
@@ -130,68 +135,67 @@ impl App {
 
 	/// What to do for a picture, in the place of the picture.
 	fn no_picture(&mut self, ui: &mut Ui) {
-		*ui.visuals_mut() = ui.ctx().style_of(Theme::Dark).visuals.clone();
-		ui.add_space(ui.available_height() * 0.3);
-		let width = ui.available_width();
-		let text_width = (width - 32.0).min(480.0);
-		ui.horizontal(|ui| {
-			ui.add_space((width - text_width) / 2.0);
-			ui.vertical(|ui| {
-				ui.set_max_width(text_width);
-				match self.problem.clone() {
-					Some(problem) => {
-						let words = text::problem(&problem);
-						let what = ui.label(RichText::new(&*words.what).strong().size(16.0));
-						super::live(ui, &what);
-						ui.label(words.fix);
-						ui.add_space(4.0);
-						self.remedy_button(ui, &problem);
-					}
-					None if self.facts.video_starts(Instant::now()) => drop(ui.label(text::VIDEO_STARTS)),
-					None => drop(ui.label(text::WAITING)),
-				}
-			});
+		let Some(problem) = self.problem.clone() else {
+			let starts = self.facts.video_starts(Instant::now());
+			let what = if starts { text::VIDEO_STARTS } else { text::WAITING };
+			kit::empty(ui, Glyph::Screen, what, "", |_| {});
+			return;
+		};
+		let words = text::problem(&problem);
+		let what = kit::empty(ui, Glyph::Screen, &words.what, words.fix, |ui| {
+			self.remedy_button(ui, &problem);
 		});
+		super::live(ui, &what);
+	}
+
+	/// What the picture is like, and what can be done with it.
+	fn actions(&mut self, ui: &mut Ui) {
+		let playing = self.facts.playing(Instant::now());
+		let photo = Button::new(text::PHOTO).shortcut_text("F2");
+		if kit::button(ui, Kind::Plain, playing || self.facts.info().is_some(), photo).clicked() {
+			self.photo();
+		}
+		let (name, enabled) = match self.recording {
+			Recording::Off => (text::RECORD, playing),
+			Recording::Starting => (text::RECORD_STARTS, false),
+			Recording::On(_) => (text::RECORD_STOP, true),
+			Recording::Ending => (text::RECORD_ENDS, false),
+		};
+		let record = Button::new(name).shortcut_text("F3");
+		let kind = if matches!(self.recording, Recording::On(_)) {
+			Kind::Danger
+		} else {
+			Kind::Plain
+		};
+		if kit::button(ui, kind, enabled, record).clicked() {
+			self.record();
+		}
+		let keys = ui.format_shortcut(&FULL_SCREEN);
+		let full = Button::new(text::FULL_SCREEN).shortcut_text(keys);
+		if kit::button(ui, Kind::Plain, true, full).clicked() {
+			self.screen.take_focus();
+			ui.ctx().send_viewport_cmd(ViewportCommand::Fullscreen(true));
+		}
+		let line = self.state_line().picture();
+		if !line.is_empty() {
+			ui.add(Label::new(RichText::new(line).color(board(ui).silk_dim)).truncate());
+		}
 	}
 
 	fn tools(&mut self, ui: &mut Ui) {
-		let playing = self.facts.playing(Instant::now());
+		ui.style_mut().text_styles.insert(TextStyle::Body, look::medium(15.0));
 		ui.horizontal_wrapped(|ui| {
-			let photo = Button::new(text::PHOTO).shortcut_text("F2");
-			if ui.add_enabled(playing || self.facts.info().is_some(), photo).clicked() {
-				self.photo();
-			}
-			let (name, enabled) = match self.recording {
-				Recording::Off => (text::RECORD, playing),
-				Recording::Starting => (text::RECORD_STARTS, false),
-				Recording::On(_) => (text::RECORD_STOP, true),
-				Recording::Ending => (text::RECORD_ENDS, false),
-			};
-			if ui.add_enabled(enabled, Button::new(name).shortcut_text("F3")).clicked() {
-				self.record();
-			}
-			let keys = ui.format_shortcut(&FULL_SCREEN);
-			if ui.add(Button::new(text::FULL_SCREEN).shortcut_text(keys)).clicked() {
-				self.screen.take_focus();
-				ui.ctx().send_viewport_cmd(ViewportCommand::Fullscreen(true));
-			}
 			let name = ui.label(text::VOLUME);
-			let slider = Slider::new(&mut self.screen.volume, 0.0..=100.0)
-				.integer()
-				.show_value(false);
-			let volume = ui.add(slider).labelled_by(name.id);
-			// An empty box looks empty.
-			ui.visuals_mut().widgets.inactive.bg_fill = ui.visuals().extreme_bg_color;
-			let mute = ui.checkbox(&mut self.screen.muted, text::MUTE);
+			let volume = kit::slider(ui, &mut self.screen.volume).labelled_by(name.id);
+			let mute = kit::check(ui, &mut self.screen.muted, text::MUTE, true);
 			if volume.changed() || mute.changed() {
 				self.sound.set(self.screen.volume / 100.0, self.screen.muted);
 			}
-			let panel = Checkbox::new(&mut self.screen.dark, text::PANEL_OFF);
 			let can = self
 				.facts
 				.info()
 				.is_some_and(|info| info.commands.iter().any(|c| c == "panel"));
-			let panel = ui.add_enabled(can, panel);
+			let panel = kit::check(ui, &mut self.screen.dark, text::PANEL_OFF, can);
 			if panel.on_hover_text(text::PANEL_OFF_HINT).changed() {
 				self.console.send(Job::Dark(self.screen.dark));
 			}
