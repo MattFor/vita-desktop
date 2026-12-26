@@ -850,6 +850,8 @@ impl App {
 			// Now it is known whether the list has a scroll bar.
 			self.head(ui, head.with_max_x(area.inner_rect.right()));
 		}
+		// The key that ends the typing is not one for the list.
+		let typing = typed.is_some();
 		match typed {
 			Some(true) if !self.finish_rename() => {
 				if let Some(rename) = &mut self.files.rename {
@@ -883,7 +885,7 @@ impl App {
 				tab: false,
 			};
 			ui.memory_mut(|m| m.set_focus_lock_filter(list.id, keep));
-			if !popup {
+			if !popup && !typing {
 				what = self.list_keys(ui, &list, columns as isize, lines).or(what);
 			}
 		}
@@ -1102,7 +1104,7 @@ fn press(key: Key, keys: Modifiers, tiles: bool, columns: isize, page: isize) ->
 		Key::ArrowLeft if tiles => Press::Step(-1, how),
 		Key::PageDown => Press::Step(page * columns, how),
 		Key::PageUp => Press::Step(-page * columns, how),
-		Key::Home => Press::Step(isize::MIN + 1, how),
+		Key::Home => Press::Step(-isize::MAX, how),
 		Key::End => Press::Step(isize::MAX, how),
 		Key::Space => Press::Space { always: keys.command },
 		Key::Menu => Press::Menu,

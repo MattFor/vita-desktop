@@ -1,0 +1,874 @@
+//! The explorer on the window, with the console of the demo and with ones where something goes wrong.
+
+use std::fs;
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+
+use egui_kittest::kittest::{NodeT, Queryable};
+use vita_link::Error;
+
+use super::*;
+use crate::app::tests::Window;
+use crate::console::files::tests::{Happens, moody};
+use crate::demo::{MANY, PHOTO};
+
+const NONE: Modifiers = Modifiers::NONE;
+
+fn p(path: &str) -> VitaPath {
+	path.parse().unwrap()
+}
+
+impl Window {
+	/// The Files tab at this folder.
+	fn at(state: &str, folder: &str) -> Self {
+		let mut window = Self::new(state);
+		window.open(folder);
+		window
+	}
+
+	/// The same on a console where something happens before a request.
+	fn moody(folder: &str, hook: impl Fn(&str, &str) -> Happens + Clone + Send + 'static) -> Self {
+		let mut window = Self::with("playing", |backend, vita| {
+			backend.connect = Box::new(move || Ok(Box::new(moody(&vita, hook.clone()))));
+		});
+		window.open(folder);
+		window
+	}
+
+	fn open(&mut self, folder: &str) {
+		self.connected();
+		self.press(Modifiers::COMMAND, Key::Num2);
+		self.harness.state_mut().go(p(folder));
+		self.listed();
+	}
+
+	fn files(&self) -> &Files {
+		&self.harness.state().files
+	}
+
+	/// Until the console told what is in the folder, and the window shows it.
+	fn listed(&mut self) {
+		self.until("the folder is listed", |w| {
+			w.files().asked.is_none() && (w.files().folder.is_some() || w.files().failed.is_some())
+		});
+		self.harness.step();
+	}
+
+	fn shown(&self) -> Vec<String> {
+		let folder = self.files().folder.as_ref().unwrap();
+		let shown = folder.shown.iter().map(|i| folder.items[*i].name.clone());
+		shown.collect()
+	}
+
+	fn chosen(&self) -> Vec<String> {
+		self.files().chosen().map(|item| item.name.clone()).collect()
+	}
+
+	fn choose(&mut self, name: &str) {
+		self.harness.state_mut().files.folder.as_mut().unwrap().select(name);
+		self.harness.step();
+		assert_eq!(self.chosen(), [name]);
+	}
+
+	fn key(&mut self, key: Key) {
+		self.press(NONE, key);
+	}
+
+	fn write(&mut self, text: &str) {
+		self.harness.input_mut().events.push(Input::Text(text.to_owned()));
+		self.harness.step();
+	}
+
+	fn tell(&mut self, event: Event) {
+		self.harness.state().tell.send(event);
+		self.harness.step();
+	}
+
+	/// Choose this in the menu that is open.
+	fn menu(&mut self, name: &str) {
+		self.until("the menu", |w| w.files().menu_open);
+		self.harness.step();
+		let entry = self.harness.get_all_by_label_contains(name).last();
+		entry.expect(name).click();
+		self.harness.step();
+		self.harness.step();
+	}
+
+	fn message(&self) -> &str {
+		&self.harness.state().message.text
+	}
+
+	fn says(&mut self, text: &str) {
+		self.until(text, |w| w.message().contains(text));
+	}
+
+	/// Whether the button with this name can be used.
+	fn on(&self, name: &str) -> bool {
+		!self.harness.get_by_label(name).accesskit_node().is_disabled()
+	}
+
+	fn read_file(&self, path: &str) -> Option<Vec<u8>> {
+		self.vita.lock().read(path).ok().map(<[u8]>::to_vec)
+	}
+
+	/// Copy what is chosen into this folder, as the button and the dialog do.
+	fn copy_to(&mut self, folder: &Path) {
+		self.click(text::COPY_OUT);
+		let Some(Pick::Target(from)) = self.harness.state_mut().transfers.picked() else {
+			panic!("no dialog for the folder");
+		};
+		self.tell(Event::Target(from, Some(folder.to_owned())));
+	}
+
+	/// Files that are let go at this place of the window.
+	fn drop_at(&mut self, name: &str, place: Option<Pos2>) {
+		self.drop_file(name, b"dropped");
+		if let Some(place) = place {
+			self.harness.hover_at(place);
+		}
+		self.until("the drop has a place", |w| w.files().dropped.is_none());
+	}
+}
+
+#[test]
+fn folders_open_by_mouse_keyboard_and_path() {
+	let mut window = Window::new("playing");
+	window.connected();
+	window.press(Modifiers::COMMAND, Key::Num2);
+	window.wait_for("data, Folder");
+	assert_eq!(window.files().path(), "ux0:");
+	// By a place, then with two clicks.
+	window.click("Homebrew data");
+	window.wait_for("notes, Folder");
+	let place = pos(&window, "notes, Folder");
+	let press = |pressed| Input::PointerButton {
+		pos: place,
+		button: PointerButton::Primary,
+		pressed,
+		modifiers: NONE,
+	};
+	let clicks = [press(true), press(false), press(true), press(false)];
+	window.harness.hover_at(place);
+	window.harness.input_mut().events.extend(clicks);
+	window.harness.step();
+	window.wait_for("next time.txt, Text");
+	assert_eq!(window.files().path(), "ux0:data/notes");
+	// The keyboard comes back to the folder that it left.
+	window.press(Modifiers::ALT, Key::ArrowUp);
+	window.listed();
+	assert_eq!(window.files().path(), "ux0:data");
+	window.key(Key::Enter);
+	window.listed();
+	assert_eq!(window.files().path(), "ux0:data/notes");
+	for (key, modifiers, path) in [
+		(Key::Backspace, NONE, "ux0:data"),
+		(Key::ArrowLeft, Modifiers::ALT, "ux0:data/notes"),
+		(Key::ArrowRight, Modifiers::ALT, "ux0:data"),
+	] {
+		window.press(modifiers, key);
+		window.listed();
+		assert_eq!(window.files().path(), path);
+	}
+	let middle = pos(&window, "notes, Folder");
+	for (button, path) in [
+		(PointerButton::Extra1, "ux0:data/notes"),
+		(PointerButton::Extra2, "ux0:data"),
+	] {
+		for pressed in [true, false] {
+			window.harness.input_mut().events.push(Input::PointerButton {
+				pos: middle,
+				button,
+				pressed,
+				modifiers: NONE,
+			});
+			window.harness.step();
+		}
+		window.listed();
+		assert_eq!(window.files().path(), path);
+	}
+	// The path is typed. A wrong one stays in the field.
+	window.click(text::TYPE_PATH);
+	window.press(Modifiers::COMMAND, Key::A);
+	window.write("ux0:data/../..");
+	window.key(Key::Enter);
+	assert!(window.files().typed.is_some());
+	window.press(Modifiers::COMMAND, Key::A);
+	window.write("ux0:nothing/here");
+	window.key(Key::Enter);
+	window.wait_for("The Vita has no folder ux0:nothing/here.");
+	window.press(Modifiers::ALT, Key::ArrowUp);
+	window.listed();
+	assert_eq!(window.files().path(), "ux0:nothing");
+	window.harness.get_all_by_label("ux0:").next().unwrap().click();
+	window.wait_for("data, Folder");
+	// Escape leaves the field.
+	window.click(text::TYPE_PATH);
+	window.key(Key::Escape);
+	assert!(window.files().typed.is_none());
+}
+
+fn pos(window: &Window, name: &str) -> Pos2 {
+	window.harness.get_by_label(name).rect().center()
+}
+
+#[test]
+fn the_list_sorts_filters_and_takes_many() {
+	let mut window = Window::at("wifi", "ux0:music");
+	assert_eq!(window.shown(), ["Rail and Rain.mp3", "Tide.mp3", "燈台守の歌.mp3"]);
+	window.click("Sort by Size");
+	assert_eq!(window.shown(), ["燈台守の歌.mp3", "Tide.mp3", "Rail and Rain.mp3"]);
+	window.click(&text::sorts("Size", Some(false)));
+	assert_eq!(window.shown(), ["Rail and Rain.mp3", "Tide.mp3", "燈台守の歌.mp3"]);
+	// The list has the keyboard again after a click on a row.
+	window.click("Tide.mp3, Sound, 3.1 MB");
+	window.harness.step();
+	window.press(Modifiers::SHIFT, Key::ArrowDown);
+	assert_eq!(window.chosen(), ["Tide.mp3", "燈台守の歌.mp3"]);
+	window.press(Modifiers::COMMAND, Key::A);
+	assert_eq!(window.chosen().len(), 3);
+	window.harness.step();
+	assert!(window.shows("3 chosen, 10.1 MB"));
+	window
+		.harness
+		.get_by_label("Tide.mp3, Sound, 3.1 MB")
+		.click_modifiers(Modifiers::COMMAND);
+	window.harness.step();
+	assert_eq!(window.chosen(), ["Rail and Rain.mp3", "燈台守の歌.mp3"]);
+	// Typing filters, also with a space, and what is hidden is not chosen.
+	for text in ["a", "n", "d"] {
+		window.write(text);
+	}
+	window.press(NONE, Key::Space);
+	window.write(" ");
+	assert_eq!(window.files().filter, "and ");
+	assert_eq!(window.shown(), ["Rail and Rain.mp3"]);
+	assert_eq!(window.chosen(), ["Rail and Rain.mp3"]);
+	window.key(Key::Backspace);
+	window.write("x");
+	window.wait_for("No name has andx in it.");
+	window.click(text::CLEAR_FILTER);
+	assert_eq!(window.shown().len(), 3);
+	window.harness.step();
+	window.write("t");
+	window.key(Key::Escape);
+	assert_eq!((window.shown().len(), window.files().filter.as_str()), (3, ""));
+}
+
+#[test]
+fn a_large_folder_lays_out_only_what_shows() {
+	let mut window = Window::at("playing", "ux0:data/levels");
+	assert_eq!(window.shown().len(), MANY);
+	assert_eq!(window.shown()[..3], ["level 1.bin", "level 2.bin", "level 3.bin"]);
+	let rows = |w: &Window| w.texts().iter().filter(|text| text.starts_with("level ")).count();
+	assert!((5..40).contains(&rows(&window)), "{}", rows(&window));
+	window.key(Key::End);
+	window.harness.step();
+	window.harness.step();
+	assert!(window.shows("level 5000.bin, File"));
+	assert!(rows(&window) < 40);
+	window.key(Key::PageUp);
+	window.key(Key::Home);
+	window.harness.step();
+	window.harness.step();
+	assert!(window.shows("level 1.bin, File"));
+	assert_eq!(window.chosen(), ["level 1.bin"]);
+}
+
+#[test]
+fn tiles_show_pictures_and_the_view_is_kept() {
+	let mut window = Window::at("playing", "ux0:picture/Holiday");
+	assert!(window.files().tiles());
+	let has = |w: &Window, name: &str| {
+		let folder = w.files().folder.as_ref().unwrap();
+		let item = folder.items.iter().find(|item| item.name == name).unwrap();
+		want(item, false).is_some_and(|want| w.files().seen.has(&want))
+	};
+	for name in ["Coast.jpg", "Lighthouse.png", "Not whole.png"] {
+		window.until(name, |w| has(w, name));
+	}
+	window.choose("Not whole.png");
+	window.wait_for(text::NO_PICTURE);
+	window.choose("Coast.jpg");
+	window.wait_for("960 x 544");
+	// The arrows go through the tiles.
+	window.harness.state_mut().files.focus = true;
+	window.harness.step();
+	window.key(Key::ArrowRight);
+	assert_eq!(window.chosen(), ["Lighthouse.png"]);
+	window.key(Key::ArrowDown);
+	assert_ne!(window.chosen(), ["Mill at night.png"]);
+	// The list is only for pictures now, and the next start knows it.
+	window.click(text::LIST);
+	window.wait_for("Sort by Size");
+	let settings = Settings::load(&window.dir.path().join("settings/files"));
+	assert!(!settings.tiles(Area::Pictures) && !settings.tiles(Area::Data));
+	window.click(text::TILES);
+	window.harness.step();
+	assert!(!window.shows("Sort by Size"));
+}
+
+#[test]
+fn a_rectangle_takes_tiles() {
+	let mut window = Window::at("playing", "ux0:picture/Holiday");
+	let tile = |w: &Window, name| w.harness.get_by_label_contains(name).rect();
+	let last = tile(&window, "Lighthouse.png, Picture");
+	// Beside the tiles, where a drag begins on nothing.
+	let (from, to) = (Pos2::new(last.right() + 20.0, last.top() + 20.0), last.center());
+	window.harness.hover_at(from);
+	window.harness.drag_at(from);
+	window.harness.step();
+	window.harness.hover_at(to);
+	window.harness.step();
+	window.harness.step();
+	assert_eq!(window.chosen(), ["Lighthouse.png"]);
+	let far = tile(&window, "Coast.jpg, Picture").center();
+	window.harness.hover_at(far);
+	window.harness.step();
+	window.harness.drop_at(far);
+	window.harness.step();
+	assert_eq!(window.chosen(), ["Coast.jpg", "Lighthouse.png"]);
+	// The click after it takes them away again.
+	window.harness.hover_at(from);
+	window.harness.drag_at(from);
+	window.harness.drop_at(from);
+	window.harness.step();
+	assert_eq!(window.chosen(), [""; 0]);
+}
+
+#[test]
+fn renames_in_place() {
+	let mut window = Window::at("playing", "ux0:data/marbles");
+	window.choose("scores.bin");
+	window.key(Key::F2);
+	window.harness.step();
+	assert_eq!(
+		window.harness.get_by_label(text::NEW_NAME).value().as_deref(),
+		Some("scores.bin")
+	);
+	// Only the name without its ending is chosen.
+	window.write("settings");
+	window.write("x");
+	window.key(Key::Escape);
+	window.harness.step();
+	assert!(!window.shows(text::NEW_NAME), "Escape leaves it");
+	assert!(window.read_file("ux0:data/marbles/scores.bin").is_some());
+
+	for (name, why) in [
+		("SETTINGS.ini", "exists in this folder already"),
+		("a/b", "This name cannot be used"),
+		("", "This name cannot be used"),
+	] {
+		window.choose("scores.bin");
+		window.click(text::MORE);
+		window.menu(text::RENAME);
+		window.press(Modifiers::COMMAND, Key::A);
+		window.key(Key::Delete);
+		window.write(name);
+		window.key(Key::Enter);
+		window.says(why);
+		window.harness.step();
+		assert!(window.shows(text::NEW_NAME), "{name}: it stays open");
+		window.key(Key::Escape);
+		window.harness.step();
+	}
+	window.choose("scores.bin");
+	window.key(Key::F2);
+	window.harness.step();
+	window.write("best");
+	window.key(Key::Enter);
+	window.says("scores.bin is now best.bin.");
+	window.until("the list has it", |w| w.shown() == ["best.bin", "settings.ini"]);
+	assert_eq!(window.chosen(), ["best.bin"]);
+	assert!(window.read_file("ux0:data/marbles/scores.bin").is_none());
+	// A name in other capitals is no other file.
+	window.key(Key::F2);
+	window.harness.step();
+	window.press(Modifiers::COMMAND, Key::A);
+	window.write("Best.bin");
+	window.key(Key::Enter);
+	window.until("the capitals", |w| w.shown().contains(&"Best.bin".to_owned()));
+}
+
+#[test]
+fn a_rename_does_not_replace_what_came_meanwhile() {
+	let mut window = Window::at("playing", "ux0:data/marbles");
+	window.choose("scores.bin");
+	window.key(Key::F2);
+	window.harness.step();
+	window
+		.vita
+		.lock()
+		.write("ux0:data/marbles/best.bin", b"mine".to_vec())
+		.unwrap();
+	window.write("best");
+	window.key(Key::Enter);
+	window.until("an answer", |w| w.message().contains("best.bin"));
+	assert_eq!(window.read_file("ux0:data/marbles/best.bin").unwrap(), b"mine");
+	assert!(window.read_file("ux0:data/marbles/scores.bin").is_some());
+	window.until("the list has both", |w| w.shown().len() == 3);
+}
+
+#[test]
+fn a_new_folder_takes_its_name_at_once() {
+	let mut window = Window::at("playing", "ux0:data");
+	window.click(text::NEW_FOLDER);
+	window.wait_for(text::NEW_NAME);
+	window.write("maps");
+	window.key(Key::Enter);
+	window.until("the list has it", |w| w.shown().contains(&"maps".to_owned()));
+	assert_eq!(window.chosen(), ["maps"]);
+	window.click(text::NEW_FOLDER);
+	window.wait_for(text::NEW_NAME);
+	window.key(Key::Escape);
+	window.harness.step();
+	window.harness.state_mut().act(Do::New);
+	window.until("a second one", |w| w.shown().contains(&"New folder 2".to_owned()));
+}
+
+#[test]
+fn deletes_only_after_the_question_and_only_what_was_counted() {
+	let mut window = Window::at("playing", "ux0:data");
+	window.choose("marbles");
+	window.key(Key::Delete);
+	window.wait_for("Delete marbles?");
+	window.wait_for("2 files in 1 folder, 3 kB go from the Vita. This cannot be undone.");
+	// Cancel has the focus.
+	window.key(Key::Enter);
+	window.until("the question is gone", |w| !w.shows("Delete marbles?"));
+	assert!(window.read_file("ux0:data/marbles/scores.bin").is_some());
+
+	window.key(Key::Delete);
+	window.wait_for("2 files in 1 folder");
+	window
+		.vita
+		.lock()
+		.write("ux0:data/marbles/new.bin", b"new".to_vec())
+		.unwrap();
+	window.click(text::DELETE_NOW);
+	window.wait_for("3 files in 1 folder");
+	assert!(window.shows(text::RECOUNT));
+	assert!(window.read_file("ux0:data/marbles/scores.bin").is_some());
+	window.click(text::DELETE_NOW);
+	window.says("marbles was deleted.");
+	window.until("it is off the list", |w| !w.shown().contains(&"marbles".to_owned()));
+	assert!(window.read_file("ux0:data/marbles/new.bin").is_none());
+	assert!(window.read_file("ux0:data/notes/empty.txt").is_some());
+}
+
+#[test]
+fn a_delete_that_fails_says_what_is_gone() {
+	let gone = Arc::new(AtomicBool::new(false));
+	let breaks = gone.clone();
+	let mut window = Window::moody("ux0:music", move |request, path| {
+		if request == "remove" && path.contains("Tide") {
+			breaks.store(true, Ordering::Relaxed);
+		}
+		match breaks.load(Ordering::Relaxed) {
+			true => Err(Error::Disconnected("the cable".into())),
+			false => Ok(()),
+		}
+	});
+	window.press(Modifiers::COMMAND, Key::A);
+	window.key(Key::Delete);
+	window.wait_for("Delete 3 entries?");
+	window.wait_for("3 files");
+	window.click(text::DELETE_NOW);
+	window.until("the end", |w| w.message().contains("still there"));
+	assert!(
+		window.message().contains("Deleted: Rail and Rain.mp3."),
+		"{}",
+		window.message()
+	);
+	assert!(window.message().contains("Tide.mp3"), "{}", window.message());
+	assert!(gone.load(Ordering::Relaxed));
+	assert!(window.read_file("ux0:music/Rail and Rain.mp3").is_none());
+	assert!(window.read_file("ux0:music/Tide.mp3").is_some());
+}
+
+#[test]
+fn protected_files_stay_and_say_why() {
+	let mut window = Window::at("playing", "ur0:tai");
+	window.choose("config.txt");
+	window.wait_for("system file");
+	for name in [text::DELETE, text::NEW_FOLDER, text::SEND_FILES] {
+		assert!(!window.on(name), "{name}");
+	}
+	assert!(window.on(text::COPY_OUT));
+	window.key(Key::Delete);
+	window.says("system file");
+	window.key(Key::F2);
+	assert!(window.harness.state().questions.is_empty() && window.files().rename.is_none());
+	window.drop_file("evil.suprx", b"x");
+	window.says("The app puts nothing into ur0:tai");
+	window.open("ux0:app");
+	window.choose("VITASHELL");
+	assert!(!window.on(text::DELETE) && window.on(text::COPY_OUT));
+	assert!(!window.vita.lock().commands.iter().any(|line| line.contains("reboot")));
+}
+
+#[test]
+fn licences_are_never_read() {
+	let read = Arc::new(Mutex::new(Vec::new()));
+	let log = read.clone();
+	let mut window = Window::moody("ux0:app/DEMO00001/sce_sys/package", move |request, path| {
+		if request == "get" {
+			log.lock().unwrap().push(path.to_owned());
+		}
+		Ok(())
+	});
+	window.choose("work.bin");
+	window.wait_for("This is account or licence data.");
+	assert!(!window.on(text::COPY_OUT));
+	window.key(Key::Enter);
+	window.says("This is account or licence data.");
+	window.press(Modifiers::COMMAND, Key::S);
+	assert!(window.harness.state_mut().transfers.picked().is_none());
+	// Together with others it is left out.
+	let to = window.dir.path().join("out");
+	fs::create_dir(&to).unwrap();
+	window.open("ux0:app");
+	window.choose("DEMO00001");
+	window.copy_to(&to);
+	window.says("1 account or licence file was left out.");
+	assert!(to.join("DEMO00001/eboot.bin").is_file());
+	assert!(!to.join("DEMO00001/sce_sys/package/work.bin").exists());
+	assert!(!read.lock().unwrap().iter().any(|path| path.ends_with("work.bin")));
+}
+
+#[test]
+fn copies_to_the_computer_and_replaces_only_after_a_question() {
+	let mut window = Window::at("playing", "ux0:data/marbles");
+	let to = window.dir.path().join("out");
+	fs::create_dir(&to).unwrap();
+	window.press(Modifiers::COMMAND, Key::A);
+	window.copy_to(&to);
+	window.says("was copied to");
+	assert_eq!(fs::read(to.join("scores.bin")).unwrap(), vec![0; 2048]);
+	fs::write(to.join("settings.ini"), b"changed here").unwrap();
+
+	window.choose("settings.ini");
+	window.copy_to(&to);
+	window.wait_for("Replace settings.ini?");
+	window.click(text::CANCEL);
+	window.says("cancelled");
+	assert_eq!(fs::read(to.join("settings.ini")).unwrap(), b"changed here");
+	window.copy_to(&to);
+	window.wait_for("Replace settings.ini?");
+	window.click(text::REPLACE_NOW);
+	window.says("was copied to");
+	assert!(fs::read(to.join("settings.ini")).unwrap().starts_with(b"[sound]"));
+	// The dialog was closed without a folder.
+	window.click(text::COPY_OUT);
+	let picked = window.harness.state_mut().transfers.picked();
+	assert!(matches!(picked, Some(Pick::Target(from)) if from.len() == 1));
+	window.tell(Event::Target(Vec::new(), None));
+	assert!(!window.harness.state().transfers.unfinished());
+}
+
+#[test]
+fn a_file_that_changes_during_the_copy_is_no_copy() {
+	let mut vita = None;
+	let mut window = Window::with("playing", |backend, state| {
+		vita = Some(state.clone());
+		backend.connect = Box::new(move || {
+			let console = state.clone();
+			Ok(Box::new(moody(&state, move |request, path| {
+				if request == "get" && path.ends_with("scores.bin") {
+					let _ = console.lock().write(path, vec![7; 3000]);
+				}
+				Ok(())
+			})))
+		});
+	});
+	window.open("ux0:data/marbles");
+	let to = window.dir.path().join("out");
+	fs::create_dir(&to).unwrap();
+	window.choose("scores.bin");
+	window.copy_to(&to);
+	window.says("changes while it is copied");
+	assert_eq!(fs::read_dir(&to).unwrap().count(), 0, "a part of it stays");
+}
+
+#[test]
+fn a_file_opens_as_a_copy_that_cannot_be_changed() {
+	let opened = Arc::new(Mutex::new(Vec::new()));
+	let (log, finds) = (opened.clone(), Arc::new(AtomicBool::new(true)));
+	let found = finds.clone();
+	let mut window = Window::with("playing", |backend, _| {
+		backend.open = Arc::new(move |file| {
+			log.lock().unwrap().push(file.to_owned());
+			found.load(Ordering::Relaxed)
+		});
+	});
+	window.open("ux0:picture/Holiday");
+	window.choose("Coast.jpg");
+	window.key(Key::Enter);
+	window.says("Nothing goes back to the Vita.");
+	window.until("it opens", |_| !opened.lock().unwrap().is_empty());
+	let file = opened.lock().unwrap()[0].clone();
+	assert!(file.starts_with(window.dir.path().join("copies")) && file.ends_with("Coast.jpg"));
+	assert_eq!(fs::read(&file).unwrap(), PHOTO);
+	assert!(fs::metadata(&file).unwrap().permissions().readonly());
+	finds.store(false, Ordering::Relaxed);
+	window.key(Key::Enter);
+	window.says("no program that opens Coast.jpg");
+	// What can be a program does not open.
+	window.open("ux0:app/DEMO00001");
+	window.choose("eboot.bin");
+	window.key(Key::Enter);
+	window.says(text::NOT_OPENED);
+	assert_eq!(opened.lock().unwrap().len(), 2);
+}
+
+#[test]
+fn sends_into_the_open_folder_and_into_the_one_under_the_pointer() {
+	let mut window = Window::at("playing", "ux0:data");
+	window.click(text::SEND_FILES);
+	let Some(Pick::Files(Some(to))) = window.harness.state_mut().transfers.picked() else {
+		panic!("no dialog for the files");
+	};
+	assert_eq!(to.as_str(), "ux0:data");
+	let file = window.dir.path().join("map.txt");
+	fs::write(&file, "a map").unwrap();
+	window.tell(Event::Picked(vec![file.clone()], Some(to.clone())));
+	window.until("the list has it", |w| w.shown().contains(&"map.txt".to_owned()));
+	assert_eq!(window.read_file("ux0:data/map.txt").unwrap(), b"a map");
+	fs::write(&file, "another map").unwrap();
+	window.tell(Event::Picked(vec![file], Some(to)));
+	window.wait_for("Replace map.txt?");
+	window.click(text::CANCEL);
+	window.says("cancelled");
+	assert_eq!(window.read_file("ux0:data/map.txt").unwrap(), b"a map");
+
+	let folder = pos(&window, "marbles, Folder");
+	window.drop_at("in.txt", Some(folder));
+	window.until("it is in the folder", |w| {
+		w.read_file("ux0:data/marbles/in.txt").is_some()
+	});
+	window.drop_at("beside.txt", Some(Pos2::new(500.0, 560.0)));
+	window.until("it is beside it", |w| w.read_file("ux0:data/beside.txt").is_some());
+	window.drop_at("nowhere.vpk", None);
+	window.until("a package is a file here", |w| {
+		w.read_file("ux0:data/nowhere.vpk").is_some()
+	});
+	assert!(window.read_file("ux0:data/from_pc/in.txt").is_none());
+}
+
+#[test]
+fn a_full_card_is_said_and_leaves_nothing() {
+	let mut window = Window::at("playing", "ux0:data/marbles");
+	window.vita.lock().free = 100;
+	let file = window.dir.path().join("large.bin");
+	fs::write(&file, vec![1; 100_000]).unwrap();
+	window.tell(Event::Picked(vec![file], Some(p("ux0:data/marbles"))));
+	window.says("large.bin:");
+	assert!(
+		window.message().contains("card of the Vita is full"),
+		"{}",
+		window.message()
+	);
+	window.listed();
+	assert_eq!(window.shown(), ["scores.bin", "settings.ini"]);
+	window.click(text::NEW_FOLDER);
+	window.harness.step();
+}
+
+#[test]
+fn installs_a_package_that_is_on_the_console() {
+	let mut window = Window::at("playing", "ux0:data/packages");
+	window.choose("Harbour 1.10.vpk");
+	window.wait_for("01.10");
+	window.click(text::INSTALL_HERE);
+	window.wait_for("Install Harbour?");
+	assert_eq!(window.version("DEMO00001"), "01.02");
+	window.click(text::REPLACE_NOW);
+	window.says("Harbour was installed.");
+	assert_eq!(window.version("DEMO00001"), "01.10");
+	let copies = || {
+		fs::read_dir(window.dir.path().join("copies"))
+			.into_iter()
+			.flatten()
+			.count()
+	};
+	assert_eq!(copies(), 0, "the copy stays");
+	window.choose("Broken.vpk");
+	window.harness.state_mut().act(Do::Install);
+	window.says("Broken.vpk cannot be installed.");
+}
+
+#[test]
+fn pins_a_folder_and_keeps_it() {
+	let mut window = Window::at("playing", "ux0:data");
+	window.harness.get_by_label("marbles, Folder").click_secondary();
+	window.harness.step();
+	window.menu(text::PIN);
+	let file = window.dir.path().join("settings/files");
+	assert!(fs::read_to_string(&file).unwrap().contains("ux0:data/marbles"));
+	window.harness.get_all_by_label("marbles").next().unwrap().click();
+	window.wait_for("scores.bin, File");
+	window.click(text::MORE);
+	window.menu(text::UNPIN);
+	assert!(!fs::read_to_string(&file).unwrap().contains("marbles"));
+}
+
+#[test]
+fn counts_a_folder_when_asked() {
+	let mut window = Window::at("playing", "ux0:data");
+	window.choose("levels");
+	window.click(text::COUNT);
+	window.wait_for("levels: 5\u{A0}000 files in 1 folder");
+}
+
+#[test]
+fn the_menu_opens_by_the_keyboard() {
+	let mut window = Window::at("playing", "ux0:data");
+	window.choose("notes");
+	window.press(Modifiers::SHIFT, Key::F10);
+	window.menu(text::COPY_PATH);
+	assert_eq!(window.message(), "Copied.");
+	window.press(NONE, Key::Menu);
+	window.wait_for(text::COPY_PATH);
+	window.key(Key::Escape);
+	window.harness.step();
+	assert!(!window.shows(text::COPY_PATH));
+	assert_eq!(window.chosen(), ["notes"], "Escape was only for the menu");
+}
+
+#[test]
+fn a_console_that_goes_away_leaves_a_sentence() {
+	let gone = Arc::new(AtomicBool::new(false));
+	let away = gone.clone();
+	let mut window = Window::with("playing", |backend, vita| {
+		backend.connect = Box::new(move || {
+			if away.load(Ordering::Relaxed) {
+				return Err(Error::Disconnected("no console".into()));
+			}
+			let away = away.clone();
+			Ok(Box::new(moody(&vita, move |_, _| match away.load(Ordering::Relaxed) {
+				true => Err(Error::Disconnected("the cable".into())),
+				false => Ok(()),
+			})))
+		});
+	});
+	window.open("ux0:data/marbles");
+	window.choose("scores.bin");
+	window.key(Key::F2);
+	window.harness.step();
+	window.write("best");
+	gone.store(true, Ordering::Relaxed);
+	window.key(Key::Enter);
+	window.wait_for(text::FILES_OFFLINE);
+	assert!(window.files().folder.is_none() && window.files().rename.is_none());
+	gone.store(false, Ordering::Relaxed);
+	window.until("it is back", |w| w.files().folder.is_some());
+	assert_eq!(window.files().path(), "ux0:data/marbles");
+	assert_eq!(window.shown(), ["scores.bin", "settings.ini"]);
+}
+
+#[test]
+fn a_folder_that_was_deleted_meanwhile() {
+	let mut window = Window::at("playing", "ux0:data");
+	{
+		let mut vita = window.vita.lock();
+		for file in ["scores.bin", "settings.ini"] {
+			vita.remove(&format!("ux0:data/marbles/{file}")).unwrap();
+		}
+		vita.remove("ux0:data/marbles").unwrap();
+	}
+	window.choose("marbles");
+	window.key(Key::Delete);
+	window.wait_for("cannot be counted");
+	assert!(!window.shows("cannot be undone"));
+	window.click(text::CANCEL);
+	window.harness.step();
+	window.harness.step();
+	window.key(Key::Enter);
+	window.wait_for("The Vita has no folder ux0:data/marbles.");
+	window.press(Modifiers::ALT, Key::ArrowUp);
+	window.until("the list is new", |w| {
+		w.files().folder.is_some() && !w.shown().contains(&"marbles".to_owned())
+	});
+}
+
+#[test]
+fn a_busy_console_is_asked_again() {
+	let busy = Arc::new(AtomicBool::new(true));
+	let now = busy.clone();
+	let mut window = Window::moody("ux0:data/marbles", move |request, path| {
+		match request == "list" && path.contains("marbles") && now.load(Ordering::Relaxed) {
+			true => Err(Error::Busy("another program".into())),
+			false => Ok(()),
+		}
+	});
+	window.wait_for(text::OTHER_PROGRAM);
+	busy.store(false, Ordering::Relaxed);
+	window.wait_for("scores.bin, File");
+}
+
+#[test]
+fn a_failed_listing_can_be_tried_again() {
+	let broken = Arc::new(AtomicBool::new(true));
+	let now = broken.clone();
+	let mut window = Window::moody("ux0:data/marbles", move |request, path| {
+		match request == "list" && path.contains("marbles") && now.load(Ordering::Relaxed) {
+			true => Err(Error::Refused("0x80010005".into())),
+			false => Ok(()),
+		}
+	});
+	window.wait_for(text::NOT_READ);
+	broken.store(false, Ordering::Relaxed);
+	window.click(text::TRY_AGAIN);
+	window.wait_for("scores.bin, File");
+}
+
+#[test]
+fn a_transfer_shows_why_the_folder_waits() {
+	let mut window = Window::at("playing", "ux0:data");
+	let file = window.dir.path().join("big.bin");
+	fs::write(&file, vec![0; 64 << 20]).unwrap();
+	window.tell(Event::Picked(vec![file], Some(p("ux0:data"))));
+	window.wait_for("Buttons are paused while big.bin is sent.");
+	window.choose("notes");
+	window.key(Key::Enter);
+	// The console thread lists between two pieces, or the window says what it waits for.
+	window.until("the folder or the reason", |w| {
+		w.shows("next time.txt") || w.shows(text::READS_LATER)
+	});
+	window.harness.state().transfers.cancel_all();
+	window.wait_for("next time.txt, Text");
+}
+
+#[test]
+fn hard_names_are_data() {
+	let mut window = Window::at("playing", "ux0:data/notes");
+	assert!(window.shows("photo\u{FFFD}gnp.exe"));
+	assert!(!window.texts().iter().any(|text| text.contains('\u{202E}')));
+	let longest = window.shown().into_iter().find(|name| name.len() == 255).unwrap();
+	window.choose(&longest);
+	window.wait_for("Next time");
+	window.choose("what?.txt");
+	window.wait_for(text::ONLY_THE_VITA);
+	assert!(!window.on(text::COPY_OUT) && !window.on(text::DELETE));
+	window.choose("empty.txt");
+	window.wait_for(text::EMPTY_FILE);
+}
+
+#[test]
+fn every_size_of_the_window_works() {
+	let mut window = Window::at("playing", "ux0:data");
+	for size in [[480.0, 360.0], [700.0, 500.0], [1600.0, 1000.0]] {
+		window.harness.set_size(size.into());
+		window.harness.step();
+		window.harness.step();
+		window.choose("notes");
+		window.wait_for("notes, Folder");
+		assert_eq!(window.shows(text::COUNT), size[0] >= 900.0, "{size:?}");
+		window.click(text::MORE);
+		for name in [text::COPY_OUT, text::DELETE, text::RENAME, text::COPY_PATH] {
+			window.wait_for(name);
+		}
+		window.key(Key::Escape);
+		window.harness.step();
+	}
+}

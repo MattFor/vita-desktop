@@ -13,20 +13,20 @@ use crate::console::Package;
 use crate::console::tests::{MOUNT, package};
 use crate::demo;
 
-struct Window {
-	harness: Harness<'static, App>,
-	vita: State,
-	dir: tempfile::TempDir,
+pub struct Window {
+	pub harness: Harness<'static, App>,
+	pub vita: State,
+	pub dir: tempfile::TempDir,
 }
 
 impl Window {
 	/// The demo in this state. Every widget without a name fails the test.
-	fn new(state: &str) -> Self {
+	pub fn new(state: &str) -> Self {
 		Self::with(state, |_, _| {})
 	}
 
 	/// The same with another backend.
-	fn with(state: &str, change: impl FnOnce(&mut Backend, State)) -> Self {
+	pub fn with(state: &str, change: impl FnOnce(&mut Backend, State)) -> Self {
 		let (vita, dir) = (State::new(), tempfile::tempdir().unwrap());
 		let mut backend = demo::backend(Some(state), vita.clone()).unwrap();
 		backend.captures = dir.path().join("Vita");
@@ -43,7 +43,7 @@ impl Window {
 	}
 
 	/// Let the window run until this is true.
-	fn until(&mut self, what: &str, done: impl Fn(&Self) -> bool) {
+	pub fn until(&mut self, what: &str, done: impl Fn(&Self) -> bool) {
 		let end = Instant::now() + Duration::from_secs(20);
 		while !done(self) {
 			assert!(Instant::now() < end, "it never happened: {what}\n{:#?}", self.texts());
@@ -53,59 +53,59 @@ impl Window {
 	}
 
 	/// Every name and text on the window.
-	fn texts(&self) -> Vec<String> {
+	pub fn texts(&self) -> Vec<String> {
 		let nodes = self.harness.root().children_recursive();
 		nodes
 			.filter_map(|node| node.accesskit_node().label().or_else(|| node.accesskit_node().value()))
 			.collect()
 	}
 
-	fn shows(&self, text: &str) -> bool {
+	pub fn shows(&self, text: &str) -> bool {
 		self.texts().iter().any(|t| t.contains(text))
 	}
 
-	fn wait_for(&mut self, text: &str) {
+	pub fn wait_for(&mut self, text: &str) {
 		self.until(text, |w| w.shows(text));
 	}
 
-	fn connected(&mut self) {
+	pub fn connected(&mut self) {
 		self.until("the console is connected", |w| w.harness.state().facts.info().is_some());
 	}
 
 	/// A question takes no answer in its first moment.
-	fn read(&mut self) {
+	pub fn read(&mut self) {
 		self.until("the question can be answered", |w| {
 			let app = w.harness.state();
 			app.questions.is_empty() || app.shown.as_ref().is_some_and(|shown| shown.ready)
 		});
 	}
 
-	fn click(&mut self, name: &str) {
+	pub fn click(&mut self, name: &str) {
 		self.wait_for(name);
 		self.read();
 		self.harness.get_by_label(name).click();
 		self.harness.step();
 	}
 
-	fn press(&mut self, modifiers: Modifiers, key: Key) {
+	pub fn press(&mut self, modifiers: Modifiers, key: Key) {
 		self.read();
 		self.harness.key_press_modifiers(modifiers, key);
 		self.harness.step();
 	}
 
-	fn drop_file(&mut self, name: &str, data: &[u8]) {
+	pub fn drop_file(&mut self, name: &str, data: &[u8]) {
 		let path = self.dir.path().join(name);
 		fs::write(&path, data).unwrap();
 		self.drop_path(path);
 	}
 
-	fn drop_path(&mut self, path: PathBuf) {
+	pub fn drop_path(&mut self, path: PathBuf) {
 		self.harness.input_mut().dropped_files.push(Arc::new(File(path)));
 		self.harness.step();
 	}
 
 	/// A click on the close button of the window. Whether the window stays.
-	fn close(&mut self) -> bool {
+	pub fn close(&mut self) -> bool {
 		let viewports = &mut self.harness.input_mut().viewports;
 		let events = &mut viewports.get_mut(&ViewportId::ROOT).unwrap().events;
 		events.push(ViewportEvent::Close);
@@ -114,14 +114,14 @@ impl Window {
 	}
 
 	/// Whether the app told the window to do this in the last step.
-	fn orders(&self, command: &ViewportCommand) -> bool {
+	pub fn orders(&self, command: &ViewportCommand) -> bool {
 		self.harness.output().viewport_output[&ViewportId::ROOT]
 			.commands
 			.contains(command)
 	}
 
 	/// The name of what has the focus.
-	fn focus(&self) -> Option<String> {
+	pub fn focus(&self) -> Option<String> {
 		let mut nodes = self.harness.root().children_recursive();
 		nodes
 			.find(|node| node.accesskit_node().is_focused())?
@@ -129,12 +129,12 @@ impl Window {
 			.label()
 	}
 
-	fn sent(&self, command: &str) -> bool {
+	pub fn sent(&self, command: &str) -> bool {
 		self.vita.lock().commands.iter().any(|line| line.contains(command))
 	}
 
 	/// The version of an installed application.
-	fn version(&self, id: &str) -> String {
+	pub fn version(&self, id: &str) -> String {
 		let vita = self.vita.lock();
 		let sfo = vita.read(&format!("ux0:app/{id}/sce_sys/param.sfo")).unwrap();
 		let sfo = vita_formats::Sfo::parse(sfo).unwrap();

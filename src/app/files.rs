@@ -1,6 +1,8 @@
 //! The Files tab: the files of the console, like in a file manager. This part knows what is open and does what the user
 //! asks; `view` shows it.
 
+#[cfg(test)]
+mod tests;
 mod view;
 
 use std::path::PathBuf;

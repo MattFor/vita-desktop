@@ -496,7 +496,10 @@ impl App {
 
 	/// Open the system's file dialog, when it was asked for.
 	pub fn choose_files(&mut self, frame: &eframe::Frame) {
-		let Some(pick) = self.transfers.pick.take() else { return };
+		// A test answers in the place of the dialog.
+		let Some(pick) = self.transfers.pick.take_if(|_| !cfg!(test)) else {
+			return;
+		};
 		let dialog = rfd::AsyncFileDialog::new().set_parent(frame);
 		let paths = |files: Option<Vec<rfd::FileHandle>>| -> Vec<PathBuf> {
 			files.into_iter().flatten().map(|f| f.path().to_owned()).collect()

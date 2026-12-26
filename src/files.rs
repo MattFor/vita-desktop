@@ -399,14 +399,15 @@ impl Folder {
 		self.cursor = Some(item);
 	}
 
-	/// Move the keyboard by this many places. From nowhere it goes to the first or the last one.
+	/// Move the keyboard by this many places; `isize::MAX` is the end, and `-isize::MAX` the start. From nowhere it
+	/// goes to the first or the last one.
 	pub fn step(&mut self, by: isize, how: Pick) {
 		let Some(last) = self.shown.len().checked_sub(1) else {
 			return;
 		};
 		let to = match self.position() {
 			Some(at) => at.saturating_add_signed(by).min(last),
-			None if by < 0 => last,
+			None if by == isize::MAX || (by < 0 && by != -isize::MAX) => last,
 			None => 0,
 		};
 		self.pick(self.shown[to], how);
