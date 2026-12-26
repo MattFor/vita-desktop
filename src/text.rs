@@ -11,6 +11,7 @@ use vita_link::command::Button;
 use vita_link::{Error, Info, Link};
 
 use crate::capture::Size;
+use crate::files::Tally;
 use crate::state::{Check, Problem, Status};
 
 /// A problem in words.
@@ -179,7 +180,7 @@ pub fn short(text: &str) -> String {
 
 /// One line of at most this many characters. The start and the end stay: an error has its file first and its reason last.
 pub fn cut(text: &str, most: usize) -> String {
-	let words = text.split(|c: char| c.is_whitespace() || c.is_control());
+	let words = text.split(|c: char| c.is_whitespace() || hidden(c));
 	let line = words.filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ");
 	let count = line.chars().count();
 	if count <= most {
@@ -543,6 +544,168 @@ pub fn skipped(paths: &[PathBuf]) -> String {
 pub const QUIT_TITLE: &str = "Quit before all transfers are done?";
 pub const QUIT_TEXT: &str = "All transfers are cancelled, also those that wait. A file or package that is only partly \
 	sent is not kept on the Vita.";
+
+// The Files tab.
+pub const ONLY_THE_VITA: &str = "Only the Vita itself can use this name.";
+pub const PRIVATE: &str = "This is account or licence data. The app does not read or copy it.";
+pub const NOT_OPENED: &str = "Only pictures, sound, films, texts and PDF files open here, because another file can be a \
+	program. Copy it to the computer.";
+pub const GONE_ALREADY: &str = "It was not on the Vita any more.";
+pub const EMPTY_FILE: &str = "The file is empty.";
+pub const TOO_LARGE: &str = "The file is too large to look into. Copy it to the computer.";
+pub const NO_PICTURE: &str = "The picture is damaged, or of a kind that the app cannot show.";
+pub const DAMAGED: &str = "The file is damaged.";
+pub const PIXELS: &str = "Pixels";
+pub const UNPACKED: &str = "Unpacked";
+pub const CONTENT_ID: &str = "Content ID";
+
+/// A name from the console as it is shown: characters that change the direction of text or that nobody sees could make
+/// it look like another one.
+pub fn name(name: &str) -> String {
+	name.chars().map(|c| if hidden(c) { '\u{FFFD}' } else { c }).collect()
+}
+
+fn hidden(c: char) -> bool {
+	c.is_control()
+		|| matches!(c, '\u{61C}' | '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{206F}' | '\u{FEFF}')
+}
+
+pub fn closed(folder: &str) -> String {
+	format!("The app puts nothing into {folder}: it belongs to the system of the Vita.")
+}
+
+/// The day and the time that the console wrote, by its own clock.
+pub fn date(seconds: i64) -> String {
+	jiff::Timestamp::from_second(seconds)
+		.map(|time| time.strftime("%Y-%m-%d %H:%M").to_string())
+		.unwrap_or_default()
+}
+
+/// A number with a space between its thousands.
+pub fn number(count: usize) -> String {
+	let digits = count.to_string();
+	let mut out = String::new();
+	for (i, digit) in digits.chars().enumerate() {
+		if i > 0 && (digits.len() - i).is_multiple_of(3) {
+			out.push('\u{A0}');
+		}
+		out.push(digit);
+	}
+	out
+}
+
+fn plural(count: usize, one: &str, many: &str) -> String {
+	format!("{} {}", number(count), if count == 1 { one } else { many })
+}
+
+/// `12 files in 3 folders, 4.5 MB`.
+pub fn tally(tally: &Tally) -> String {
+	let (files, size) = (plural(tally.files, "file", "files"), bytes(tally.bytes));
+	match tally.folders {
+		0 => format!("{files}, {size}"),
+		folders => format!("{files} in {}, {size}", plural(folders, "folder", "folders")),
+	}
+}
+
+pub fn entries(count: usize) -> String {
+	plural(count, "entry", "entries")
+}
+
+/// Up to three names, and how many more there are.
+pub fn names<'a>(names: impl ExactSizeIterator<Item = &'a str>) -> String {
+	const MOST: usize = 3;
+	let more = names.len().saturating_sub(MOST);
+	let list = names
+		.take(MOST)
+		.map(|n| cut(&name(n), 60))
+		.collect::<Vec<_>>()
+		.join(", ");
+	match more {
+		0 => list,
+		_ => format!("{list} and {} more", number(more)),
+	}
+}
+
+pub fn created(name: &str) -> String {
+	format!("The folder {} was created.", short(name))
+}
+
+pub fn renamed(from: &str, to: &str) -> String {
+	format!("{} is now {}.", short(from), short(to))
+}
+
+pub fn changes(path: &str) -> String {
+	format!(
+		"{} changes while it is copied. End the application that writes it, then try again",
+		short(path)
+	)
+}
+
+pub fn other_kind(path: &Path) -> String {
+	format!(
+		"{} exists on this computer already, and is not of the same kind. Choose another folder",
+		short(&path.display().to_string())
+	)
+}
+
+pub fn same_name(path: &Path) -> String {
+	format!(
+		"Two of the files would have the name {} on this computer. Copy one after the other",
+		short(&path.display().to_string())
+	)
+}
+
+/// What was left out of a copy.
+pub fn left_out(private: usize, strange: &[String]) -> String {
+	let mut text = String::new();
+	if private > 0 {
+		let files = plural(private, "account or licence file was", "account or licence files were");
+		text = format!("{files} left out. ");
+	}
+	if let Some(first) = strange.first() {
+		let count = plural(strange.len(), "name", "names");
+		text.push_str(&format!("{count} only the Vita can use, such as {}.", short(first)));
+	}
+	text.trim_end().to_owned()
+}
+
+/// Some files of many could not be copied.
+pub fn partly_copied(failed: usize, all: usize, first: &str) -> String {
+	format!(
+		"{} of {} were not copied. {}",
+		number(failed),
+		plural(all, "file", "files"),
+		full_stop(first)
+	)
+}
+
+pub fn only_vita_deletes(name: &str) -> String {
+	format!(
+		"{} has a name that only the Vita can delete. Nothing was deleted. Delete it in VitaShell",
+		short(name)
+	)
+}
+
+/// Deleting ended in the middle: what is gone, and what became of the entry that it was at.
+pub fn half_deleted(gone: &[&str], at: &str, done: usize, all: usize, why: &str) -> String {
+	let mut text = String::new();
+	if !gone.is_empty() {
+		text = format!("Deleted: {}. ", names(gone.iter().copied()));
+	}
+	let at = short(&name(at));
+	match (done, all) {
+		(0, _) => text.push_str(&format!("{at} and everything after it is still there. ")),
+		_ => text.push_str(&format!(
+			"Of {at}, {} of {} are deleted; everything after it is still there. ",
+			number(done),
+			entries(all)
+		)),
+	}
+	text + why
+}
+
+pub const STOPPED: &str = "It was cancelled.";
+pub const MAYBE_GONE: &str = "The last one may be gone too.";
 
 // The Set-up tab.
 pub const CHECKS: &str = "Checks";

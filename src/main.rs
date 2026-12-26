@@ -9,6 +9,7 @@ mod audio;
 mod capture;
 mod console;
 mod demo;
+mod files;
 mod frame;
 mod input;
 mod record;

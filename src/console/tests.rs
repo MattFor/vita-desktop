@@ -860,3 +860,161 @@ fn icons_of_every_kind() {
 		assert_eq!(icon.resolution(), [2, 2]);
 	}
 }
+
+impl Bench {
+	fn listed(&self, ticket: u64) -> Result<Vec<String>, NotListed> {
+		self.wait(|r| match r {
+			Report::Listed(t, items) if t == ticket => {
+				Some(items.map(|items| items.into_iter().map(|item| item.name).collect()))
+			}
+			_ => None,
+		})
+	}
+
+	fn list(&self, path: &str) -> Result<Vec<String>, NotListed> {
+		self.listed(self.console.list(path.parse().unwrap()))
+	}
+
+	fn counted(&self, ticket: u64) -> Result<Tally, String> {
+		self.wait(|r| match r {
+			Report::Counted(t, Ok((tally, true))) if t == ticket => Some(Ok(tally)),
+			Report::Counted(t, Err(why)) if t == ticket => Some(Err(why)),
+			_ => None,
+		})
+	}
+
+	fn write(&self, path: &str, data: &[u8]) -> Want {
+		self.vita.lock().write(path, data.to_vec()).unwrap();
+		Want {
+			path: path.parse().unwrap(),
+			size: data.len() as u64,
+			modified: None,
+			large: true,
+		}
+	}
+}
+
+#[test]
+fn lists_only_the_folder_that_somebody_waits_for() {
+	let bench = Bench::new();
+	assert!(bench.list("ux0:app/DEMO00001").unwrap().contains(&"sce_sys".to_owned()));
+	assert_eq!(bench.list("ux0:none"), Err(NotListed::Missing));
+	assert_eq!(bench.list("ur0:tai/config.txt"), Err(NotListed::Missing));
+
+	let (bench, busy) = shared();
+	busy.store(true, Ordering::Relaxed);
+	assert_eq!(bench.list("ux0:app"), Err(NotListed::Busy));
+	busy.store(false, Ordering::Relaxed);
+	let tickets = ["ux0:app", "ux0:data", "ur0:tai"].map(|path| bench.console.list(path.parse().unwrap()));
+	assert_eq!(bench.listed(tickets[2]).unwrap(), ["config.txt"]);
+	// The first one may have been on its way already.
+	assert!(!bench.reports.try_iter().any(|r| matches!(r, Report::Listed(..))));
+}
+
+#[test]
+fn a_listing_comes_between_the_pieces_of_a_file() {
+	let bench = Bench::new();
+	// Four seconds long.
+	let want = bench.write("ux0:picture/large.png", &vec![1; 16 << 20]);
+	bench.console.want(vec![want.clone()]);
+	thread::sleep(Duration::from_millis(100));
+	let ticket = bench.console.list("ur0:tai".parse().unwrap());
+	let first = |r| match r {
+		Report::Listed(t, _) => Some(t == ticket),
+		Report::Seen(..) => Some(false),
+		_ => None,
+	};
+	assert!(bench.wait(first));
+	// Nobody looks at it any more, so what comes next does not wait for it.
+	let small = bench.write("ux0:data/small.txt", b"text");
+	let since = Instant::now();
+	bench.console.want(vec![small.clone()]);
+	let seen = bench.wait(|r| match r {
+		Report::Seen(want, look) => Some((want, look.text)),
+		_ => None,
+	});
+	assert_eq!(seen, (small, "text".to_owned()));
+	assert!(since.elapsed() < Duration::from_secs(1));
+}
+
+#[test]
+fn copies_from_the_console_and_can_be_cancelled() {
+	let bench = Bench::new();
+	bench.write("ux0:data/big", &vec![7; 20 << 20]);
+	let dir = tempfile::tempdir().unwrap();
+	let download = Download {
+		from: vec![("ux0:data/big".parse().unwrap(), "big".to_owned())],
+		to: dir.path().to_owned(),
+		replace: Vec::new(),
+	};
+	let cancel = flag();
+	bench.console.send(Job::Fetch(1, download.clone(), cancel.clone()));
+	bench.wait(|r| matches!(r, Report::Step(1, Step::Runs(_, p)) if p.done > 1 << 20).then_some(()));
+	cancel.store(true, Ordering::Relaxed);
+	assert_eq!(bench.end(), Step::Cancelled);
+	assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+	bench.console.send(Job::Fetch(1, download, flag()));
+	assert_eq!(bench.end(), done());
+	assert_eq!(fs::metadata(dir.path().join("big")).unwrap().len(), 20 << 20);
+}
+
+#[test]
+fn counts_then_deletes() {
+	let bench = Bench::new();
+	bench.write("ux0:data/one", b"1");
+	let paths = vec!["ux0:data/one".parse().unwrap()];
+	let old = bench.console.count(vec!["ux0:app".parse().unwrap()]);
+	let tally = bench.counted(bench.console.count(paths.clone())).unwrap();
+	assert_eq!((tally.files, tally.bytes), (1, 1));
+	let late = bench.reports.try_iter();
+	assert!(!late.into_iter().any(|r| matches!(r, Report::Counted(t, _) if t == old)));
+	bench.console.send(Job::Delete(
+		1,
+		Removal {
+			paths: paths.clone(),
+			tally,
+		},
+		flag(),
+	));
+	assert_eq!(bench.end(), done());
+	assert!(!bench.has("ux0:data/one"));
+	assert!(bench.counted(bench.console.count(paths)).is_err());
+}
+
+#[test]
+fn creates_and_renames() {
+	let bench = Bench::new();
+	let changed = |job| {
+		bench.console.send(job);
+		bench.wait(|r| match r {
+			Report::Changed(folder, name, text) => Some((folder.to_string(), name, text)),
+			_ => None,
+		})
+	};
+	let path = |path: &str| path.parse::<VitaPath>().unwrap();
+	let (folder, name, _) = changed(Job::Folder(path("ux0:data/New")));
+	assert_eq!((folder.as_str(), name.as_deref()), ("ux0:data", Some("New")));
+	assert_eq!(changed(Job::Folder(path("ux0:data/new"))).1, None);
+	let (_, name, _) = changed(Job::Rename(path("ux0:data/New"), path("ux0:data/Zażółć")));
+	assert_eq!(name.as_deref(), Some("Zażółć"));
+	assert!(bench.has("ux0:data/Zażółć") && !bench.has("ux0:data/New"));
+	// What is there is not replaced, and what belongs to the system is not touched.
+	bench.write("ux0:data/a", b"a");
+	bench.write("ux0:data/b", b"b");
+	assert_eq!(changed(Job::Rename(path("ux0:data/a"), path("ux0:data/b"))).1, None);
+	assert_eq!(bench.vita.lock().read("ux0:data/b").unwrap(), b"b");
+	assert_eq!(changed(Job::Rename(path("ur0:tai"), path("ur0:old"))).1, None);
+	assert!(bench.has("ur0:tai/config.txt"));
+}
+
+#[test]
+fn finds_the_places_that_there_are() {
+	let bench = Bench::new();
+	bench.console.send(Job::Places);
+	let places = bench.wait(|r| match r {
+		Report::Places(places) => Some(places),
+		_ => None,
+	});
+	assert!(places.contains(&Area::Applications) && places.contains(&Area::Plugins));
+	assert_eq!(places.contains(&Area::Music), bench.has("ux0:music"));
+}

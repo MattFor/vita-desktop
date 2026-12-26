@@ -1,0 +1,534 @@
+//! The files of the console: copies to this computer, deleting, counting, and a look into a file.
+
+use std::collections::HashSet;
+use std::fs::{self, File};
+use std::io::{self, Cursor, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Instant;
+
+use eframe::egui::{Color32, ColorImage};
+use vita_formats::dump::Dump;
+use vita_formats::{Finding, Sfo, Vpk, tai};
+use vita_link::path::{check_change, private};
+use vita_link::{Access, Error, Progress, Vita, VitaPath, ops};
+use zune_jpeg::JpegDecoder;
+use zune_jpeg::zune_core::bytestream::ZCursor;
+use zune_jpeg::zune_core::colorspace::ColorSpace;
+use zune_jpeg::zune_core::options::DecoderOptions;
+
+use super::{Step, brief, title};
+use crate::files::{Kind, Tally, Want};
+use crate::text;
+
+/// The start of a text.
+const TEXT: u64 = 16 << 10;
+/// The most that is read for a picture, and for what `vita-formats` explains.
+const PICTURE: u64 = 16 << 20;
+const DETAILS: u64 = 32 << 20;
+/// Pixels of the largest picture that is unpacked, more than a phone takes.
+const PIXELS: usize = 24_000_000;
+/// The longer side of a small picture and of one for the preview.
+const SMALL: usize = 160;
+const LARGE: usize = 640;
+
+/// Files and folders on their way to this computer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Download {
+	/// On the console, each with its name on this computer.
+	pub from: Vec<(VitaPath, String)>,
+	/// A folder that is there.
+	pub to: PathBuf,
+	/// The files on this computer that the user agreed to replace, in order.
+	pub replace: Vec<String>,
+}
+
+/// Entries to delete, as the user saw them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Removal {
+	pub paths: Vec<VitaPath>,
+	pub tally: Tally,
+}
+
+/// Name the local path in an error.
+pub fn at(path: &Path) -> impl Fn(io::Error) -> vita_formats::Error {
+	let path = path.display().to_string();
+	move |e| vita_formats::Error::Io(io::Error::new(e.kind(), format!("{path}: {e}")))
+}
+
+fn invalid(why: String) -> vita_formats::Error {
+	vita_formats::Error::Invalid(why)
+}
+
+/// Copy files and folders to this computer. Nothing is written outside of the folder that the user chose, and an
+/// existing file is replaced only when the user agreed to that one.
+pub fn fetch(
+	vita: &mut dyn Vita,
+	download: &Download,
+	progress: &mut dyn FnMut(&str, Progress),
+) -> Result<Step, vita_formats::Error> {
+	let (mut plan, mut strange, mut secret) = (Vec::new(), Vec::new(), 0);
+	for (from, name) in &download.from {
+		let tree = ops::walk(vita, from)?;
+		strange.extend(tree.skipped);
+		for (path, entry) in tree.entries {
+			if private(&path) {
+				secret += usize::from(!entry.is_dir);
+				continue;
+			}
+			let below = path.as_str().get(from.as_str().len()..).unwrap_or_default().split('/');
+			let below = below.filter(|name| !name.is_empty()).map(ops::local_name);
+			let local = below.fold(download.to.join(name), |folder, name| folder.join(name));
+			plan.push((path, entry, local));
+		}
+	}
+	let (mut names, mut there) = (HashSet::new(), Vec::new());
+	for (_, entry, local) in &plan {
+		if !names.insert(local.to_string_lossy().to_lowercase()) {
+			return Err(invalid(text::same_name(local)));
+		}
+		// A link counts as a file here: nothing is written through it.
+		match local.symlink_metadata() {
+			Ok(meta) if meta.is_dir() != entry.is_dir => return Err(invalid(text::other_kind(local))),
+			Ok(meta) if !meta.is_dir() => there.push(local.display().to_string()),
+			_ => {}
+		}
+	}
+	there.sort();
+	let agreed = |file: &String| download.replace.binary_search(file).is_ok();
+	if !there.iter().all(agreed) {
+		return Ok(Step::Exists(there));
+	}
+
+	let all = plan.iter().filter(|(_, entry, _)| !entry.is_dir).count();
+	let total = plan
+		.iter()
+		.fold(0, |sum: u64, (_, entry, _)| sum.saturating_add(entry.size));
+	let (mut before, mut failed) = (0_u64, Vec::new());
+	for (path, entry, local) in &plan {
+		if entry.is_dir {
+			match fs::create_dir(local) {
+				Err(_) if local.symlink_metadata().is_ok_and(|meta| meta.is_dir()) => {}
+				result => result.map_err(at(local))?,
+			}
+			continue;
+		}
+		let replace = agreed(&local.display().to_string());
+		let mut report = |done| {
+			let done = before.saturating_add(done).min(total);
+			progress(path.as_str(), Progress { done, total });
+		};
+		report(0);
+		match receive(vita, path, local, replace, &mut report) {
+			Ok(()) => {}
+			// Only this file. The others are still worth having.
+			Err(
+				vita_formats::Error::Invalid(why)
+				| vita_formats::Error::Vita(Error::NotFound(why) | Error::Refused(why) | Error::Protocol(why)),
+			) if all > 1 => failed.push(why),
+			Err(e) => return Err(e),
+		}
+		before = before.saturating_add(entry.size);
+	}
+	let left_out = text::left_out(secret, &strange);
+	Ok(match failed.first() {
+		Some(first) => {
+			let failed = text::partly_copied(failed.len(), all, &text::short(first));
+			Step::Failed(format!("{failed} {left_out}").trim_end().to_owned())
+		}
+		None => Step::Done(left_out),
+	})
+}
+
+/// Copy one file under a temporary name beside `to`, and rename it when it is whole.
+fn receive(
+	vita: &mut dyn Vita,
+	from: &VitaPath,
+	to: &Path,
+	replace: bool,
+	report: &mut dyn FnMut(u64),
+) -> Result<(), vita_formats::Error> {
+	static NEXT: AtomicU32 = AtomicU32::new(0);
+	let (part, mut file) = loop {
+		let n = NEXT.fetch_add(1, Ordering::Relaxed);
+		let part = to.with_file_name(format!(".vita-{}-{n}.part", std::process::id()));
+		match File::create_new(&part) {
+			Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+			file => break (part, file.map_err(at(to))?),
+		}
+	};
+	let mut result = Err(invalid(text::changes(from.as_str())));
+	// An application of the console may write the file meanwhile.
+	for _ in 0..2 {
+		result = whole(vita, from, &mut file, report);
+		if !matches!(result, Err(vita_formats::Error::Invalid(_))) {
+			break;
+		}
+	}
+	let result = result.and_then(|()| {
+		if replace {
+			file.sync_all().map_err(at(to))?;
+		}
+		// Windows does not rename an open file.
+		drop(file);
+		// Somebody may have written one meanwhile.
+		if !replace && to.symlink_metadata().is_ok() {
+			return Err(Error::AlreadyExists(to.display().to_string()).into());
+		}
+		fs::rename(&part, to).map_err(at(to))
+	});
+	if result.is_err() {
+		let _ = fs::remove_file(&part);
+	}
+	result
+}
+
+/// Write the whole file from its start. When it changed on the way, that is [`vita_formats::Error::Invalid`].
+fn whole(
+	vita: &mut dyn Vita,
+	from: &VitaPath,
+	file: &mut File,
+	report: &mut dyn FnMut(u64),
+) -> Result<(), vita_formats::Error> {
+	use std::io::Seek;
+
+	file.set_len(0)?;
+	file.rewind()?;
+	let before = vita.stat(from)?;
+	let read = vita.read(from, 0, before.size, &mut Counted { file, done: 0, report });
+	let after = vita.stat(from)?;
+	let same = (before.size, before.modified) == (after.size, after.modified);
+	match read {
+		Ok(got) if same && got == before.size => Ok(()),
+		Ok(_) => Err(invalid(text::changes(from.as_str()))),
+		Err(Error::Protocol(_)) if !same => Err(invalid(text::changes(from.as_str()))),
+		Err(e) => Err(e.into()),
+	}
+}
+
+struct Counted<'a> {
+	file: &'a mut File,
+	done: u64,
+	report: &'a mut dyn FnMut(u64),
+}
+
+impl Write for Counted<'_> {
+	fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+		let n = self.file.write(data)?;
+		self.done += n as u64;
+		(self.report)(self.done);
+		Ok(n)
+	}
+
+	fn flush(&mut self) -> io::Result<()> {
+		self.file.flush()
+	}
+}
+
+/// Delete entries with everything in them. All of it is listed first. If that is not what the user agreed to, or
+/// something in it is protected, nothing is deleted.
+pub fn delete(
+	vita: &mut dyn Vita,
+	removal: &Removal,
+	progress: &mut dyn FnMut(&str, Progress),
+) -> Result<Step, vita_formats::Error> {
+	let (mut trees, mut now) = (Vec::new(), Tally::default());
+	for path in &removal.paths {
+		let tree = match ops::walk(vita, path) {
+			Err(Error::NotFound(_)) => continue,
+			tree => tree?,
+		};
+		for (path, entry) in &tree.entries {
+			check_change(path, Access::Normal)?;
+			now.add(path, entry);
+		}
+		if let Some(name) = tree.skipped.first() {
+			return Err(invalid(text::only_vita_deletes(name)));
+		}
+		trees.push(tree.entries);
+	}
+	if trees.is_empty() {
+		return Ok(Step::Done(text::GONE_ALREADY.to_owned()));
+	}
+	if now != removal.tally {
+		return Ok(Step::Recount(now));
+	}
+	let total = now.entries() as u64;
+	let (mut done, mut gone) = (0, Vec::new());
+	for entries in &trees {
+		let top = entries[0].0.name();
+		// What is in a folder comes after it in the list.
+		for (i, (path, _)) in entries.iter().rev().enumerate() {
+			progress(path.as_str(), Progress { done, total });
+			match vita.remove(path) {
+				Ok(()) | Err(Error::NotFound(_)) => done += 1,
+				Err(e) if done == 0 && !matches!(e, Error::Timeout(_) | Error::Disconnected(_)) => return Err(e.into()),
+				Err(e) => {
+					let why = match &e {
+						Error::Cancelled => text::STOPPED.to_owned(),
+						Error::Timeout(_) | Error::Disconnected(_) => {
+							format!("{} {}", text::MAYBE_GONE, text::error(&e))
+						}
+						_ => text::error(&e),
+					};
+					return Ok(Step::Failed(text::half_deleted(&gone, top, i, entries.len(), &why)));
+				}
+			}
+		}
+		gone.push(top);
+	}
+	progress(removal.paths[0].as_str(), Progress { done, total });
+	Ok(Step::Done(String::new()))
+}
+
+/// Entries that are being counted, one request at a time, so that input goes on.
+pub struct Count {
+	pub ticket: u64,
+	/// Not looked at yet.
+	left: Vec<VitaPath>,
+	/// Not listed yet.
+	folders: Vec<VitaPath>,
+	pub tally: Tally,
+	/// When the window heard of it last.
+	pub told: Option<Instant>,
+}
+
+impl Count {
+	pub fn new(ticket: u64, left: Vec<VitaPath>) -> Self {
+		Self {
+			ticket,
+			left,
+			folders: Vec::new(),
+			tally: Tally::default(),
+			told: None,
+		}
+	}
+
+	/// Go on. `false` when everything is counted.
+	pub fn step(&mut self, vita: &mut dyn Vita) -> Result<bool, Error> {
+		let mut add = |path: VitaPath, entry: &vita_link::Entry, folders: &mut Vec<VitaPath>| {
+			self.tally.add(&path, entry);
+			if entry.is_dir {
+				folders.push(path);
+			}
+		};
+		if let Some(folder) = self.folders.pop() {
+			let entries = match vita.list(&folder) {
+				// Deleted meanwhile. Whoever deletes the rest looks again.
+				Err(Error::NotFound(_)) => Vec::new(),
+				entries => entries?,
+			};
+			for entry in entries {
+				if let Ok(path) = folder.join(&entry.name) {
+					add(path, &entry, &mut self.folders);
+				}
+			}
+		} else if let Some(path) = self.left.pop() {
+			let entry = vita.stat(&path)?;
+			add(path, &entry, &mut self.folders);
+		}
+		Ok(!self.folders.is_empty() || !self.left.is_empty())
+	}
+}
+
+/// What is in a file, as far as it was read.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Look {
+	pub picture: Option<ColorImage>,
+	/// Names and values.
+	pub facts: Vec<(&'static str, String)>,
+	pub findings: Vec<Finding>,
+	/// The start of a text, or a report.
+	pub text: String,
+	/// There is more of the text.
+	pub more: bool,
+	/// Why there is nothing to see.
+	pub note: &'static str,
+}
+
+/// How many bytes a look needs. `None` when there is nothing to look for, or too much.
+pub fn amount(kind: Kind, size: u64, large: bool, name: &str) -> Option<u64> {
+	match kind {
+		Kind::Picture if pictured(name) => (size <= PICTURE).then_some(size),
+		_ if !large => None,
+		Kind::Text | Kind::Other => Some(size.min(TEXT)),
+		Kind::Package | Kind::Description | Kind::Dump => (size <= DETAILS).then_some(size),
+		_ => None,
+	}
+}
+
+/// The kinds of pictures that the app can show.
+fn pictured(name: &str) -> bool {
+	let name = name.to_lowercase();
+	[".png", ".jpg", ".jpeg"].iter().any(|end| name.ends_with(end))
+}
+
+/// Look at what was read of a file. This can take long, and a decoder may have a fault.
+pub fn look(want: &Want, data: Vec<u8>) -> Look {
+	let nothing = |note| Look {
+		note,
+		..Look::default()
+	};
+	let kind = Kind::of(Some(&want.path), want.path.name(), false);
+	let name = want.path.name().to_owned();
+	let config = want.path.rest().eq_ignore_ascii_case("tai/config.txt");
+	let (size, large) = (want.size, want.large);
+	let seen = std::panic::catch_unwind(move || match kind {
+		_ if data.is_empty() => nothing(text::EMPTY_FILE),
+		Kind::Picture => match picture(&data, if large { LARGE } else { SMALL }) {
+			Some((picture, [width, height])) => Look {
+				picture: Some(picture),
+				facts: vec![(text::PIXELS, format!("{width} x {height}"))],
+				..Look::default()
+			},
+			None => nothing(text::NO_PICTURE),
+		},
+		Kind::Description => match Sfo::parse(&data) {
+			Ok(sfo) => Look {
+				facts: describe(&sfo),
+				..Look::default()
+			},
+			Err(_) => nothing(text::DAMAGED),
+		},
+		Kind::Package => match Vpk::open(Cursor::new(&data)) {
+			Ok(vpk) => {
+				let mut findings = vpk.findings().to_vec();
+				findings.iter_mut().for_each(brief);
+				let mut facts = vpk.sfo().map(describe).unwrap_or_default();
+				facts.push((text::UNPACKED, text::bytes(vpk.size())));
+				Look {
+					facts,
+					findings,
+					..Look::default()
+				}
+			}
+			Err(_) => nothing(text::DAMAGED),
+		},
+		Kind::Dump => match Dump::read(Cursor::new(&data)) {
+			Ok(dump) => Look {
+				text: plain(&dump.report(None)),
+				..Look::default()
+			},
+			Err(_) => nothing(text::DAMAGED),
+		},
+		_ => match start(&data, kind == Kind::Text) {
+			Some(text) => {
+				let mut findings = if config { tai::check(&data) } else { Vec::new() };
+				findings.iter_mut().for_each(brief);
+				Look {
+					text,
+					findings,
+					more: size > data.len() as u64,
+					..Look::default()
+				}
+			}
+			None => Look::default(),
+		},
+	});
+	seen.unwrap_or_else(|_| {
+		eprintln!("a look into {name:?} failed");
+		nothing(text::DAMAGED)
+	})
+}
+
+fn describe(sfo: &Sfo) -> Vec<(&'static str, String)> {
+	let short = |text: &str| text::short(text);
+	let facts = [
+		(text::NAME, title(sfo)),
+		(text::TITLE_ID, sfo.title_id().map(short)),
+		(text::VERSION, sfo.version().map(short)),
+		(text::CONTENT_ID, sfo.content_id().map(short)),
+	];
+	facts
+		.into_iter()
+		.filter_map(|(name, value)| Some((name, value.filter(|v| !v.is_empty())?)))
+		.collect()
+}
+
+/// The start of a file as text, if it is one. `sure` when its name says so.
+fn start(data: &[u8], sure: bool) -> Option<String> {
+	let text = match std::str::from_utf8(data) {
+		Ok(text) => text,
+		// A letter that was cut at the end.
+		Err(e) if e.error_len().is_none() => std::str::from_utf8(&data[..e.valid_up_to()]).ok()?,
+		Err(_) if sure => return Some(plain(&String::from_utf8_lossy(data))),
+		Err(_) => return None,
+	};
+	let odd = |c: char| c.is_control() && !matches!(c, '\n' | '\r' | '\t');
+	(sure || !text.contains(odd)).then(|| plain(text))
+}
+
+/// Text of many lines without what nobody sees.
+fn plain(text: &str) -> String {
+	let text = text.replace("\r\n", "\n").replace('\t', "    ");
+	let lines: Vec<_> = text.lines().map(text::name).collect();
+	lines.join("\n")
+}
+
+/// Unpack a PNG or JPEG picture, make it fit, and tell how large it was.
+fn picture(data: &[u8], most: usize) -> Option<(ColorImage, [usize; 2])> {
+	let (pixels, size) = if data.starts_with(b"\xFF\xD8") {
+		jpeg(data)?
+	} else {
+		super::png(data, PIXELS)?
+	};
+	Some((shrink(&pixels, size, most), size))
+}
+
+fn jpeg(data: &[u8]) -> Option<(Vec<u8>, [usize; 2])> {
+	const SIDE: usize = 1 << 14;
+	let options = DecoderOptions::default()
+		.set_max_width(SIDE)
+		.set_max_height(SIDE)
+		.jpeg_set_out_colorspace(ColorSpace::RGBA);
+	let mut decoder = JpegDecoder::new_with_options(ZCursor::new(data), options);
+	decoder.decode_headers().ok()?;
+	let info = decoder.info()?;
+	let size = [usize::from(info.width), usize::from(info.height)];
+	// Without a height in its head it would take the memory for the largest one.
+	if size[1] == 0 || size[0] * size[1] > PIXELS {
+		return None;
+	}
+	let pixels = decoder.decode().ok()?;
+	(pixels.len() == size[0] * size[1] * 4).then_some((pixels, size))
+}
+
+/// Make a picture of RGBA pixels smaller, so that its longer side has at most this many. Each new pixel is the mean of
+/// the ones that it stands for.
+fn shrink(rgba: &[u8], [width, height]: [usize; 2], most: usize) -> ColorImage {
+	let longer = width.max(height);
+	let fit = |side: usize| {
+		if longer > most {
+			(side * most / longer).max(1)
+		} else {
+			side
+		}
+	};
+	let (w, h) = (fit(width), fit(height));
+	let mut pixels = Vec::with_capacity(w * h);
+	for y in 0..h {
+		let rows = y * height / h..((y + 1) * height / h).max(y * height / h + 1);
+		for x in 0..w {
+			let columns = x * width / w..((x + 1) * width / w).max(x * width / w + 1);
+			let (mut sum, count) = ([0_u64; 4], (rows.len() * columns.len()) as u64);
+			for row in rows.clone() {
+				for pixel in rgba[(row * width + columns.start) * 4..(row * width + columns.end) * 4]
+					.as_chunks::<4>()
+					.0
+				{
+					// What is transparent has no colour to give.
+					let [r, g, b, alpha] = pixel.map(u64::from);
+					for (sum, value) in sum.iter_mut().zip([r * alpha, g * alpha, b * alpha, 255 * alpha]) {
+						*sum += value;
+					}
+				}
+			}
+			let [r, g, b, a] = sum.map(|sum| (sum / count / 255) as u8);
+			pixels.push(Color32::from_rgba_premultiplied(r, g, b, a));
+		}
+	}
+	ColorImage::new([w, h], pixels)
+}
+
+#[cfg(test)]
+mod tests;

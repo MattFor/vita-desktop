@@ -204,6 +204,7 @@ impl App {
 			(Step::Done(more), Work::Send(_)) => Some(format!("{} {more}", text::sent(&name)).trim_end().to_owned()),
 			(Step::Done(_), Work::Install(_)) => Some(text::installed(&name)),
 			(Step::Exists(paths), _) => Some(text::exists(paths)),
+			(Step::Recount(_), _) => None,
 			(Step::Unsafe(_), _) => Some(text::unsafe_programs(&name)),
 			(Step::Ask(_), _) => Some(text::not_installed_yet(&name)),
 			(Step::Cancelled, _) => Some(text::cancelled(&name)),
@@ -431,6 +432,7 @@ fn row(ui: &mut Ui, transfer: &Transfer) -> Option<Act> {
 				offer(ui, text::SKIP, Act::Forget);
 			});
 		}
+		Some(Step::Recount(_)) => {}
 		Some(Step::Unsafe(_)) => drop(ui.label(text::unsafe_programs(&transfer.name))),
 		Some(Step::Ask(_)) => drop(ui.label(text::not_installed_yet(&transfer.name))),
 		Some(Step::Cancelled) => drop(ui.horizontal_wrapped(|ui| {

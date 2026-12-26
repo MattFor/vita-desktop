@@ -296,7 +296,20 @@ impl Transport for Slow {
 	}
 
 	fn get(&mut self, path: &str, offset: u64, len: u64, sink: &mut dyn Write) -> Result<u64> {
-		self.inner.get(path, offset, len, sink)
+		let mut got = 0;
+		while got < len {
+			if self.cancel.as_ref().is_some_and(|c| c()) {
+				return Err(Error::Cancelled);
+			}
+			let piece = PIECE.min(len - got);
+			let read = self.inner.get(path, offset + got, piece, sink)?;
+			got += read;
+			thread::sleep(PIECE_TIME.mul_f64(read as f64 / PIECE as f64));
+			if read < piece {
+				break;
+			}
+		}
+		Ok(got)
 	}
 
 	fn put(&mut self, path: &str, size: u64, source: &mut dyn Read, sent: &mut dyn FnMut(u64)) -> Result<()> {

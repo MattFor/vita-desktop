@@ -1,12 +1,14 @@
-//! The one thread that talks to VitaCompanion. Inputs go first, then the jobs of the user one by one, then the names of
-//! the applications when nothing else is to do.
+//! The one thread that talks to VitaCompanion. Inputs go first, then the folder that the user opens, then the jobs one by
+//! one, then small things for what is on the window, then the names of the applications when nothing else is to do.
+
+pub mod files;
 
 use std::collections::{HashSet, VecDeque};
 use std::fs::{self, File};
-use std::io::{self, Seek};
+use std::io::Seek;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -15,11 +17,13 @@ use eframe::egui::ColorImage;
 use vita_formats::vpk::is_archive;
 use vita_formats::{Finding, Level, Sfo, Vpk};
 use vita_link::command::{Button, Input, Panel, UsbMode};
-use vita_link::{Cancel, Command, Error, Progress, TitleId, Vita, VitaPath, WriteOptions, ops};
+use vita_link::{Cancel, Command, Error, Link, Progress, TitleId, Vita, VitaPath, WriteOptions, ops};
 
+use crate::files::{Area, Item, Kind, Tally, Want};
 use crate::input::{Controls, HOLD};
 use crate::state::Port;
 use crate::text;
+use files::{Count, Download, Look, Removal, at};
 
 /// Connects to a console.
 pub type Connect = Box<dyn FnMut() -> Result<Box<dyn Vita>, Error> + Send>;
@@ -32,6 +36,8 @@ const PAUSED: Duration = Duration::from_millis(500);
 const REPORT: Duration = Duration::from_millis(50);
 /// Far more than an icon of 128 x 128 pixels or a `param.sfo` has.
 const SMALL_FILE: u64 = 1 << 20;
+/// A small thing is read in pieces of this size, with input between them. Over Wi-Fi each piece is a new connection.
+const PIECES: [(Link, u64); 2] = [(Link::Usb, 256 << 10), (Link::Net, 2 << 20)];
 
 /// The number of a transfer, given by the window.
 pub type Id = u64;
@@ -52,6 +58,16 @@ pub enum Job {
 	Install(Id, Package, Arc<AtomicBool>),
 	/// Send a file or folder.
 	Send(Id, Upload, Arc<AtomicBool>),
+	/// Copy files and folders to this computer.
+	Fetch(Id, Download, Arc<AtomicBool>),
+	/// Delete files and folders. The user saw them like this and agreed.
+	Delete(Id, Removal, Arc<AtomicBool>),
+	/// Create this folder.
+	Folder(VitaPath),
+	/// Give a file or folder this other name.
+	Rename(VitaPath, VitaPath),
+	/// See which of the places in [`Area::PLACES`] the console has.
+	Places,
 	/// Take a screenshot on the console.
 	Screenshot,
 	/// Start the video plugin. The user asked for it at that time.
@@ -86,6 +102,8 @@ pub enum Step {
 	Done(String),
 	/// These files exist already, in order. Nothing was replaced.
 	Exists(Vec<String>),
+	/// The files to delete are others than those that the user saw. Nothing was deleted.
+	Recount(Tally),
 	/// The user has to see the package like this first. Nothing was sent.
 	Ask(Box<Package>),
 	/// It has programs that are unsafe. Nothing was sent.
@@ -161,6 +179,16 @@ pub enum Report {
 	Package(Result<Package, String>),
 	/// A step of a transfer.
 	Step(Id, Step),
+	/// What is in a folder, for this listing.
+	Listed(u64, Result<Vec<Item>, NotListed>),
+	/// How much there is, for this count, and whether that is all.
+	Counted(u64, Result<(Tally, bool), String>),
+	/// What is in a file.
+	Seen(Want, Look),
+	/// The places that the console has.
+	Places(Vec<Area>),
+	/// Something in this folder was to change. The entry that has a new name, and what became of it in words.
+	Changed(VitaPath, Option<String>, String),
 	/// A screenshot, as the file that the console wrote.
 	Screenshot(Vec<u8>),
 	/// A job is done.
@@ -169,11 +197,30 @@ pub enum Report {
 	Failed(String),
 }
 
+/// Why there is no listing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NotListed {
+	/// The console has no such folder.
+	Missing,
+	/// Another program uses the console.
+	Busy,
+	/// Anything else, in words.
+	Failed(String),
+}
+
 enum Message {
 	/// There is input to send.
 	Input,
+	/// List this folder instead of the last one.
+	List(u64, VitaPath),
+	/// Count these instead of the last ones.
+	Count(u64, Vec<VitaPath>),
+	/// Look into these instead of the last ones, the first one first.
+	Look(Vec<Want>),
+	/// The look into a file is over.
+	Looked,
 	/// The devices on USB changed. Whether the console sends video now.
-	Look(bool),
+	Usb(bool),
 	Job(Job),
 	Quit,
 }
@@ -184,6 +231,9 @@ pub struct Console {
 	stop: Arc<AtomicBool>,
 	owed: Arc<AtomicBool>,
 	dark: Arc<AtomicBool>,
+	/// The number of the newest listing, and of the newest count.
+	listing: Arc<AtomicU64>,
+	counting: AtomicU64,
 	thread: Option<JoinHandle<()>>,
 	/// The inputs, for the window and the pads.
 	pub controls: Arc<Controls>,
@@ -191,16 +241,18 @@ pub struct Console {
 
 impl Console {
 	/// Start the thread. It looks for a console by itself.
-	pub fn new(connect: Connect, report: impl Fn(Report) + Send + 'static) -> Self {
+	pub fn new(connect: Connect, report: impl Fn(Report) + Send + Sync + 'static) -> Self {
 		let (messages, inbox) = channel();
 		let wake = messages.clone();
 		let controls = Arc::new(Controls::new(move || {
 			let _ = wake.send(Message::Input);
 		}));
 		let [stop, owed, dark] = [(); 3].map(|()| Arc::new(AtomicBool::new(false)));
+		let listing = Arc::new(AtomicU64::new(0));
 		let worker = Worker {
 			connect,
-			report: Box::new(report),
+			report: Arc::new(report),
+			messages: messages.clone(),
 			inbox,
 			controls: controls.clone(),
 			stop: stop.clone(),
@@ -210,6 +262,12 @@ impl Console {
 			paused: false,
 			look: Instant::now(),
 			jobs: VecDeque::new(),
+			newest: listing.clone(),
+			list: None,
+			count: None,
+			wants: Vec::new(),
+			reading: None,
+			looking: false,
 			unread: VecDeque::new(),
 			resting: false,
 			video: None,
@@ -221,6 +279,8 @@ impl Console {
 			stop,
 			owed,
 			dark,
+			listing,
+			counting: AtomicU64::new(0),
 			thread: Some(thread::spawn(move || worker.run())),
 			controls,
 		}
@@ -231,9 +291,28 @@ impl Console {
 		let _ = self.messages.send(Message::Job(job));
 	}
 
+	/// List a folder. Nobody waits for the last one any more. The number is in the answer.
+	pub fn list(&self, path: VitaPath) -> u64 {
+		let ticket = self.listing.fetch_add(1, Ordering::Relaxed) + 1;
+		let _ = self.messages.send(Message::List(ticket, path));
+		ticket
+	}
+
+	/// Count what is in these, and stop the last count. The number is in the answers.
+	pub fn count(&self, paths: Vec<VitaPath>) -> u64 {
+		let ticket = self.counting.fetch_add(1, Ordering::Relaxed) + 1;
+		let _ = self.messages.send(Message::Count(ticket, paths));
+		ticket
+	}
+
+	/// Look into these files, which are on the window now, and into no others.
+	pub fn want(&self, wants: Vec<Want>) {
+		let _ = self.messages.send(Message::Look(wants));
+	}
+
 	/// Look for the console now: a device came or went. `video` tells whether the console sends video.
 	pub fn look(&self, video: bool) {
-		let _ = self.messages.send(Message::Look(video));
+		let _ = self.messages.send(Message::Usb(video));
 	}
 }
 
@@ -259,7 +338,8 @@ impl Drop for Console {
 
 struct Worker {
 	connect: Connect,
-	report: Box<dyn Fn(Report) + Send>,
+	report: Arc<dyn Fn(Report) + Send + Sync>,
+	messages: Sender<Message>,
 	inbox: Receiver<Message>,
 	controls: Arc<Controls>,
 	stop: Arc<AtomicBool>,
@@ -272,6 +352,15 @@ struct Worker {
 	/// When to look for the console, or after it, again.
 	look: Instant,
 	jobs: VecDeque<Job>,
+	/// The number of the listing that somebody waits for.
+	newest: Arc<AtomicU64>,
+	list: Option<(u64, VitaPath)>,
+	count: Option<Count>,
+	/// Files to look into, and the one that is being read.
+	wants: Vec<Want>,
+	reading: Option<(Want, Vec<u8>)>,
+	/// A look runs on a thread of its own.
+	looking: bool,
 	/// Applications whose name was not read yet.
 	unread: VecDeque<TitleId>,
 	/// Another program was busy when the last name was read. The next look ends the rest.
@@ -288,7 +377,9 @@ impl Worker {
 	fn run(mut self) {
 		loop {
 			self.count_debts(false);
-			let busy = !self.jobs.is_empty() || !self.unread.is_empty() && !self.resting;
+			let small = !self.unread.is_empty() || !self.looking && !self.wants.is_empty();
+			let now = self.list.is_some() || self.count.is_some() || !self.jobs.is_empty();
+			let busy = now || small && !self.resting;
 			let wait = if busy {
 				Duration::ZERO
 			} else {
@@ -303,13 +394,22 @@ impl Worker {
 			for message in more {
 				match message {
 					Message::Input => {}
-					Message::Look(video) => {
+					Message::Usb(video) => {
 						self.look = Instant::now();
 						if video {
 							self.video = Some(self.look);
 						}
 					}
 					Message::Job(job) => self.jobs.push_back(job),
+					Message::List(ticket, path) => self.list = Some((ticket, path)),
+					Message::Count(ticket, paths) => {
+						self.count = (!paths.is_empty()).then(|| Count::new(ticket, paths));
+					}
+					Message::Look(wants) => {
+						self.reading = self.reading.take().filter(|(want, _)| wants.contains(want));
+						self.wants = wants;
+					}
+					Message::Looked => self.looking = false,
 					Message::Quit => return self.end(),
 				}
 			}
@@ -318,11 +418,17 @@ impl Worker {
 			}
 			self.send_input();
 			self.count_debts(false);
-			if let Some(job) = self.jobs.pop_front() {
+			if let Some((ticket, path)) = self.list.take() {
+				self.list(ticket, &path);
+			} else if self.count.is_some() {
+				self.count();
+			} else if let Some(job) = self.jobs.pop_front() {
 				self.work(job);
-			} else if !self.resting
-				&& let Some(id) = self.unread.pop_front()
-			{
+			} else if self.resting {
+				// Another program is busy.
+			} else if !self.looking && !self.wants.is_empty() {
+				self.read_piece();
+			} else if let Some(id) = self.unread.pop_front() {
 				self.read_app(id);
 			}
 		}
@@ -423,6 +529,8 @@ impl Worker {
 	fn lost(&mut self, why: &Error) {
 		self.vita = None;
 		self.unread.clear();
+		self.wants.clear();
+		self.reading = None;
 		self.input = false;
 		self.tell_paused(false);
 		self.controls.lost();
@@ -454,6 +562,113 @@ impl Worker {
 		}
 	}
 
+	/// List a folder, unless the user went on to another one.
+	fn list(&mut self, ticket: u64, path: &VitaPath) {
+		let (newest, stop) = (self.newest.clone(), self.stop.clone());
+		let late = move || newest.load(Ordering::Relaxed) != ticket || stop.load(Ordering::Relaxed);
+		if late() {
+			return;
+		}
+		if self.vita.is_none() {
+			self.look_for_console();
+		}
+		let Some(vita) = self.vita.as_deref_mut() else {
+			let why = NotListed::Failed(text::NOT_CONNECTED.to_owned());
+			return (self.report)(Report::Listed(ticket, Err(why)));
+		};
+		vita.set_cancel(Some(Arc::new(late)));
+		let entries = vita.list(path);
+		vita.set_cancel(None);
+		let result = match entries {
+			Ok(entries) => Ok(entries.into_iter().map(|entry| Item::new(path, entry)).collect()),
+			Err(Error::Cancelled) => return,
+			Err(Error::NotFound(_) | Error::NotDirectory(_)) => Err(NotListed::Missing),
+			Err(Error::Busy(_)) => Err(NotListed::Busy),
+			Err(e) => {
+				self.check();
+				Err(NotListed::Failed(text::error(&e)))
+			}
+		};
+		(self.report)(Report::Listed(ticket, result));
+	}
+
+	/// Go on with the count by one request.
+	fn count(&mut self) {
+		let Some(count) = &mut self.count else { return };
+		let ticket = count.ticket;
+		let step = match self.vita.as_deref_mut() {
+			Some(vita) => count.step(vita).map(|more| (count.tally, !more)),
+			None => Err(Error::Disconnected(String::new())),
+		};
+		match step {
+			Ok((tally, false)) if count.told.is_some_and(|told| told.elapsed() < REPORT) => drop(tally),
+			Ok((tally, done)) => {
+				count.told = Some(Instant::now());
+				if done {
+					self.count = None;
+				}
+				(self.report)(Report::Counted(ticket, Ok((tally, done))));
+			}
+			Err(e) => {
+				self.count = None;
+				(self.report)(Report::Counted(ticket, Err(text::error(&e))));
+				self.check();
+			}
+		}
+	}
+
+	/// Read a piece of the first file that the window wants to know about, and look into it when it is there.
+	fn read_piece(&mut self) {
+		let next = self.wants.first().map(|want| (want.clone(), Vec::new()));
+		let Some((want, mut data)) = self.reading.take().or(next) else {
+			return;
+		};
+		let kind = Kind::of(Some(&want.path), want.path.name(), false);
+		let most = files::amount(kind, want.size, want.large, want.path.name()).unwrap_or_default();
+		let link = match &self.port {
+			Port::Ready(info) => info.link,
+			_ => Link::Usb,
+		};
+		let piece = PIECES
+			.iter()
+			.find(|(l, _)| *l == link)
+			.map_or(1 << 18, |(_, piece)| *piece);
+		let left = most - (data.len() as u64).min(most);
+		let read = match self.vita.as_deref_mut() {
+			Some(vita) => vita.read(&want.path, data.len() as u64, piece.min(left), &mut data),
+			None => return self.wants.clear(),
+		};
+		match read {
+			Ok(got) if got > 0 && (data.len() as u64) < most => self.reading = Some((want, data)),
+			Err(Error::Busy(_)) => {
+				self.resting = true;
+				self.look = self.look.min(Instant::now() + PAUSED);
+			}
+			Err(e @ (Error::Disconnected(_) | Error::Timeout(_) | Error::Protocol(_))) => {
+				self.done_with(&want);
+				eprintln!("{}", text::error(&e));
+				self.check();
+			}
+			read => {
+				self.done_with(&want);
+				if read.is_err() {
+					data.clear();
+				}
+				self.looking = true;
+				let (report, messages) = (self.report.clone(), self.messages.clone());
+				thread::spawn(move || {
+					let look = files::look(&want, data);
+					report(Report::Seen(want, look));
+					let _ = messages.send(Message::Looked);
+				});
+			}
+		}
+	}
+
+	fn done_with(&mut self, want: &Want) {
+		self.wants.retain(|w| w != want);
+	}
+
 	fn work(&mut self, job: Job) {
 		// A package can be read without a console.
 		if let Job::Inspect(path) = job {
@@ -476,7 +691,9 @@ impl Worker {
 				(self.report)(Report::Dark(self.is_dark()));
 			}
 			return (self.report)(match job {
-				Job::Install(id, ..) | Job::Send(id, ..) => Report::Step(id, Step::Failed(why)),
+				Job::Install(id, ..) | Job::Send(id, ..) | Job::Fetch(id, ..) | Job::Delete(id, ..) => {
+					Report::Step(id, Step::Failed(why))
+				}
 				Job::StartVideo(_) => Report::VideoNotAsked(why),
 				_ => Report::Failed(why),
 			});
@@ -506,6 +723,35 @@ impl Worker {
 					send(vita, &upload, cancelled, progress)
 				});
 				return (self.report)(Report::Step(id, step));
+			}
+			Job::Fetch(id, download, cancel) => {
+				let step = self.transfer(id, &cancel, |vita, _, progress| files::fetch(vita, &download, progress));
+				return (self.report)(Report::Step(id, step));
+			}
+			Job::Delete(id, removal, cancel) => {
+				let step = self.transfer(id, &cancel, |vita, _, progress| files::delete(vita, &removal, progress));
+				return (self.report)(Report::Step(id, step));
+			}
+			Job::Folder(path) => {
+				let result = vita.mkdir(&path).map(|()| text::created(path.name()));
+				return self.changed(&path, result);
+			}
+			Job::Rename(from, to) => {
+				let result = vita.rename(&from, &to).map(|()| text::renamed(from.name(), to.name()));
+				return self.changed(&to, result);
+			}
+			Job::Places => {
+				let mut has = |place: &str| match vita.stat(&VitaPath::parse(place)?) {
+					Ok(entry) => Ok(entry.is_dir),
+					Err(Error::NotFound(_)) => Ok(false),
+					Err(e) => Err(e),
+				};
+				let mut places = Vec::new();
+				let found = Area::PLACES.iter().try_for_each(|(area, place, _)| {
+					places.extend(has(place)?.then_some(*area));
+					Ok(())
+				});
+				found.map(|()| Report::Places(places))
 			}
 			Job::Apps => list_apps(vita).map(|apps| {
 				self.unread = apps.iter().cloned().collect();
@@ -553,6 +799,18 @@ impl Worker {
 				(self.report)(Report::Failed(text::error(&e)));
 				self.check();
 			}
+		}
+	}
+
+	/// Tell that a folder changed, or why it did not. Either way the window looks again.
+	fn changed(&mut self, path: &VitaPath, result: Result<String, Error>) {
+		let Some(folder) = path.parent() else { return };
+		let name = result.is_ok().then(|| path.name().to_owned());
+		let failed = result.is_err();
+		let text = result.unwrap_or_else(|e| text::error(&e));
+		(self.report)(Report::Changed(folder, name, text));
+		if failed {
+			self.check();
 		}
 	}
 
@@ -741,11 +999,6 @@ fn existing(vita: &mut dyn Vita, from: &Path, to: &VitaPath, cancelled: &Cancel)
 /// Look at every program in a file or folder, as it is done for a package: a single file can replace one in an installed
 /// application. The worst comes first. Links are not followed, because they are not sent.
 fn check_modules(top: &Path, cancelled: &Cancel) -> Result<Vec<Finding>, vita_formats::Error> {
-	// The system's words do not say which file it is.
-	let at = |path: &Path| {
-		let path = path.display().to_string();
-		move |e: io::Error| vita_formats::Error::Io(io::Error::new(e.kind(), format!("{path}: {e}")))
-	};
 	let mut found = Vec::new();
 	let mut left = vec![(top.to_owned(), fs::metadata(top).map_err(at(top))?)];
 	while let Some((path, meta)) = left.pop() {
@@ -860,26 +1113,26 @@ fn describe(path: &Path, vpk: &Vpk<File>, vita: Option<&mut (dyn Vita + '_)>) ->
 
 /// Decode an icon. A picture that is damaged or no icon is left out.
 fn picture(data: &[u8]) -> Option<ColorImage> {
+	png(data, 512 * 512).map(|(pixels, size)| ColorImage::from_rgba_unmultiplied(size, &pixels))
+}
+
+/// The RGBA pixels of a PNG picture that has at most this many of them, and its width and height.
+fn png(data: &[u8], most: usize) -> Option<(Vec<u8>, [usize; 2])> {
 	let mut decoder = png::Decoder::new(std::io::Cursor::new(data));
 	decoder.set_transformations(png::Transformations::normalize_to_color8() | png::Transformations::ALPHA);
 	let mut reader = decoder.read_info().ok()?;
 	let (width, height) = reader.info().size();
-	if width > 512 || height > 512 {
+	let size = [width as usize, height as usize];
+	if size[0].checked_mul(size[1])? > most {
 		return None;
 	}
 	let mut pixels = vec![0; reader.output_buffer_size()?];
 	let info = reader.next_frame(&mut pixels).ok()?;
-	let size = [width as usize, height as usize];
 	match info.color_type {
-		png::ColorType::Rgba => Some(ColorImage::from_rgba_unmultiplied(size, &pixels)),
+		png::ColorType::Rgba => Some((pixels, size)),
 		png::ColorType::GrayscaleAlpha => {
-			let rgba: Vec<_> = pixels
-				.as_chunks::<2>()
-				.0
-				.iter()
-				.flat_map(|p| [p[0], p[0], p[0], p[1]])
-				.collect();
-			Some(ColorImage::from_rgba_unmultiplied(size, &rgba))
+			let grey = pixels.as_chunks::<2>().0.iter();
+			Some((grey.flat_map(|p| [p[0], p[0], p[0], p[1]]).collect(), size))
 		}
 		_ => None,
 	}

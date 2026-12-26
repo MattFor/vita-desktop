@@ -430,6 +430,7 @@ impl App {
 			Report::App(app) => self.apps.read(&self.tell.ctx, app),
 			Report::Package(package) => self.package(package),
 			Report::Step(id, step) => self.step(id, step),
+			Report::Listed(..) | Report::Counted(..) | Report::Seen(..) | Report::Places(_) | Report::Changed(..) => {}
 			Report::Screenshot(png) => self.save(move |dir| record::screenshot(&png, dir)),
 			Report::Done(text) | Report::Failed(text) => self.say(text),
 		}
