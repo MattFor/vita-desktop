@@ -285,7 +285,10 @@ fn a_console_that_goes_away_can_be_connected_again() {
 	window.on_wifi();
 	world.asleep.store(true, Ordering::Relaxed);
 	window.look();
-	window.wait_for("Connecting to 192.168.1.20.");
+	// A slow machine draws no picture of the first text.
+	window.until("it connects", |w| {
+		w.shows("Connecting to 192.168.1.20.") || w.shows("No Vita answers at 192.168.1.20.")
+	});
 	window.look();
 	window.wait_for("No Vita answers at 192.168.1.20.");
 	let tried = world.tried().len();

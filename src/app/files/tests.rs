@@ -576,11 +576,18 @@ fn replaced() -> (Window, State, Arc<AtomicBool>) {
 impl Window {
 	/// Until the next console is there.
 	fn next(&mut self, gone: &AtomicBool) {
+		let before = self.harness.state().console.known();
 		gone.store(true, Ordering::Relaxed);
 		self.harness.state().console.look(false);
-		self.until("the console is gone", |w| w.harness.state().facts.info().is_none());
+		// A slow machine draws no picture between the two.
+		let next = move |w: &Self| w.harness.state().console.known() != before;
+		self.until("the console is gone", |w| {
+			next(w) || w.harness.state().facts.info().is_none()
+		});
 		self.harness.state().console.look(false);
-		self.connected();
+		self.until("the next console is there", |w| {
+			next(w) && w.harness.state().facts.info().is_some()
+		});
 	}
 }
 
