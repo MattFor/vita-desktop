@@ -536,6 +536,8 @@ pub fn exists(found: &Found, here: bool) -> String {
 	let first = found.files.first().map_or("", |clash| last_part(&clash.name));
 	let first = short(&name(first));
 	let (files, others) = (found.files.len(), found.others);
+	let when = |is: bool, text| if is { text } else { "" };
+	let again = when(found.again, "The files changed since the last answer.");
 	if found.came {
 		let came = match files {
 			1 => format!("{first} appeared during the transfer and was not replaced."),
@@ -544,7 +546,7 @@ pub fn exists(found: &Found, here: bool) -> String {
 				number(files)
 			),
 		};
-		return sentences([&came, "All others are done.", &found.more]);
+		return sentences([again, &came, when(others > 0, "All others are done."), &found.more]);
 	}
 	let place = if here { "on this computer" } else { "on the Vita" };
 	let folder = found.folders.first().map(|folder| short(&name(folder)));
@@ -565,22 +567,16 @@ pub fn exists(found: &Found, here: bool) -> String {
 		(false, _, 0) => format!("This replaces {}.", count(files)),
 		(false, ..) => format!("This adds {} and replaces {}.", count(others), count(files)),
 	};
-	let stays = if found.folders.is_empty() {
-		""
-	} else {
-		"Older files that are only there stay."
-	};
-	let nothing = if here {
-		"Nothing was copied yet."
-	} else {
-		"Nothing was sent yet."
-	};
-	let again = if found.again {
-		"The files changed since the last answer."
-	} else {
-		""
-	};
-	sentences([again, &there, &effect, stays, nothing])
+	let stays = when(!found.folders.is_empty(), "Files that are only there stay.");
+	let nothing = when(here, "Nothing was copied yet.");
+	sentences([
+		again,
+		&there,
+		&effect,
+		stays,
+		nothing,
+		when(!here, "Nothing was sent yet."),
+	])
 }
 
 /// The name in a path of this computer or of the console.

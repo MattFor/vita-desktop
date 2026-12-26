@@ -26,8 +26,8 @@ use crate::text;
 /// Over USB a file up to this size is read twice, because only its contents tell that an application wrote it
 /// meanwhile. A save is read twice at any size.
 const TWICE: u64 = 4 << 20;
-/// How many files are forced to the disk at once. The disk takes them together: 2,000 small files need 1 s, and 12 s one
-/// by one.
+/// How many files are forced to the disk at once, at the end. 2,000 small files take 1 s then, and 12 s when each one is
+/// forced before the next is copied.
 const SYNCS: usize = 32;
 /// The start of a text.
 const TEXT: u64 = 16 << 10;
@@ -90,7 +90,7 @@ pub struct Found {
 	pub files: Vec<Clash>,
 	/// The folders to transfer that are there and not empty.
 	pub folders: Vec<String>,
-	/// How many files are not there yet.
+	/// How many files are not there yet; when `came`, how many were transferred.
 	pub others: usize,
 	/// The files came while the transfer ran. All others are done.
 	pub came: bool,
@@ -112,7 +112,7 @@ impl Found {
 
 	/// Whether files are left when the ones that are there stay as they are.
 	pub fn can_skip(&self) -> bool {
-		!self.files.is_empty() && self.others > 0
+		!self.came && !self.files.is_empty() && self.others > 0
 	}
 }
 
@@ -314,18 +314,19 @@ pub fn fetch(
 			let failed = text::partly_copied(failed + came.len(), all, &text::short(&why));
 			Step::Failed(text::sentences([&failed, &more]))
 		}
-		None => over(came, more),
+		None => over(came, written.len(), more),
 	})
 }
 
-/// How a transfer ends: with a question about the files that came while it ran, or without one.
-pub fn over(mut came: Vec<Clash>, more: String) -> Step {
+/// How a transfer ends that did all `others`: with a question about the files that came while it ran, or without one.
+pub fn over(mut came: Vec<Clash>, others: usize, more: String) -> Step {
 	if came.is_empty() {
 		return Step::Done(more);
 	}
 	came.sort_by(|a, b| a.name.cmp(&b.name));
 	Step::Exists(Found {
 		files: came,
+		others,
 		came: true,
 		more,
 		..Found::default()

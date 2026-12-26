@@ -915,7 +915,7 @@ fn a_file_that_comes_during_the_copy_gets_its_own_question() {
 		comes.store(true, Ordering::Relaxed);
 		window.copy_to(out.path());
 		window.wait_for("Replace settings.ini?");
-		assert!(window.shows("settings.ini appeared during the transfer and was not replaced."));
+		assert!(window.shows("appeared during the transfer and was not replaced. All others are done."));
 		assert_eq!(fs::read(&late).unwrap(), b"mine");
 		assert!(out.path().join("scores.bin").exists());
 		window.click(if replaces { text::REPLACE_NOW } else { text::SKIP });

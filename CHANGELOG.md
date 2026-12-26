@@ -18,9 +18,10 @@ drawing of the picture. The same holds for copying, sending, renaming and deleti
   as Saves and Pictures, and names each application beside its ID.
 - Copies of files and folders to the computer, and files that open with the program of the computer.
 - New folders, renaming, and deletion after a question that says how many files go, and how large they are. Files of the
-  system stay protected, and account and licence files are not read.
-- Sending of files and folders. An existing file is replaced only after a question, and a package that can brick the
-  console is not sent.
+  system stay protected, and account and licence files are not read. Files whose copy is not whole cannot be deleted.
+- Sending of files and folders. A package that can brick the console is not sent.
+- A question before files are replaced on either side, with the size and the time of both versions. `Skip` transfers only
+  the files that do not exist yet.
 - Checks of the cable, the plugins, the picture and the sound, each with what to do when it fails.
 - A connection over Wi-Fi for files and applications, with a search for the console. `--vita ADDRESS` starts with it.
 - `--demo`, the app with a simulated console.

@@ -106,7 +106,8 @@ parts that it has and names them: a `.part.mkv` file has the picture, a `.part.w
 
 ### Vita panel off
 
-This turns off the light of the Vita's own screen. The game runs on. The app turns the screen on again when it quits.
+This turns off the light of the Vita's own screen. The game runs on. The app turns the screen on again when it quits, and
+when a lost connection comes back.
 
 If the app is killed or the computer crashes in that time, the screen of the Vita stays dark. Start the app again, then
 check and uncheck `Vita panel off`, or restart the Vita.
@@ -133,9 +134,10 @@ Click the free part of the path to type another one. `More`, a right click or Sh
 | Ctrl+C                         | copies the path as text                                            |
 | F5                             | reads the folder again                                             |
 
-- `Copy to computer…` copies files and whole folders. If files with these names exist on the computer, the app asks
-  before it replaces them. A file appears under its name only when it is whole. A file that another program writes there
-  during the copy stays, and gets a question of its own.
+- `Copy to computer…` copies files and whole folders. If something with these names exists on the computer, the app
+  [asks first](#files-that-exist). A file appears under its name only when it is whole.
+- Over USB the Vita does not tell when a file changed. The app reads saves and files up to 4 MB twice there, because an
+  application can write to them during the copy. It names the number of larger files that it read only once.
 - A picture, sound, film, text or PDF file opens with the program of the computer. It is a copy that cannot be changed,
   and nothing goes back to the Vita. Other files can be programs, so they do not open here.
 - `Send files…` sends into the open folder. Files that are dropped on a folder go into that one. If the folder is gone,
@@ -144,6 +146,8 @@ Click the free part of the path to type another one. `More`, a right click or Sh
 - `Delete…` counts first, then asks. The question says how many files go, and how large they are. There is no undo. If the
   files change before the answer, the app deletes nothing and asks again. Over Wi-Fi it compares names, sizes and times.
   Over USB the Vita tells no times, so a file with new contents and the same size counts as the same.
+- While a copy to the computer is not whole, its files cannot be deleted, and its application cannot be removed. That
+  also holds for a copy that failed or was cancelled. To delete them anyway, use `Clear finished` under Transfers.
 - `Pin to the places` in the menu of a folder keeps it at the left.
 
 A lock marks what the app does not rename or delete: files of the system, plugins and VitaShell. The pointer on it shows
@@ -173,13 +177,28 @@ Everything on its way shows here, also what Files copies and deletes, with its p
 Drop files or folders on the window, or use `Send files…` and `Send folder…`. They go to `Folder on the Vita`,
 `ux0:data/from_pc/` at the start. A `.vpk` file is installed and not sent. While Files is open, they go to the open folder.
 
-- If files exist on the Vita already, the app counts them and replaces nothing. `Replace all 6 files` replaces them, `Skip`
-  leaves them. The answer is for these files and this run: a file that appears later gets a question of its own.
+- If something exists already, the app [asks first](#files-that-exist).
 - The app also looks into a package that is sent as a file, whatever its name is. If it can brick the Vita, it is not
   sent. If a ZIP archive cannot be checked, the app asks first.
 - Buttons are paused while files are sent, copied or deleted, and the video can lose pictures.
 
 `Open drive` works when [vita-driver](https://github.com/MattFor/vita-driver) has mounted the Vita as a drive.
+
+### Files that exist
+
+Before a file is replaced, on the Vita or on the computer, the app asks. The question shows the size of both versions
+and, where it is known, when they were changed.
+
+| Answer    | What it does                                                               |
+|-----------|----------------------------------------------------------------------------|
+| `Replace` | replaces these files and transfers all others                              |
+| `Skip`    | leaves these files and transfers all others; the app says how many it left |
+| `Cancel`  | transfers nothing; `Try again` under Transfers asks again                  |
+
+- The app also asks before it adds files to a folder that is not empty. Files that are only there stay.
+- The answer is for the files that the question showed. If one of them changes before it is replaced, it stays, and the
+  app asks again.
+- A file that appears during the transfer stays, and gets a question of its own.
 
 ## Quitting
 

@@ -307,6 +307,7 @@ fn skip_copies_the_files_that_are_not_there() {
 	// This one comes while the others are copied, and stays too.
 	let late = b.clone();
 	let mut vita = moody(&state, move |what, path| {
+		assert!(what != "get" || !path.ends_with("a.txt"), "it is read for nothing");
 		if what == "get" && path.ends_with("b.txt") {
 			fs::write(&late, "mine too").unwrap();
 		}

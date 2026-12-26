@@ -1166,9 +1166,8 @@ fn send(
 	}
 	let mut watched = Watched::new(vita, Some(upload));
 	let skipped = ops::upload_tree(&mut watched, &upload.from, &to, WriteOptions::default(), progress)?;
-	let (came, kept) = (watched.came, watched.kept);
-	let more = text::sentences([&text::kept(kept), &text::skipped(&skipped)]);
-	Ok(files::over(came, more))
+	let more = text::sentences([&text::kept(watched.kept), &text::skipped(&skipped)]);
+	Ok(files::over(watched.came, watched.sent, more))
 }
 
 /// The path of a file below the folder that an upload goes to.
@@ -1183,7 +1182,8 @@ struct Watched<'a> {
 	upload: Option<&'a Upload>,
 	/// Files that came, and were left as they are.
 	came: Vec<Clash>,
-	/// How many files were left because the user wants that.
+	/// How many files were sent, and how many were left because the user wants that.
+	sent: usize,
 	kept: usize,
 	/// It was asked to install a package.
 	promoted: bool,
@@ -1195,6 +1195,7 @@ impl<'a> Watched<'a> {
 			vita,
 			upload,
 			came: Vec::new(),
+			sent: 0,
 			kept: 0,
 			promoted: false,
 		}
@@ -1251,7 +1252,10 @@ impl Vita for Watched<'_> {
 				self.leave(upload, name, size, &now);
 				Ok(())
 			}
-			result => result,
+			result => {
+				self.sent += 1;
+				result
+			}
 		}
 	}
 
