@@ -273,6 +273,7 @@ impl Files {
 				open: false,
 			};
 			self.rename = Some(Rename { from: name, to });
+			self.focus = false;
 		}
 	}
 
@@ -750,7 +751,15 @@ impl App {
 		let partitions = info.partitions.clone();
 		self.keep_listing(ui.ctx());
 		self.files_keys(ui.ctx());
-		if let Some(what) = self.show_files(ui, &partitions) {
+		let what = self.show_files(ui, &partitions);
+		// A click on anything but a field gives the keyboard back to the list. In the next pass, because egui takes it
+		// away when a click goes to what lies on the list.
+		let clicked = ui.input(|i| i.pointer.any_click()) && ui.memory(|m| m.focused().is_none());
+		if clicked && self.files.typed.is_none() && !Popup::is_any_open(ui.ctx()) {
+			self.files.focus = true;
+			ui.request_repaint();
+		}
+		if let Some(what) = what {
 			self.act(what);
 		}
 	}

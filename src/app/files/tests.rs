@@ -5,6 +5,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
+use eframe::egui::{MouseWheelSource, MouseWheelUnit, TouchPhase, vec2};
 use egui_kittest::kittest::{NodeT, Queryable};
 use vita_link::Error;
 
@@ -212,6 +213,16 @@ fn folders_open_by_mouse_keyboard_and_path() {
 	assert!(window.files().typed.is_none());
 }
 
+fn wheel(lines: f32) -> Input {
+	Input::MouseWheel {
+		unit: MouseWheelUnit::Line,
+		delta: vec2(0.0, lines),
+		phase: TouchPhase::Move,
+		source: MouseWheelSource::Wheel,
+		modifiers: NONE,
+	}
+}
+
 fn pos(window: &Window, name: &str) -> Pos2 {
 	window.harness.get_by_label(name).rect().center()
 }
@@ -224,6 +235,10 @@ fn the_list_sorts_filters_and_takes_many() {
 	assert_eq!(window.shown(), ["燈台守の歌.mp3", "Tide.mp3", "Rail and Rain.mp3"]);
 	window.click(&text::sorts("Size", Some(false)));
 	assert_eq!(window.shown(), ["Rail and Rain.mp3", "Tide.mp3", "燈台守の歌.mp3"]);
+	// The list still has the keyboard.
+	window.harness.step();
+	window.key(Key::End);
+	assert_eq!(window.chosen(), ["燈台守の歌.mp3"]);
 	// The list has the keyboard again after a click on a row.
 	window.click("Tide.mp3, Sound, 3.1 MB");
 	window.harness.step();
@@ -401,15 +416,8 @@ fn a_name_that_scrolls_away_is_not_typed_any_more() {
 	window.key(Key::F2);
 	window.harness.step();
 	assert!(window.files().rename.is_some());
-	let wheel = Input::MouseWheel {
-		unit: eframe::egui::MouseWheelUnit::Page,
-		delta: eframe::egui::vec2(0.0, -5.0),
-		phase: eframe::egui::TouchPhase::Move,
-		source: eframe::egui::MouseWheelSource::Wheel,
-		modifiers: NONE,
-	};
 	window.harness.hover_at(pos(&window, "level 3.bin, File, 1 kB"));
-	window.harness.input_mut().events.push(wheel);
+	window.harness.input_mut().events.push(wheel(-100.0));
 	window.until("it ends", |w| w.files().rename.is_none());
 	assert_eq!(window.shown()[0], "level 1.bin");
 }
@@ -895,4 +903,47 @@ fn every_size_of_the_window_works() {
 		window.key(Key::Escape);
 		window.harness.step();
 	}
+}
+
+#[test]
+#[ignore = "prints how long a large folder takes; run it with --release --nocapture"]
+fn times_of_a_large_folder() {
+	let mut window = Window::moody("ux0:data", |_, _| Ok(()));
+	let listing = {
+		let mut vita = moody(&window.vita, |_, _| Ok(()));
+		let start = Instant::now();
+		vita_link::Vita::list(&mut vita, &p("ux0:data/levels")).unwrap();
+		start.elapsed()
+	};
+	let start = Instant::now();
+	window.harness.state_mut().go(p("ux0:data/levels"));
+	while window.files().folder.is_none() {
+		window.harness.step();
+	}
+	window.harness.step();
+	println!("open: {:?}, of which the console {listing:?}", start.elapsed());
+	let mut slowest = Duration::ZERO;
+	let start = Instant::now();
+	for _ in 0..500 {
+		window.harness.input_mut().events.push(wheel(-3.0));
+		let one = Instant::now();
+		window.harness.step();
+		let output = window.harness.output().clone();
+		window.harness.ctx.tessellate(output.shapes, output.pixels_per_point);
+		slowest = slowest.max(one.elapsed());
+	}
+	println!(
+		"a pass of scrolling: {:?}, the slowest {slowest:?}",
+		start.elapsed() / 500
+	);
+	for (name, key) in [("sort", None), ("filter", Some("9"))] {
+		let start = Instant::now();
+		match key {
+			None => window.click("Sort by Size"),
+			Some(text) => window.write(text),
+		}
+		window.harness.step();
+		println!("{name}: {:?}", start.elapsed());
+	}
+	assert_eq!(window.files().filter, "9");
 }

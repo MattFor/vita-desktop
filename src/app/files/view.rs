@@ -27,6 +27,7 @@ const WIDE: f32 = 620.0;
 const ROOMY: f32 = 900.0;
 const PLACES: f32 = 164.0;
 const PREVIEW: f32 = 236.0;
+const MENU: f32 = 230.0;
 const ROW: f32 = 30.0;
 /// Beside the tiles.
 const INSET: f32 = 8.0;
@@ -167,12 +168,12 @@ impl Files {
 			.kind(PopupKind::Menu)
 			.layout(Layout::top_down_justified(Align::Min))
 			.style(style)
+			.width(MENU)
 			.gap(0.0)
 			.open_memory(None)
 			.anchor_widget(from)
 			.accessible_name(text::MORE)
 			.show(|ui| {
-				ui.set_min_width(210.0);
 				if self.chosen().next().is_some() {
 					self.entry_menu(ui)
 				} else {
@@ -190,29 +191,32 @@ impl Files {
 
 	fn entry_menu(&self, ui: &mut Ui) -> Option<Do> {
 		let mut what = None;
-		let mut line = |ui: &mut Ui, kind, name: &str, keys: &str, act| {
+		let mut line = |ui: &mut Ui, name: RichText, keys: &str, act| {
 			let button = Button::new(name).shortcut_text(keys);
-			what = self.offer(ui, kind, button, act).or(what.take());
+			what = self.offer(ui, kit::Kind::Plain, button, act).or(what.take());
 		};
-		let plain = kit::Kind::Plain;
+		let mut danger = RichText::new(text::DELETE);
+		if self.may(&Do::Delete).is_ok() {
+			danger = danger.color(board(ui).fault);
+		}
 		let save = ui.format_shortcut(&KeyboardShortcut::new(COMMAND, Key::S));
 		let copy = ui.format_shortcut(&KeyboardShortcut::new(COMMAND, Key::C));
 		let single = self.single();
 		if single.is_some_and(|item| item.kind == Kind::Package) {
-			line(ui, plain, text::INSTALL_HERE, "", Do::Install);
+			line(ui, text::INSTALL_HERE.into(), "", Do::Install);
 		}
-		line(ui, plain, text::OPEN, "Enter", Do::Open);
-		line(ui, plain, text::COPY_OUT, &save, Do::Copy);
+		line(ui, text::OPEN.into(), "Enter", Do::Open);
+		line(ui, text::COPY_OUT.into(), &save, Do::Copy);
 		divide(ui);
-		line(ui, plain, text::RENAME, "F2", Do::Rename);
-		line(ui, kit::Kind::Danger, text::DELETE, "Del", Do::Delete);
+		line(ui, text::RENAME.into(), "F2", Do::Rename);
+		line(ui, danger, "Del", Do::Delete);
 		divide(ui);
-		line(ui, plain, text::COPY_PATH, &copy, Do::CopyPath);
+		line(ui, text::COPY_PATH.into(), &copy, Do::CopyPath);
 		if self.may(&Do::Count).is_ok() {
-			line(ui, plain, text::COUNT, "", Do::Count);
+			line(ui, text::COUNT.into(), "", Do::Count);
 		}
 		if let Some(path) = single.filter(|item| item.is_dir).and_then(|item| item.path.clone()) {
-			line(ui, plain, self.pin_name(&path), "", Do::Pin(path));
+			line(ui, self.pin_name(&path).into(), "", Do::Pin(path));
 		}
 		what
 	}
@@ -874,11 +878,6 @@ impl App {
 		if self.files.focus && self.files.rename.is_none() && self.questions.is_empty() {
 			self.files.focus = false;
 			list.request_focus();
-		}
-		if picked.is_some() {
-			// In the next pass: egui takes the focus from a widget when a click goes to what lies on it.
-			self.files.focus = true;
-			ui.request_repaint();
 		}
 		let lines = ((page / height) as isize - 1).max(1);
 		let popup = Popup::is_any_open(ui.ctx());
