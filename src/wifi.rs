@@ -9,7 +9,9 @@ use crate::text;
 
 /// Whether this address stays in the user's own network. VitaCompanion has no password, so a public one is refused.
 fn is_near(address: Ipv4Addr) -> bool {
-	address.is_private() || address.is_link_local() || address.is_loopback()
+	// 100.64.0.0/10: Tailscale, which encrypts.
+	let tailnet = matches!(address.octets(), [100, 64..=127, ..]);
+	address.is_private() || address.is_link_local() || address.is_loopback() || tailnet
 }
 
 /// The address that the user typed, or what is wrong with it.
@@ -70,7 +72,15 @@ mod tests {
 
 	#[test]
 	fn only_addresses_of_the_own_network_are_allowed() {
-		for good in ["192.168.1.20", " 10.0.0.7 ", "172.16.0.1", "169.254.3.4", "127.0.0.1"] {
+		for good in [
+			"192.168.1.20",
+			" 10.0.0.7 ",
+			"172.16.0.1",
+			"169.254.3.4",
+			"127.0.0.1",
+			"100.64.0.1",
+			"100.127.255.254",
+		] {
 			assert_eq!(address(good), Ok(good.trim().parse().unwrap()));
 			assert_eq!(named(good.into()), Ok(good.into()));
 		}
@@ -78,7 +88,8 @@ mod tests {
 			"8.8.8.8",
 			"172.32.0.1",
 			"192.0.2.7",
-			"100.64.0.1",
+			"100.63.255.255",
+			"100.128.0.1",
 			"0.0.0.0",
 			"255.255.255.255",
 		] {

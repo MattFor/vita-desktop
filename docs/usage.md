@@ -27,6 +27,7 @@ Vita that answers. Choose one, or type its address, then click `Connect`.
   and after `Search again`, never by itself.
 - Some networks keep their devices apart, and a search finds nothing there. The router lists the addresses of its devices.
 - Only addresses of private networks are allowed, such as `192.168.1.20`: VitaCompanion has no password and no encryption.
+  An address of a Tailscale network, `100.64.0.0` to `100.127.255.255`, is allowed too.
 - The last address that worked comes first the next time. The app connects to it by itself only with `Connect at start`,
   which is also in Set-up.
 - When a Vita is connected with the cable, the app changes to it as soon as nothing is being transferred.
