@@ -656,6 +656,7 @@ fn every_stop_of_the_tab_key_has_a_name() {
 			assert!(name.is_some(), "{key:?}: nothing after {stops:?}");
 			stops.extend(name);
 		}
+		assert!(!stops.iter().any(|stop| stop == "Resize panel"), "{key:?}: {stops:?}");
 		let sections = text::TABS.iter().filter(|name| stops.iter().any(|stop| stop == *name));
 		assert_eq!(sections.count(), text::TABS.len(), "{key:?}: {stops:?}");
 	}

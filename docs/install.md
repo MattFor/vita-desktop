@@ -50,7 +50,7 @@ packages of [vita-driver](https://github.com/MattFor/vita-driver) bring the same
 ACTION!="remove", SUBSYSTEM=="tty", ATTRS{idVendor}=="054c", ATTRS{idProduct}=="133[78]", TAG+="uaccess", ENV{ID_MM_DEVICE_IGNORE}="1"
 ```
 
-Then run `sudo udevadm control --reload`, and unplug and connect the Vita. The Set-up tab has the line with a button that
+Then run `sudo udevadm control --reload`, and unplug and connect the Vita. Set-up has the line with a button that
 copies it.
 
 The picture needs no rule on a desktop with systemd-logind or elogind. Elsewhere, add the user to the group `video`.

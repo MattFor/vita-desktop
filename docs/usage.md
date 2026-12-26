@@ -3,8 +3,17 @@
 [Installing](install.md) covers the app and the plugins on the Vita. Sound and buttons have run only with the simulated
 console of `--demo` so far.
 
-Connect the Vita with a USB data cable and start the app. The line at the top right says what is connected. If something
-is missing, the app says what it is and what to do. The Set-up tab lists every check.
+Connect the Vita with a USB data cable and start the app. If something is missing, the app says what it is and what to
+do. Set-up lists every check.
+
+## The window
+
+The rail at the left has the sections: Screen, Files, Apps, Transfers and Set-up. In a narrow window it shows only their
+pictures, with the names as tooltips.
+
+The two points at the foot of the rail are the computer and the Vita. The line between them says how they are connected,
+`USB` or `Wi-Fi`. It is broken while there is no Vita. While files travel, it fills up with their progress. The pointer on
+it shows the rest: the size of the picture, the pictures a second, the time of a recording.
 
 ## Keys of the app
 
@@ -12,7 +21,7 @@ On macOS, use Command in the place of Ctrl, and Control+Command+F in the place o
 
 | Key               | Does                                      |
 |-------------------|-------------------------------------------|
-| Ctrl+1 to Ctrl+4  | opens a tab                               |
+| Ctrl+1 to Ctrl+5  | opens a section                           |
 | F2                | takes a photo                             |
 | F3                | starts and stops a recording              |
 | F11               | turns full screen on and off              |
@@ -69,7 +78,7 @@ The size cannot change during a recording.
 
 ### Photos and recordings
 
-Both go to the folder `Vita` in the user's pictures folder. `Open captures folder` on the Transfers tab opens it.
+Both go to the folder `Vita` in the user's pictures folder. `Open captures folder` under Transfers opens it.
 
 A recording is an MP4 file with sound, and needs [ffmpeg](install.md#ffmpeg). If a recording fails, the app keeps the
 parts that it has and names them: a `.part.mkv` file has the picture, a `.part.wav` file the sound.
@@ -83,7 +92,8 @@ check and uncheck `Vita panel off`, or restart the Vita.
 
 ## Apps
 
-The list shows what is installed in `ux0:app`. Choose an application, then `Launch`, `Quit` or `Remove…`.
+This is what is installed in `ux0:app`, as tiles or as a list. Choose an application with a click or the arrow keys, then
+`Launch`, `Quit` or `Remove…`. Enter and a double click launch it too.
 
 - `Quit` ends the application. What it did not save is lost.
 - `Remove…` asks first. It cannot be undone, so back up the saves first.
@@ -94,7 +104,7 @@ VitaShell cannot be removed here, because it is what repairs a Vita.
 
 ## Transfers
 
-Drop files or folders on the window, or use `Send files…` and `Send folder…`. They go to the folder that the tab names,
+Drop files or folders on the window, or use `Send files…` and `Send folder…`. They go to `Folder on the Vita`,
 `ux0:data/from_pc/` at the start. A `.vpk` file is installed and not sent.
 
 - If files exist on the Vita already, the app counts them and replaces nothing. `Replace all 6 files` replaces them, `Skip`
@@ -145,5 +155,5 @@ open -a "Vita Desktop" --args --theme dark
 | Another program shows the Vita's picture | Close OBS, the browser or the other viewer.                                 |
 | No sound device from the Vita            | Windows and macOS: allow the microphone. Else unplug and connect the Vita.  |
 
-For a report, open `Details`, go to the log at the end of the Set-up tab and press `Copy`. The
+For a report, open `Details`, go to the log at the end of Set-up and press `Copy`. The
 [issue form](https://github.com/MattFor/vita-desktop/issues/new/choose) asks for it.
