@@ -341,7 +341,17 @@ fn ground() -> Layer {
 		let post = x % 64 < 2 && y >= PATH - 9;
 		let rail = y == PATH - 7;
 		let blade = [9, 11, 27, 45, 48, 73, 90, 92, 121, 139, 143, 160, 185, 203, 207, 230].contains(&x);
-		let stone = (x * x * 7 + y * y * 13 + x * y) % 89 == 0;
+		let stones = [
+			(12, 120),
+			(41, 122),
+			(77, 119),
+			(104, 126),
+			(133, 121),
+			(171, 123),
+			(196, 129),
+			(238, 120),
+		];
+		let stone = stones.iter().any(|(at, row)| y == *row && (x == *at || x == at + 1));
 		match y {
 			_ if y < PATH && (post || rail) => Some(DEEP),
 			_ if y + 2 >= PATH && y < PATH && blade => Some(GRASS),
