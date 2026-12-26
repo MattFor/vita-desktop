@@ -564,6 +564,7 @@ impl App {
 	fn open_tab(&mut self, tab: Tab) {
 		self.tab = tab;
 		self.screen.take_focus();
+		self.files.take_focus();
 	}
 
 	fn state_line(&self) -> StateLine {

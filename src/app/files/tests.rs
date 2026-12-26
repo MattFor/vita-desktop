@@ -138,6 +138,10 @@ fn folders_open_by_mouse_keyboard_and_path() {
 	window.press(Modifiers::COMMAND, Key::Num2);
 	window.wait_for("data, Folder");
 	assert_eq!(window.files().path(), "ux0:");
+	// The list has the keyboard.
+	window.key(Key::ArrowDown);
+	window.key(Key::ArrowDown);
+	assert_eq!(window.chosen(), ["data"]);
 	// By a place, then with two clicks.
 	window.click("Homebrew data");
 	window.wait_for("notes, Folder");
@@ -388,6 +392,26 @@ fn renames_in_place() {
 	window.write("Best.bin");
 	window.key(Key::Enter);
 	window.until("the capitals", |w| w.shown().contains(&"Best.bin".to_owned()));
+}
+
+#[test]
+fn a_name_that_scrolls_away_is_not_typed_any_more() {
+	let mut window = Window::at("playing", "ux0:data/levels");
+	window.choose("level 1.bin");
+	window.key(Key::F2);
+	window.harness.step();
+	assert!(window.files().rename.is_some());
+	let wheel = Input::MouseWheel {
+		unit: eframe::egui::MouseWheelUnit::Page,
+		delta: eframe::egui::vec2(0.0, -5.0),
+		phase: eframe::egui::TouchPhase::Move,
+		source: eframe::egui::MouseWheelSource::Wheel,
+		modifiers: NONE,
+	};
+	window.harness.hover_at(pos(&window, "level 3.bin, File, 1 kB"));
+	window.harness.input_mut().events.push(wheel);
+	window.until("it ends", |w| w.files().rename.is_none());
+	assert_eq!(window.shown()[0], "level 1.bin");
 }
 
 #[test]

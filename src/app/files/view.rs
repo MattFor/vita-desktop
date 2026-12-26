@@ -738,6 +738,11 @@ impl App {
 
 				let first = (view.top() / height).max(0.0) as usize * columns;
 				let last = ((view.bottom() / height).ceil().max(0.0) as usize * columns).min(count);
+				// A field that scrolled away has lost the keyboard.
+				let shows = |name: &str| (first..last).any(|i| folder.items[folder.shown[i]].name == name);
+				if !scroll && files.rename.as_ref().is_some_and(|rename| !shows(&rename.from)) {
+					files.rename = None;
+				}
 				for i in first..last {
 					let (number, item) = (folder.shown[i], &folder.items[folder.shown[i]]);
 					let (id, rect) = (Id::unique(("file", &item.name)), place(i));

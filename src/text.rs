@@ -167,7 +167,13 @@ pub fn error(error: &Error) -> String {
 	match error {
 		Error::Timeout(what) => sentence(&format!("the Vita did not answer: {}", short(what))),
 		Error::Disconnected(_) => "The connection to the Vita broke. The app connects again by itself.".to_owned(),
-		Error::StorageFull(path) => format!("The memory card of the Vita is full. {} was not written.", short(path)),
+		Error::StorageFull(path) => {
+			let path = path.strip_suffix(vita_link::path::NEW_SUFFIX).unwrap_or(path);
+			format!(
+				"The memory card of the Vita is full. {} was not written. Delete something, then try again.",
+				short(path)
+			)
+		}
 		Error::Refused(what) => sentence(&with_code(&short(what))),
 		e => sentence(&short(&e.to_string())),
 	}
