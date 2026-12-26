@@ -34,25 +34,32 @@ impl App {
 				Frame::new().inner_margin(margin).show(ui, |ui| {
 					ui.set_width(ui.available_width());
 					self.checks(ui);
-					ui.set_max_width(MEASURE);
-					self.about_vita(ui);
-					heading(ui, text::PLUGINS);
-					for line in text::PLUGINS_TEXT {
-						ui.label(line);
-					}
-					for page in text::PLUGIN_PAGES {
-						ui.hyperlink_to(RichText::new(page).underline(), page);
-					}
-					self.code(ui, text::CONFIG);
-					if cfg!(target_os = "linux") {
-						heading(ui, text::LINUX_ACCESS);
-						ui.label(text::LINUX_ACCESS_TEXT);
-						self.code(ui, text::UDEV_RULE);
-					}
-					keys(ui);
-					self.log(ui);
+					ui.scope(|ui| {
+						ui.set_max_width(MEASURE.min(ui.available_width()));
+						self.guide(ui);
+					});
 				});
 			});
+	}
+
+	/// Everything below the checks.
+	fn guide(&mut self, ui: &mut Ui) {
+		self.about_vita(ui);
+		heading(ui, text::PLUGINS);
+		for line in text::PLUGINS_TEXT {
+			ui.label(line);
+		}
+		for page in text::PLUGIN_PAGES {
+			ui.hyperlink_to(RichText::new(page).underline(), page);
+		}
+		self.code(ui, text::CONFIG);
+		if cfg!(target_os = "linux") {
+			heading(ui, text::LINUX_ACCESS);
+			ui.label(text::LINUX_ACCESS_TEXT);
+			self.code(ui, text::UDEV_RULE);
+		}
+		keys(ui);
+		self.log(ui);
 	}
 
 	/// The checks are pads on one trace, which is live between two that are good.

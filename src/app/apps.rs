@@ -171,6 +171,9 @@ impl App {
 				} else {
 					kit::tiles(ui.available_width() - 2.0 * MARGIN)
 				};
+				if !list {
+					ui.add_space(4.0);
+				}
 				let mut line = Rect::NOTHING;
 				for (i, row) in rows.iter().enumerate() {
 					// Like in any list, Tab goes to one row and the arrows go on from there.

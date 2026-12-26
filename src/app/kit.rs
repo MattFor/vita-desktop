@@ -438,6 +438,7 @@ pub fn row(ui: &mut Ui, id: Id, height: f32, mark: Mark, stop: bool) -> Response
 	if !ui.is_rect_visible(place) {
 		return response;
 	}
+	focus_place(&response, place.shrink(3.0));
 	let (board, painter) = (board(ui), ui.painter());
 	let over = response.hovered();
 	if mark.chosen || over {
@@ -521,6 +522,7 @@ pub fn tile(
 	}
 	let board = board(ui);
 	let ground = place.shrink(3.0);
+	focus_place(&response, ground);
 	if chosen || response.hovered() {
 		let outline = if chosen {
 			Stroke::new(2.0, board.gold)
@@ -551,13 +553,13 @@ pub fn tile(
 
 /// Cover the window with a hatch, so that it is clear that it does not take part.
 fn hatch(painter: &Painter, place: Rect, colour: Color32) {
-	const STEP: f32 = 6.0;
+	const STEP: f32 = 7.0;
 	let count = ((place.width() + place.height()) / STEP) as usize;
 	for i in 0..=count {
 		let at = i as f32 * STEP;
 		let from = pos2(place.left() + at, place.top());
 		let to = from + vec2(-place.height(), place.height());
-		painter.line_segment([from, to], Stroke::new(3.0, colour));
+		painter.line_segment([from, to], Stroke::new(3.9, colour));
 	}
 }
 
@@ -573,11 +575,10 @@ pub fn question<R>(ctx: &Context, id: Id, title: &str, add: impl FnOnce(&mut Ui)
 			let ground = ui.painter().add(Shape::Noop);
 			let inside = Frame::new().inner_margin(18.0).show(ui, |ui| {
 				ui.set_width((whole.width() - 72.0).min(440.0));
-				let title = RichText::new(title).font(look::semibold(18.0));
-				ui.add_sized(
-					vec2(ui.available_width() - SHEET_CUT, 0.0),
-					egui::Label::new(title).wrap().halign(Align::Min),
-				);
+				ui.scope(|ui| {
+					ui.set_max_width(ui.available_width() - SHEET_CUT);
+					ui.label(RichText::new(title).font(look::semibold(18.0)));
+				});
 				add(ui)
 			});
 			let shape = cut_shape(
@@ -636,7 +637,9 @@ pub fn focus(ctx: &Context) {
 	painter.rect_stroke(around, 0.0, Stroke::new(2.0, gold), StrokeKind::Inside);
 }
 
-/// The line of `focus` goes around this part of the control.
-pub fn focus_place(ui: &Ui, control: Id, place: Rect) {
-	ui.data_mut(|d| d.insert_temp(control, place));
+/// The line of `focus` goes around this place, and not around the whole control.
+pub fn focus_place(control: &Response, place: Rect) {
+	if control.has_focus() {
+		control.ctx.data_mut(|d| d.insert_temp(control.id, place));
+	}
 }

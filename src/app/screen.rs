@@ -177,7 +177,8 @@ impl App {
 			ui.ctx().send_viewport_cmd(ViewportCommand::Fullscreen(true));
 		}
 		let line = self.state_line().picture();
-		if !line.is_empty() {
+		// It is not worth a second row.
+		if !line.is_empty() && ui.available_size_before_wrap().x > 120.0 {
 			ui.add(Label::new(RichText::new(line).color(board(ui).silk_dim)).truncate());
 		}
 	}

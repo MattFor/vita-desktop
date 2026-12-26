@@ -68,7 +68,7 @@ impl App {
 			let colour = if bright { board.silk } else { board.silk_dim };
 			let left = place.left() + if narrow { 9.0 } else { 14.0 };
 			let label = row.with_max_x(bus - 9.0).shrink2(vec2(2.0, 3.0));
-			kit::focus_place(ui, response.id, label);
+			kit::focus_place(&response, label);
 			let picture = Rect::from_min_size(pos2(left, at.y - 8.0), vec2(16.0, 16.0));
 			glyph(tab).paint(ui.painter(), picture, colour);
 			let ring = match (chosen, response.hovered()) {
