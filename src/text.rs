@@ -771,6 +771,7 @@ pub fn delete_title<'a>(entries: impl ExactSizeIterator<Item = &'a str> + Clone)
 pub fn from_folder(paths: &[VitaPath]) -> String {
 	let folder = paths.first().and_then(VitaPath::parent);
 	let folder = folder.map(|folder| short(folder.as_str())).unwrap_or_default();
+	let folder = folder.trim_end_matches(':');
 	match paths {
 		[_] => format!("It is in {folder}."),
 		_ => format!("{}, all in {folder}.", names(paths.iter().map(VitaPath::name))),

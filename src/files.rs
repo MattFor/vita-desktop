@@ -813,7 +813,9 @@ impl Copies {
 			if !meta.permissions().readonly() && !part {
 				return;
 			}
+			// Windows can refuse to delete a file that is read-only.
 			#[cfg(windows)]
+			#[allow(clippy::permissions_set_readonly_false, reason = "that is about Unix")]
 			{
 				let mut open = meta.permissions();
 				open.set_readonly(false);
