@@ -1,0 +1,949 @@
+/* The colours are those of the app: src/app/look.rs. Gold means one thing: live or chosen. */
+@font-face {
+    font-family: 'Barlow Semi Condensed';
+    font-weight: 500;
+    font-display: swap;
+    src: url('/fonts/barlow-semi-condensed-medium.woff2') format('woff2');
+}
+
+@font-face {
+    font-family: 'Barlow Semi Condensed';
+    font-weight: 600;
+    font-display: swap;
+    src: url('/fonts/barlow-semi-condensed-semibold.woff2') format('woff2');
+}
+
+:root {
+    color-scheme: light dark;
+    --mask: #eef1ef;
+    --deep: #ffffff;
+    --raised: #dde4e1;
+    --line: #b4c2be;
+    --edge: #647e7b;
+    --silk: #10292c;
+    --dim: #4a6466;
+    --gold: #835900;
+    --on-gold: #ffffff;
+    --fault: #a8200d;
+    /* The app has its trace at a sixth of its window. The page goes on with it at the same place. */
+    --rail: 16.6667%;
+    --reach: 28px;
+    --gap: 88px;
+    --barlow: 'Barlow Semi Condensed', 'Arial Narrow', system-ui, sans-serif;
+    --code: ui-monospace, 'Cascadia Mono', Menlo, Consolas, 'DejaVu Sans Mono', monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root {
+        --mask: #0f2a2e;
+        --deep: #0a1e21;
+        --raised: #17393e;
+        --line: #2b555b;
+        --edge: #4c868d;
+        --silk: #e8efea;
+        --dim: #9db6b4;
+        --gold: #e2b253;
+        --on-gold: #1b1503;
+        --fault: #ff8a73;
+    }
+}
+
+*,
+::before,
+::after {
+    box-sizing: border-box;
+}
+
+[hidden] {
+    display: none !important;
+}
+
+html {
+    background: var(--mask);
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+}
+
+body {
+    width: min(1080px, 100% - 48px);
+    margin: 0 auto;
+    color: var(--silk);
+    font:
+        17px/1.6 system-ui,
+        sans-serif;
+    overflow-wrap: break-word;
+}
+
+::selection {
+    background: var(--gold);
+    color: var(--on-gold);
+}
+
+:focus-visible {
+    outline: 2px solid var(--gold);
+    outline-offset: 3px;
+}
+
+a {
+    color: inherit;
+    text-decoration: underline;
+    text-decoration-color: var(--edge);
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.2em;
+}
+
+a:hover {
+    text-decoration-color: var(--gold);
+    text-decoration-thickness: 2px;
+}
+
+h1,
+h2,
+h3 {
+    margin: 0;
+    font-family: var(--barlow);
+    font-weight: 600;
+    line-height: 1.15;
+    text-wrap: balance;
+}
+
+p,
+ul,
+ol,
+dl {
+    margin: 0 0 1em;
+}
+
+p,
+li,
+dd {
+    max-width: 66ch;
+    text-wrap: pretty;
+}
+
+ul,
+ol {
+    padding-left: 1.2em;
+}
+
+li {
+    margin-bottom: 0.4em;
+}
+
+li::marker {
+    color: var(--dim);
+}
+
+code,
+pre,
+kbd {
+    font-family: var(--code);
+    font-size: 0.88em;
+}
+
+img,
+video,
+svg {
+    display: block;
+    max-width: 100%;
+    height: auto;
+}
+
+.skip {
+    position: absolute;
+    left: -999px;
+}
+
+.skip:focus {
+    left: 12px;
+    top: 12px;
+    z-index: 9;
+    padding: 6px 12px;
+    background: var(--deep);
+}
+
+/* The head: the rail of the app, laid on its side. */
+.top {
+    display: flex;
+    align-items: flex-end;
+    gap: 24px 48px;
+    padding-top: 20px;
+    font-family: var(--barlow);
+    font-weight: 500;
+    font-size: 18px;
+    line-height: 1.3;
+}
+
+.top a {
+    text-decoration: none;
+}
+
+.mark {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 4px;
+    font-weight: 600;
+    font-size: 20px;
+    white-space: nowrap;
+}
+
+.top nav {
+    flex: 1;
+}
+
+.top ul {
+    display: flex;
+    justify-content: flex-end;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.top li {
+    position: relative;
+    margin: 0;
+}
+
+.top li + li::before {
+    content: '';
+    position: absolute;
+    left: -50%;
+    bottom: 5px;
+    width: 100%;
+    height: 2px;
+    background: var(--edge);
+}
+
+.top nav a {
+    position: relative;
+    display: block;
+    min-width: 118px;
+    padding: 6px 10px 22px;
+    color: var(--dim);
+    text-align: center;
+    white-space: nowrap;
+}
+
+.top nav a:hover,
+.top nav a[aria-current] {
+    color: var(--silk);
+}
+
+.top nav a::after,
+.stop > h2::after,
+.steps > li::after {
+    content: '';
+    position: absolute;
+    width: 13px;
+    height: 13px;
+    border: 4px solid var(--edge);
+    border-radius: 50%;
+    background: var(--mask);
+}
+
+.top nav a::after {
+    left: calc(50% - 6.5px);
+    bottom: -0.5px;
+    z-index: 1;
+}
+
+.top nav a:hover::after {
+    border-color: var(--silk);
+}
+
+.top nav a[aria-current]::after,
+.stop > h2::after,
+.steps > li::after {
+    border-color: var(--gold);
+}
+
+/* The start of a page. */
+.intro {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 300px;
+    gap: 24px 56px;
+    align-items: end;
+    padding: 48px 0 40px;
+}
+
+h1 {
+    font-size: clamp(2.5rem, 1.6rem + 3.6vw, 4rem);
+    line-height: 1;
+    letter-spacing: -0.01em;
+}
+
+.lead {
+    margin: 0;
+    font-size: 20px;
+    line-height: 1.5;
+    max-width: 58ch;
+}
+
+.intro .lead {
+    margin-top: 20px;
+}
+
+.intro aside p {
+    margin-bottom: 16px;
+    color: var(--dim);
+}
+
+.act {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.act a,
+button {
+    display: inline-block;
+    padding: 8px 16px;
+    border: 1px solid var(--edge);
+    border-radius: 0;
+    background: var(--raised);
+    color: var(--silk);
+    font: 500 18px/1.3 var(--barlow);
+    text-decoration: none;
+    cursor: pointer;
+}
+
+.act a:hover,
+button:hover {
+    background: var(--line);
+    border-color: var(--silk);
+}
+
+.act a.next {
+    border-color: var(--gold);
+    background: var(--gold);
+    color: var(--on-gold);
+}
+
+.act a.next:hover {
+    border-color: var(--silk);
+}
+
+/* The app. Its window has the colour of the page, so it needs no frame. */
+.story {
+    position: relative;
+    margin: 0;
+}
+
+.story img,
+.story video {
+    width: 100%;
+}
+
+.story .film {
+    position: relative;
+    aspect-ratio: 3 / 2;
+}
+
+.story video {
+    position: absolute;
+    inset: 0;
+    height: 100%;
+}
+
+/* From the pad of the Vita to the first stop of the page. */
+.story .film::after {
+    content: '';
+    position: absolute;
+    left: calc(var(--rail) - 1px);
+    bottom: 0;
+    width: 2px;
+    height: 1.6%;
+    background: var(--gold);
+}
+
+.story figcaption {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 24px;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 44px;
+    padding: 0 0 48px calc(var(--rail) + var(--reach));
+    color: var(--dim);
+    font-size: 15px;
+}
+
+.story figcaption::before {
+    content: '';
+    position: absolute;
+    left: calc(var(--rail) - 1px);
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    background: var(--gold);
+}
+
+/* A stop on the trace: its name at the left, as in the rail of the app, and the content at the right. */
+.stop {
+    position: relative;
+    display: grid;
+    grid-template-columns: var(--rail) minmax(0, 1fr);
+    column-gap: var(--reach);
+    padding-bottom: var(--gap);
+}
+
+.stop::before {
+    content: '';
+    position: absolute;
+    left: calc(var(--rail) - 1px);
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    background: var(--gold);
+}
+
+.stop.first::before {
+    top: 14px;
+}
+
+.stop.last::before {
+    bottom: auto;
+    height: 14px;
+}
+
+.stop.first.last::before {
+    content: none;
+}
+
+.stop > h2 {
+    position: sticky;
+    top: 24px;
+    align-self: start;
+    padding-right: 24px;
+    font-size: 23px;
+    text-align: right;
+}
+
+.stop.last > h2 {
+    position: relative;
+    top: 0;
+}
+
+.stop > h2::after {
+    right: -6.5px;
+    top: 7px;
+}
+
+/* The branch to the content. */
+.stop > h2::before {
+    content: '';
+    position: absolute;
+    left: calc(100% - 2px);
+    top: 13px;
+    width: 28px;
+    height: 28px;
+    background: var(--gold);
+    clip-path: polygon(
+        3.4px 0,
+        20.4px 17px,
+        24px 17px,
+        24px 8px,
+        28px 8px,
+        28px 28px,
+        24px 28px,
+        24px 19px,
+        19.6px 19px,
+        0.6px 0
+    );
+}
+
+.stop > div {
+    min-width: 0;
+    padding-left: 20px;
+}
+
+.stop > div > :last-child {
+    margin-bottom: 0;
+}
+
+.stop .lead {
+    margin-bottom: 28px;
+    font: 500 28px/1.3 var(--barlow);
+    max-width: 34em;
+}
+
+.stop h3 {
+    margin: 0 0 8px;
+    font-size: 21px;
+}
+
+.stop h3:not(:first-child) {
+    margin-top: 40px;
+}
+
+/* A sheet has one cut corner. The outline is the layer below, so that the cut has one too. */
+.sheet {
+    --cut: 20px;
+    position: relative;
+    isolation: isolate;
+    margin: 0 0 1.5em;
+    background: var(--line);
+    clip-path: polygon(0 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% 100%, 0 100%);
+}
+
+.sheet::before {
+    --cut: 19.4px;
+    content: '';
+    position: absolute;
+    inset: 1px;
+    z-index: -1;
+    background: var(--deep);
+    clip-path: polygon(0 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% 100%, 0 100%);
+}
+
+.sheet :focus-visible {
+    outline-offset: -3px;
+}
+
+pre {
+    margin: 0;
+    padding: 16px 20px;
+    color: var(--dim);
+    line-height: 1.55;
+    tab-size: 4;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.keep {
+    white-space: nowrap;
+}
+
+.sheet pre + p {
+    margin: 0;
+    padding: 0 28px 18px 20px;
+}
+
+pre b {
+    color: var(--silk);
+    font-weight: 600;
+}
+
+.sheet.copy {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+}
+
+.sheet.copy pre,
+.commands {
+    color: var(--silk);
+}
+
+.say {
+    color: var(--dim);
+}
+
+.sheet button {
+    margin: 10px 28px 10px 0;
+    padding: 4px 10px;
+    font-size: 16px;
+}
+
+/* A part of the app beside what it does. */
+.part {
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    gap: 20px 40px;
+    align-items: start;
+    padding: 32px 0;
+    border-top: 1px solid var(--line);
+}
+
+.part h3:not(:first-child),
+.part h3 {
+    margin-top: 0;
+}
+
+.part p:last-child {
+    margin-bottom: 0;
+}
+
+.part .sheet {
+    margin: 0;
+    padding: 1px;
+}
+
+.part .sheet img {
+    width: 100%;
+}
+
+table {
+    width: 100%;
+    margin: 0 0 1.5em;
+    border-collapse: collapse;
+    font-size: 16px;
+    line-height: 1.5;
+}
+
+caption {
+    margin-bottom: 8px;
+    color: var(--dim);
+    text-align: left;
+}
+
+th,
+td {
+    padding: 10px 20px 10px 0;
+    border-bottom: 1px solid var(--line);
+    text-align: left;
+    vertical-align: top;
+}
+
+th {
+    font: 500 17px/1.4 var(--barlow);
+}
+
+thead th {
+    color: var(--dim);
+}
+
+tbody th {
+    min-width: 7em;
+}
+
+td ul,
+.proof {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.ran,
+.simulated {
+    position: relative;
+    padding-left: 22px;
+}
+
+.ran::before,
+.simulated::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 0.34em;
+    width: 13px;
+    height: 13px;
+    border: 4px solid var(--gold);
+    border-radius: 50%;
+}
+
+.simulated::before {
+    border-width: 2px;
+    border-color: var(--edge);
+}
+
+.wiring {
+    margin: 0 0 1.5em;
+}
+
+.wiring text {
+    fill: var(--silk);
+    font: 600 17px var(--barlow);
+}
+
+.wiring .small {
+    fill: var(--dim);
+    font:
+        400 14px system-ui,
+        sans-serif;
+}
+
+.wiring path {
+    fill: none;
+    stroke-width: 2;
+}
+
+.wiring .live {
+    stroke: var(--gold);
+}
+
+.wiring .idle {
+    stroke: var(--edge);
+    stroke-dasharray: 7 5;
+}
+
+.wiring circle {
+    fill: var(--mask);
+    stroke-dasharray: none;
+    stroke-width: 4;
+}
+
+.wiring .upright {
+    display: none;
+}
+
+.legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 32px;
+    color: var(--dim);
+    font-size: 15px;
+}
+
+.legend span {
+    position: relative;
+}
+
+/* Steps are stops of their own on the trace. */
+.steps {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    counter-reset: step;
+}
+
+.steps > li {
+    position: relative;
+    max-width: none;
+    margin: 0;
+    padding-bottom: 32px;
+    counter-increment: step;
+}
+
+.steps > li > h3::before {
+    content: counter(step) '.';
+    margin-right: 0.4em;
+    color: var(--dim);
+}
+
+.steps > li::after {
+    left: calc(-1 * var(--reach) - 26.5px);
+    top: 7px;
+}
+
+.steps > li > h3 {
+    margin: 0 0 6px;
+}
+
+.steps .sheet {
+    margin-top: 12px;
+}
+
+.keys td,
+.keys th {
+    padding-block: 5px;
+    font-size: 15px;
+}
+
+footer {
+    margin-top: var(--gap);
+    padding: 24px 0 56px calc(var(--rail) + var(--reach) + 20px);
+    border-top: 1px solid var(--line);
+    color: var(--dim);
+    font-size: 15px;
+}
+
+footer p:last-child {
+    margin-bottom: 0;
+}
+
+@media (max-width: 860px) {
+    :root {
+        --gap: 64px;
+    }
+
+    .intro {
+        grid-template-columns: minmax(0, 1fr);
+        padding: 36px 0 32px;
+    }
+
+    .top {
+        display: block;
+    }
+
+    .top nav {
+        margin: 16px 0 0;
+    }
+
+    .top ul {
+        justify-content: space-between;
+    }
+
+    .top li {
+        flex: 1;
+    }
+
+    .top nav a {
+        min-width: 0;
+        padding-inline: 2px;
+    }
+
+    /* The rail has no room for names: the trace goes to the edge, and the names above the content. */
+    .stop {
+        display: block;
+        padding-left: 32px;
+    }
+
+    .stop::before {
+        left: 5.5px;
+    }
+
+    /* From the trace of the app to the one at the edge, at 45 degrees. */
+    .story {
+        --from: 16.6667cqw;
+        container-type: inline-size;
+    }
+
+    .story figcaption::before {
+        left: 0;
+        width: calc(var(--from) + 1px);
+        clip-path: polygon(
+            calc(var(--from) - 1px) 0,
+            calc(var(--from) + 1px) 0,
+            calc(var(--from) + 1px) 6.4px,
+            7.5px calc(var(--from) - 0.1px),
+            7.5px 100%,
+            5.5px 100%,
+            5.5px calc(var(--from) - 0.9px),
+            calc(var(--from) - 1px) 5.6px
+        );
+    }
+
+    .stop > h2,
+    .stop.last > h2 {
+        position: relative;
+        top: 0;
+        margin-bottom: 12px;
+        padding: 0;
+        font-size: 30px;
+        text-align: left;
+    }
+
+    .stop > h2::after {
+        right: auto;
+        left: -32px;
+        top: 11px;
+    }
+
+    .stop > h2::before {
+        display: none;
+    }
+
+    .stop.first::before {
+        top: 18px;
+    }
+
+    .stop.last::before {
+        height: 18px;
+    }
+
+    .stop > div {
+        padding: 0;
+    }
+
+    .stop .lead {
+        font-size: 23px;
+    }
+
+    .steps > li::after {
+        left: -32px;
+    }
+
+    .part {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    footer {
+        padding-left: 32px;
+    }
+}
+
+@media (max-width: 620px) {
+    body {
+        width: calc(100% - 32px);
+        font-size: 16px;
+    }
+
+    :root {
+        --rail: 7.7083%;
+    }
+
+    .story {
+        --from: 7.7083cqw;
+    }
+
+    .top {
+        font-size: 16px;
+    }
+
+    .story .film {
+        aspect-ratio: 6 / 7;
+    }
+
+    pre {
+        padding: 14px;
+        font-size: 13px;
+    }
+
+    .sheet pre + p {
+        padding: 0 14px 14px;
+    }
+
+    .sheet.copy {
+        display: block;
+    }
+
+    .sheet.copy button {
+        margin: 0 0 14px 14px;
+    }
+
+    .gap {
+        display: none;
+    }
+
+    .say {
+        display: block;
+        padding-left: 1em;
+    }
+
+    .wiring .flat {
+        display: none;
+    }
+
+    .wiring .upright {
+        display: block;
+    }
+
+    .stack,
+    .stack tbody,
+    .stack tr,
+    .stack th,
+    .stack td {
+        display: block;
+        padding-right: 0;
+        border: 0;
+    }
+
+    .stack thead {
+        position: absolute;
+        left: -999px;
+    }
+
+    .stack tr {
+        padding: 12px 0;
+        border-top: 1px solid var(--line);
+    }
+
+    .stack th,
+    .stack td {
+        padding-block: 3px;
+    }
+
+    .stack td[data-is]::before {
+        content: attr(data-is) ': ';
+        color: var(--dim);
+    }
+}
+
+@media (max-width: 360px) {
+    .keep {
+        white-space: normal;
+    }
+}
