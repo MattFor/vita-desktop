@@ -669,6 +669,7 @@ impl eframe::App for App {
 			let mask = Room::new().fill(look::board(ui).mask);
 			Panel::left("rail")
 				.exact_size(rail::width(ui.max_rect().width()))
+				.resizable(false)
 				.show_separator_line(false)
 				.frame(mask)
 				.show(ui, |ui| self.rail(ui));

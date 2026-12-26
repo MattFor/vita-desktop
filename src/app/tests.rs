@@ -642,6 +642,26 @@ fn the_rail_keeps_its_names_in_a_narrow_window() {
 }
 
 #[test]
+fn every_stop_of_the_tab_key_has_a_name() {
+	let mut window = Window::new("companion");
+	window.connected();
+	for key in [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5] {
+		window.press(Modifiers::COMMAND, key);
+		window.harness.step();
+		let mut stops = Vec::new();
+		for _ in 0..24 {
+			window.press(Modifiers::NONE, Key::Tab);
+			window.harness.step();
+			let name = window.focus();
+			assert!(name.is_some(), "{key:?}: nothing after {stops:?}");
+			stops.extend(name);
+		}
+		let sections = text::TABS.iter().filter(|name| stops.iter().any(|stop| stop == *name));
+		assert_eq!(sections.count(), text::TABS.len(), "{key:?}: {stops:?}");
+	}
+}
+
+#[test]
 fn the_link_shows_how_much_was_sent() {
 	let mut window = Window::new("playing");
 	window.connected();
