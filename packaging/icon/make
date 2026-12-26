@@ -1,17 +1,24 @@
 #!/bin/sh
-# Draws the pictures that the packages and the window need from vita-desktop.svg. Run it after a change to that file.
-# Needs ImageMagick with librsvg.
+# Draws the pictures that the packages and the window need from vita-desktop.svg, and the smallest from
+# vita-desktop-16.svg. Run it after a change to one of them. Needs ImageMagick with librsvg.
 set -eu
 cd "$(dirname "$0")"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-draw() { # SIZE OUT
-    magick -background none -density "$(($1 * 96 / 256 + 1))" vita-desktop.svg -resize "$1x$1" -depth 8 -strip "$2"
+draw() { # SVG SIZE OUT [magick option]...
+    svg=$1 size=$2 out=$3
+    shift 3
+    # Four times as large, then the average of each 16 dots, so that every edge stays where it is.
+    magick -background none -density $((size * 4 * 96 / 256)) "$svg" -filter box -resize "${size}x$size" "$@" \
+        -depth 8 -strip "$out"
 }
-draw 256 vita-desktop.png
-draw 1024 vita-desktop-1024.png
-for size in 16 24 32 48 64 256; do
-    draw "$size" "$work/$size.png"
+mkdir -p sizes
+draw vita-desktop-16.svg 16 sizes/16.png
+for size in 24 32 48 64 128; do
+    draw vita-desktop.svg "$size" "sizes/$size.png"
 done
-(cd "$work" && magick 16.png 24.png 32.png 48.png 64.png 256.png -compress zip out.ico)
+draw vita-desktop.svg 256 vita-desktop.png
+# macOS wants a border of a tenth around the icon.
+draw vita-desktop.svg 832 vita-desktop-1024.png -gravity center -extent 1024x1024
+magick sizes/16.png sizes/24.png sizes/32.png sizes/48.png sizes/64.png vita-desktop.png -compress zip "$work/out.ico"
 mv "$work/out.ico" vita-desktop.ico

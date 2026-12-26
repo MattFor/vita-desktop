@@ -1,5 +1,5 @@
 #!/bin/sh
-# Writes the licences of all crates inside the programs to one file, for the packages and the release.
+# Writes the licences of all crates and of the font inside the programs to one file, for the packages and the release.
 #
 #   packaging/licenses OUT [cargo tree option]...   run in the repo; e.g. -p vitad for one program
 set -eu
@@ -45,6 +45,10 @@ sed -e 's/ (\*)$//' -e '/^$/d' -e '/ (\//d' -e '/ ([A-Z]:/d' -e 's/ (proc-macro)
             cp "$file" "$work/$id.text"
         done <"$work/found"
     done <"$work/crates"
+    font='Barlow Semi Condensed, the font of headings and buttons'
+    echo "$font: OFL-1.1"
+    echo "$font" >"$work/font.crates"
+    cp packaging/fonts/OFL.txt "$work/font.text"
     for text in "$work"/*.text; do
         printf '\n%s\n' '================================================================================'
         sort -u "${text%.text}.crates"

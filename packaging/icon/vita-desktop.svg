@@ -1,14 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
-  <!-- Two colours: the tile, and the console with holes for its screen and its controls. -->
-  <rect width="256" height="256" rx="24" fill="#1f3a5f"/>
-  <path fill="#f2f2f2" fill-rule="evenodd" d="
-    M58 74H198C226 74 240 98 240 128S226 182 198 182H58C30 182 16 158 16 128S30 74 58 74Z
-    M66 88V168H190V88Z
-    M36 98H46V108H56V118H46V128H36V118H26V108H36Z
-    M41 140A10 10 0 1 0 41 160A10 10 0 1 0 41 140Z
-    M215 96A6 6 0 1 0 215 108A6 6 0 1 0 215 96Z
-    M215 118A6 6 0 1 0 215 130A6 6 0 1 0 215 118Z
-    M204 107A6 6 0 1 0 204 119A6 6 0 1 0 204 107Z
-    M226 107A6 6 0 1 0 226 119A6 6 0 1 0 226 107Z
-    M215 140A10 10 0 1 0 215 160A10 10 0 1 0 215 140Z"/>
+  <title>Vita Desktop</title>
+  <!-- A board with one cut corner, and a trace that joins two pads: the computer and the console. -->
+  <path fill="#0f2a2e" d="M0 0H208L256 48V256H0Z"/>
+  <path fill="#e2b253" fill-rule="evenodd" d="
+    M48 91.71A32 32 0 1 1 80 91.71V121.37L128 169.37L176 121.37V91.71A32 32 0 1 1 208 91.71V134.63L128 214.63L48 134.63Z
+    M64 52A12 12 0 1 0 64 76A12 12 0 1 0 64 52Z
+    M192 52A12 12 0 1 0 192 76A12 12 0 1 0 192 52Z"/>
 </svg>
