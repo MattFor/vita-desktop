@@ -112,6 +112,8 @@ pub struct Files {
 	seen: Cache<Seen>,
 	/// What the console thread was asked to look into.
 	wanted: Vec<Want>,
+	/// The applications on the window whose name the console thread was asked to read first.
+	unnamed: Vec<TitleId>,
 	count: Option<Count>,
 	/// Copies for the system's programs.
 	pub copies: Copies,
@@ -154,6 +156,7 @@ impl Files {
 			choose: None,
 			seen: Cache::new(KEPT),
 			wanted: Vec::new(),
+			unnamed: Vec::new(),
 			count: None,
 			copies,
 			dropped: None,
@@ -186,6 +189,7 @@ impl Files {
 		self.rename = None;
 		self.seen = Cache::new(KEPT);
 		self.wanted.clear();
+		self.unnamed.clear();
 		self.count = None;
 		self.dropped = None;
 	}

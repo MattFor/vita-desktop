@@ -187,6 +187,11 @@ pub fn error(error: &Error) -> String {
 	}
 }
 
+/// A line of the log about something small that failed again and again.
+pub fn not_read(what: &str, why: &Error) -> String {
+	format!("{what} was not read: {}", full_stop(&short(&why.to_string())))
+}
+
 /// Text from a console, a package or the system as one line that leaves room for the rest of the window.
 pub fn short(text: &str) -> String {
 	cut(text, 200)
@@ -845,6 +850,7 @@ pub const NOT_OPENED: &str = "Only pictures, sound, films, texts and PDF files o
 pub const GONE_ALREADY: &str = "It was not on the Vita any more.";
 pub const EMPTY_FILE: &str = "The file is empty.";
 pub const TOO_LARGE: &str = "The file is too large to look into. Copy it to the computer.";
+pub const FILE_NOT_READ: &str = "The file was not read. To try again, press F5.";
 pub const NO_PICTURE: &str = "The picture is damaged, or of a kind that the app cannot show.";
 pub const DAMAGED: &str = "The file is damaged.";
 pub const PIXELS: &str = "Pixels";

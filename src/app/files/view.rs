@@ -18,7 +18,7 @@ use super::super::{App, apps::Apps};
 use super::{Do, Files, PATIENCE, Typed, glyph, want};
 use crate::console::NotListed;
 use crate::console::files::amount;
-use crate::files::{Area, Column, Item, Kind, Pick, Want, within};
+use crate::files::{Area, Column, Folder, Item, Kind, Pick, Want, within};
 use crate::text;
 
 /// From this width on, the sheet has the places at its side and names on its buttons.
@@ -61,24 +61,25 @@ fn divide(ui: &mut Ui) {
 }
 
 /// The places of the columns in a row. A narrow list has fewer.
-struct Columns {
-	name: Rect,
-	size: Rect,
+pub(super) struct Columns {
+	pub name: Rect,
+	pub size: Option<Rect>,
 	kind: Option<Rect>,
 	changed: Option<Rect>,
 }
 
 impl Columns {
-	fn of(row: Rect, dated: bool) -> Self {
+	/// Of a row in this folder. The name of an application needs the room of the size, which its folder does not have.
+	pub fn of(row: Rect, folder: &Folder, app: bool) -> Self {
 		let mut right = row.right() - 10.0;
 		let mut take = |width: f32| {
 			let place = Rect::from_min_max(pos2(right - width, row.top()), pos2(right, row.bottom()));
 			right -= width + 12.0;
 			place
 		};
-		let changed = (dated && row.width() >= 560.0).then(|| take(CHANGED));
+		let changed = (folder.dated && row.width() >= 560.0).then(|| take(CHANGED));
 		let kind = (row.width() >= 440.0).then(|| take(KIND));
-		let size = take(SIZE);
+		let size = (folder.sized && !app).then(|| take(SIZE));
 		let left = pos2(row.left() + GUTTER, row.top());
 		Self {
 			name: Rect::from_min_max(left, pos2(right, row.bottom())),
@@ -683,7 +684,9 @@ impl App {
 			let size = vec2(ui.available_width(), 28.0);
 			ui.allocate_exact_size(size, Sense::hover()).0
 		});
-		let Self { files, apps, .. } = &mut *self;
+		let Self {
+			files, apps, console, ..
+		} = &mut *self;
 		let Some(folder) = &mut files.folder else { return None };
 		files.targets.clear();
 		let (mut picked, mut asks, mut opens, mut typed) = (None, None, false, None);
@@ -691,6 +694,7 @@ impl App {
 		let height = if tiles { kit::TILE.y } else { ROW };
 		let scroll = std::mem::take(&mut files.scroll);
 		let mut columns = 1;
+		let mut unnamed = Vec::new();
 		let salt = ("files", folder.path.as_str(), tiles);
 		let area = ScrollArea::vertical()
 			.id_salt(salt)
@@ -706,8 +710,8 @@ impl App {
 				let place = |i: usize| {
 					let at = vec2(0.0, (i / columns) as f32 * height);
 					if tiles {
-						let column = vec2(INSET + (i % columns) as f32 * kit::TILE.x, 0.0);
-						Rect::from_min_size(origin + at + column, kit::TILE)
+						let left = INSET + kit::tile_left(width - 2.0 * INSET, i % columns);
+						Rect::from_min_size(origin + at + vec2(left, 0.0), kit::TILE)
 					} else {
 						Rect::from_min_size(origin + at, vec2(width, height))
 					}
@@ -762,6 +766,12 @@ impl App {
 				for i in first..last {
 					let (number, item) = (folder.shown[i], &folder.items[folder.shown[i]]);
 					let (id, rect) = (Id::unique(("file", &item.name)), place(i));
+					let columns = Columns::of(rect, folder, title(apps, item).is_some());
+					let app = item.id.as_ref();
+					unnamed.extend(
+						app.filter(|id| apps.known(id).is_some_and(|(name, _)| name.is_empty()))
+							.cloned(),
+					);
 					let renames = files.rename.as_mut().filter(|rename| rename.from == item.name);
 					let response = if tiles {
 						let picture = want(item, false);
@@ -783,7 +793,7 @@ impl App {
 						let mark = Mark::of(i, |i| folder.shown.get(i).is_some_and(|i| folder.items[*i].chosen));
 						let mut line = ui.new_child(UiBuilder::new().max_rect(rect));
 						let response = kit::row(&mut line, id, ROW, mark, false);
-						draw(ui, apps, item, &Columns::of(rect, folder.dated), renames.is_some());
+						draw(ui, apps, item, &columns, renames.is_some());
 						response
 					};
 					if item.is_dir
@@ -803,8 +813,7 @@ impl App {
 						let corner = if tiles {
 							Rect::from_min_size(rect.right_top() + vec2(-32.0, 12.0), Vec2::splat(16.0))
 						} else {
-							let name = Columns::of(rect, folder.dated).name;
-							Rect::from_center_size(pos2(name.right() - 8.0, rect.center().y), Vec2::splat(16.0))
+							Rect::from_center_size(pos2(columns.name.right() - 8.0, rect.center().y), Vec2::splat(16.0))
 						};
 						Glyph::Lock.paint(ui.painter(), corner, board(ui).silk_dim);
 						ui.interact(corner, id.with("lock"), Sense::hover()).on_hover_text(why);
@@ -832,8 +841,7 @@ impl App {
 						let rect = if tiles {
 							Rect::from_min_size(rect.min + vec2(4.0, 110.0), vec2(rect.width() - 8.0, 28.0))
 						} else {
-							let name = Columns::of(rect, folder.dated).name;
-							name.with_min_x(name.left() + 26.0)
+							columns.name.with_min_x(columns.name.left() + 26.0)
 						};
 						let mut line = ui.new_child(UiBuilder::new().max_rect(rect));
 						let field = kit::field(&mut line, &mut rename.to.text, rect.width(), "", false);
@@ -854,6 +862,10 @@ impl App {
 				(list, ground.height())
 			});
 		let (list, page) = area.inner;
+		if files.unnamed != unnamed {
+			files.unnamed.clone_from(&unnamed);
+			console.name(unnamed);
+		}
 		if let Some((number, how)) = picked {
 			folder.pick(number, how);
 		}
@@ -913,11 +925,11 @@ impl App {
 		let line = Stroke::new(1.0, board(ui).line);
 		ui.painter().hline(place.x_range(), place.bottom() - 0.5, line);
 		let Some(folder) = &self.files.folder else { return };
-		let columns = Columns::of(place, folder.dated);
+		let columns = Columns::of(place, folder, false);
 		let mut sort = self.files.sort;
 		for (by, name, place, align) in [
 			(Column::Name, text::NAME, Some(columns.name), Align2::LEFT_CENTER),
-			(Column::Size, text::SIZE, Some(columns.size), Align2::RIGHT_CENTER),
+			(Column::Size, text::SIZE, columns.size, Align2::RIGHT_CENTER),
 			(Column::Kind, text::KIND, columns.kind, Align2::LEFT_CENTER),
 			(Column::Changed, text::CHANGED, columns.changed, Align2::LEFT_CENTER),
 		] {
@@ -1188,16 +1200,9 @@ fn draw(ui: &Ui, apps: &Apps, item: &Item, columns: &Columns, renames: bool) {
 			kit::write(ui, name, left, &item.label, kit::body(ui), board.silk);
 		}
 	}
-	if !item.is_dir {
+	if let Some(place) = columns.size.filter(|_| !item.is_dir) {
 		let size = text::bytes(item.size);
-		kit::write(
-			ui,
-			columns.size,
-			Align2::RIGHT_CENTER,
-			&size,
-			kit::body(ui),
-			board.silk_dim,
-		);
+		kit::write(ui, place, Align2::RIGHT_CENTER, &size, kit::body(ui), board.silk_dim);
 	}
 	if let Some(place) = columns.kind {
 		kit::write(ui, place, left, text::kind(item.kind), kit::body(ui), board.silk_dim);

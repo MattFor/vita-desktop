@@ -507,6 +507,12 @@ pub fn tiles(width: f32) -> usize {
 	((width / TILE.x) as usize).max(1)
 }
 
+/// Where the tile of a column starts. The free width is spread around the tiles: a rectangle starts there too.
+pub fn tile_left(width: f32, column: usize) -> f32 {
+	let each = width / tiles(width) as f32;
+	(each * column as f32 + ((each - TILE.x) / 2.0).max(0.0)).round()
+}
+
 /// A tile: the picture, the name on up to two lines, and a second text.
 pub fn tile(
 	ui: &mut Ui,

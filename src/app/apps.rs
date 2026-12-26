@@ -182,11 +182,8 @@ impl App {
 			.auto_shrink(false)
 			.show(ui, |ui| {
 				ui.spacing_mut().item_spacing.y = 0.0;
-				let columns = if list {
-					1
-				} else {
-					kit::tiles(ui.available_width() - 2.0 * MARGIN)
-				};
+				let width = ui.available_width() - 2.0 * MARGIN;
+				let columns = if list { 1 } else { kit::tiles(width) };
 				if !list {
 					ui.add_space(4.0);
 				}
@@ -204,7 +201,7 @@ impl App {
 						if column == 0 {
 							(line, _) = ui.allocate_exact_size(vec2(ui.available_width(), kit::TILE.y), Sense::hover());
 						}
-						let corner = line.min + vec2(MARGIN + column as f32 * kit::TILE.x, 0.0);
+						let corner = line.min + vec2(MARGIN + kit::tile_left(width, column), 0.0);
 						let place = Rect::from_min_size(corner, kit::TILE);
 						let texts = [row.name(), if row.name.is_empty() { "" } else { row.id.as_str() }];
 						kit::tile(ui, id, place, row.thumb(), texts, selected, stop)

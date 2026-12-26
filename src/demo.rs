@@ -212,6 +212,9 @@ const APPS: [(&str, &str, &str); 9] = [
 	("VITASHELL", "VitaShell", "02.02"),
 ];
 
+/// Bought ones have an encrypted picture, and a plain one for the home screen.
+pub const BOUGHT: [&str; 2] = ["DEMO00001", "DEMO00005"];
+
 /// Put the applications and the files on a simulated console.
 pub fn fill(console: &State) {
 	let mut console = console.lock();
@@ -222,7 +225,16 @@ pub fn fill(console: &State) {
 		let _ = console.mkdir(&format!("{folder}/sce_sys"));
 		let sfo = sfo(&[("APP_VER", version), ("TITLE", name), ("TITLE_ID", id)]);
 		let _ = console.write(&format!("{folder}/sce_sys/param.sfo"), sfo);
-		let _ = console.write(&format!("{folder}/sce_sys/icon0.png"), icon(i as u8));
+		let mut own = icon(i as u8);
+		if BOUGHT.contains(id) {
+			let meta = format!("ur0:appmeta/{id}");
+			let _ = console.mkdir("ur0:appmeta");
+			let _ = console.mkdir(&meta);
+			let _ = console.write(&format!("{meta}/icon0.png"), own.clone());
+			// Not readable, like an encrypted one.
+			own.iter_mut().for_each(|byte| *byte ^= 0xA5);
+		}
+		let _ = console.write(&format!("{folder}/sce_sys/icon0.png"), own);
 	}
 	files::fill(&mut console);
 }

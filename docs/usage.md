@@ -143,7 +143,8 @@ Click the free part of the path to type another one. `More`, a right click or Sh
 A lock marks what the app does not rename or delete: files of the system, plugins and VitaShell. The pointer on it shows
 the reason. The app does not read or copy account and licence files, and leaves them out of a folder that it copies.
 
-Over USB, the Vita does not tell when a file changed, so the column `Changed` shows only over Wi-Fi.
+Over USB, the Vita does not tell when a file changed, so the column `Changed` shows only over Wi-Fi. The column `Size`
+shows only in a folder that has files.
 
 A deleted folder in `ux0:app` leaves the icon of the application on the home screen. `Remove…` under Apps takes both away.
 

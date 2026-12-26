@@ -3,7 +3,7 @@
 
 pub mod files;
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::{self, File};
 use std::io::{self, Seek};
 use std::net::Ipv4Addr;
@@ -45,6 +45,8 @@ pub enum Target {
 const LOOK: Duration = Duration::from_secs(3);
 /// How often it is asked again while another program sends a file.
 const PAUSED: Duration = Duration::from_millis(500);
+/// How often something small is read before it counts as unreadable.
+const TRIES: u8 = 3;
 /// The time between two reports of progress.
 const REPORT: Duration = Duration::from_millis(50);
 /// Far more than an icon of 128 x 128 pixels or a `param.sfo` has.
@@ -208,6 +210,8 @@ pub enum Report {
 	Changed(VitaPath, Option<String>, String),
 	/// A screenshot, as the file that the console wrote.
 	Screenshot(Vec<u8>),
+	/// A line for the log.
+	Note(String),
 	/// A job is done.
 	Done(String),
 	/// A job failed.
@@ -236,6 +240,8 @@ enum Message {
 	Look(Vec<Want>),
 	/// The look into a file is over.
 	Looked,
+	/// Read the names of these applications first.
+	Names(Vec<TitleId>),
 	/// The devices on USB changed. Whether the console sends video now.
 	Usb(bool),
 	Job(Job),
@@ -288,6 +294,9 @@ impl Console {
 			reading: None,
 			looking: false,
 			unread: VecDeque::new(),
+			failed: Vec::new(),
+			later: Vec::new(),
+			tried: HashMap::new(),
 			resting: false,
 			video: None,
 			owed: owed.clone(),
@@ -327,6 +336,11 @@ impl Console {
 	/// Look into these files, which are on the window now, and into no others.
 	pub fn want(&self, wants: Vec<Want>) {
 		let _ = self.messages.send(Message::Look(wants));
+	}
+
+	/// Read the names of these applications, which are on the window now, before the others.
+	pub fn name(&self, ids: Vec<TitleId>) {
+		let _ = self.messages.send(Message::Names(ids));
 	}
 
 	/// Look for the console now: a device came or went. `video` tells whether the console sends video.
@@ -383,8 +397,14 @@ struct Worker {
 	reading: Option<(Want, Vec<u8>)>,
 	/// A look runs on a thread of its own.
 	looking: bool,
-	/// Applications whose name was not read yet.
-	unread: VecDeque<TitleId>,
+	/// Applications whose name was not read yet, and how often that failed.
+	unread: VecDeque<(TitleId, u8)>,
+	/// The ones that failed. The next look tries them again, up to `TRIES` times.
+	failed: Vec<(TitleId, u8)>,
+	/// Files that failed just now, for the next look.
+	later: Vec<Want>,
+	/// How often these files failed.
+	tried: HashMap<Want, u8>,
 	/// Another program was busy when the last name was read. The next look ends the rest.
 	resting: bool,
 	/// When the video plugin was asked for last, or was seen to run. An older wish for it is done.
@@ -429,9 +449,16 @@ impl Worker {
 					}
 					Message::Look(wants) => {
 						self.reading = self.reading.take().filter(|(want, _)| wants.contains(want));
+						self.later.retain(|want| wants.contains(want));
 						self.wants = wants;
+						self.wants.retain(|want| !self.later.contains(want));
 					}
 					Message::Looked => self.looking = false,
+					Message::Names(ids) => {
+						let (first, rest) = self.unread.drain(..).partition(|(id, _)| ids.contains(id));
+						self.unread = first;
+						self.unread.extend::<VecDeque<_>>(rest);
+					}
 					Message::Quit => return self.leave(),
 				}
 			}
@@ -450,8 +477,8 @@ impl Worker {
 				// Another program is busy.
 			} else if !self.looking && !self.wants.is_empty() {
 				self.read_piece();
-			} else if let Some(id) = self.unread.pop_front() {
-				self.read_app(id);
+			} else if let Some((id, tries)) = self.unread.pop_front() {
+				self.read_app(id, tries);
 			}
 		}
 	}
@@ -483,6 +510,9 @@ impl Worker {
 		self.resting = false;
 		if self.vita.is_some() {
 			self.check();
+			self.unread
+				.extend(self.failed.extract_if(.., |(_, tries)| *tries < TRIES));
+			self.wants.append(&mut self.later);
 			return self.open_input();
 		}
 		if self.gone {
@@ -580,7 +610,10 @@ impl Worker {
 	fn lost(&mut self, why: &Error) {
 		self.vita = None;
 		self.unread.clear();
+		self.failed.clear();
 		self.wants.clear();
+		self.later.clear();
+		self.tried.clear();
 		self.reading = None;
 		self.input = false;
 		self.tell_paused(false);
@@ -692,19 +725,34 @@ impl Worker {
 		match read {
 			Ok(got) if got > 0 && (data.len() as u64) < most => self.reading = Some((want, data)),
 			Err(Error::Busy(_)) => {
+				// At the end, because it may be this file only that is in use.
+				self.done_with(&want);
+				self.wants.push(want);
 				self.resting = true;
 				self.look = self.look.min(Instant::now() + PAUSED);
 			}
-			Err(e @ (Error::Disconnected(_) | Error::Timeout(_) | Error::Protocol(_))) => {
+			Err(e) => {
 				self.done_with(&want);
-				eprintln!("{}", text::error(&e));
+				let missing = matches!(e, Error::NotFound(_));
+				let tries = self.tried.remove(&want).unwrap_or_default() + 1;
+				if tries < TRIES && !missing {
+					self.tried.insert(want.clone(), tries);
+					self.later.push(want);
+				} else {
+					if !missing {
+						(self.report)(Report::Note(text::not_read(want.path.as_str(), &e)));
+					}
+					let look = Look {
+						note: text::FILE_NOT_READ,
+						..Look::default()
+					};
+					(self.report)(Report::Seen(want, look));
+				}
 				self.check();
 			}
-			read => {
+			Ok(_) => {
 				self.done_with(&want);
-				if read.is_err() {
-					data.clear();
-				}
+				self.tried.remove(&want);
 				self.looking = true;
 				let (report, messages) = (self.report.clone(), self.messages.clone());
 				thread::spawn(move || {
@@ -798,6 +846,8 @@ impl Worker {
 				return self.changed(&to, result);
 			}
 			Job::Places => {
+				// The window reads the folder again, so names that failed get new tries.
+				self.failed.iter_mut().for_each(|(_, tries)| *tries = 0);
 				let mut has = |place: &str| match vita.stat(&VitaPath::parse(place)?) {
 					Ok(entry) => Ok(entry.is_dir),
 					Err(Error::NotFound(_)) => Ok(false),
@@ -811,7 +861,8 @@ impl Worker {
 				found.map(|()| Report::Places(places))
 			}
 			Job::Apps => list_apps(vita).map(|apps| {
-				self.unread = apps.iter().cloned().collect();
+				self.unread = apps.iter().map(|id| (id.clone(), 0)).collect();
+				self.failed.clear();
 				Report::Apps(apps)
 			}),
 			Job::Launch(id) => ops::launch(vita, &id).map(|_| Report::Done(text::launched(id.as_str()))),
@@ -915,31 +966,36 @@ impl Worker {
 		step
 	}
 
-	fn read_app(&mut self, id: TitleId) {
+	/// Read the name and the picture of an application. `tries` is how often that failed before.
+	fn read_app(&mut self, id: TitleId, tries: u8) {
 		let Some(vita) = self.vita.as_deref_mut() else { return };
-		let app = read_sfo(vita, &id).map(|sfo| Installed {
+		let sfo = read_sfo(vita, &id).map(|sfo| Installed {
 			name: sfo.as_ref().and_then(title).unwrap_or_else(|| id.to_string()),
 			version: version(sfo.as_ref()),
 			icon: None,
 			id: id.clone(),
 		});
-		let app = app.and_then(|app| {
-			let icon = read_small(vita, &app_file(&id, "sce_sys/icon0.png")?)?;
-			Ok(Installed {
-				icon: icon.and_then(|png| picture(&png)),
-				..app
-			})
+		let result = sfo.and_then(|mut app| {
+			let icon = read_icon(vita, &id);
+			let failed = icon.map(|icon| app.icon = icon).err();
+			// The name is worth something without the picture too.
+			(self.report)(Report::App(app));
+			failed.map_or(Ok(()), Err)
 		});
-		match app {
-			Ok(app) => (self.report)(Report::App(app)),
-			Err(e) => {
-				if matches!(e, Error::Busy(_)) {
-					self.unread.push_front(id);
-					self.resting = true;
+		let Err(why) = result else { return };
+		match why {
+			Error::Busy(_) => {
+				self.unread.push_back((id, tries));
+				self.resting = true;
+			}
+			why => {
+				if tries + 1 == TRIES {
+					(self.report)(Report::Note(text::not_read(id.as_str(), &why)));
 				}
-				self.check();
+				self.failed.push((id, tries + 1));
 			}
 		}
+		self.check();
 	}
 }
 
@@ -1122,8 +1178,25 @@ fn list_apps(vita: &mut dyn Vita) -> Result<Vec<TitleId>, Error> {
 	Ok(folders.filter_map(|e| e.name.parse().ok()).collect())
 }
 
-fn app_file(id: &TitleId, name: &str) -> Result<VitaPath, Error> {
-	VitaPath::parse(&format!("ux0:app/{id}/{name}"))
+/// The picture of an application. Bought ones have it encrypted in their own folder, and the home screen has a plain
+/// copy of almost every one.
+fn read_icon(vita: &mut dyn Vita, id: &TitleId) -> Result<Option<ColorImage>, Error> {
+	let mut found = Ok(None);
+	for path in [
+		format!("ur0:appmeta/{id}/icon0.png"),
+		format!("ux0:app/{id}/sce_sys/icon0.png"),
+	] {
+		match read_small(vita, &VitaPath::parse(&path)?) {
+			Ok(data) => {
+				if let Some(icon) = data.and_then(|png| picture(&png)) {
+					return Ok(Some(icon));
+				}
+			}
+			// The other one may be there.
+			Err(e) => found = Err(e),
+		}
+	}
+	found
 }
 
 /// A small file; `None` if there is none.
@@ -1137,7 +1210,7 @@ fn read_small(vita: &mut dyn Vita, path: &VitaPath) -> Result<Option<Vec<u8>>, E
 }
 
 fn read_sfo(vita: &mut dyn Vita, id: &TitleId) -> Result<Option<Sfo>, Error> {
-	let data = read_small(vita, &app_file(id, "sce_sys/param.sfo")?)?;
+	let data = read_small(vita, &VitaPath::parse(&format!("ux0:app/{id}/sce_sys/param.sfo"))?)?;
 	Ok(data.and_then(|data| Sfo::parse(&data).ok()))
 }
 

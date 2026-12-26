@@ -264,6 +264,8 @@ pub struct Folder {
 	sort: Sort,
 	/// The console told when the files were changed.
 	pub dated: bool,
+	/// There is a file, and not folders only.
+	pub sized: bool,
 	/// Why nothing can be put into it.
 	pub closed: Option<String>,
 }
@@ -274,6 +276,7 @@ impl Folder {
 			closed: closed(&path),
 			path,
 			dated: items.iter().any(|item| item.modified.is_some()),
+			sized: items.iter().any(|item| !item.is_dir),
 			items,
 			shown: Vec::new(),
 			cursor: None,
@@ -306,6 +309,7 @@ impl Folder {
 			}
 		}
 		self.dated = self.items.iter().any(|item| item.modified.is_some());
+		self.sized = self.items.iter().any(|item| !item.is_dir);
 		self.arrange();
 	}
 

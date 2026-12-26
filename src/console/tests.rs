@@ -1,5 +1,6 @@
 use std::io::{Read, Write};
 use std::sync::Mutex;
+use std::sync::atomic::AtomicUsize;
 
 use vita_link::sim::State;
 use vita_link::{Access, Entry, Info, Link};
@@ -402,6 +403,165 @@ fn lists_applications_with_name_and_icon() {
 	});
 	assert_eq!((app.name.as_str(), app.version.as_str()), ("星の旅", "01.00"));
 	assert_eq!(app.icon.unwrap().resolution(), [128, 128]);
+}
+
+#[test]
+fn a_bought_game_has_the_picture_of_the_home_screen() {
+	let bench = Bench::new();
+	let id = demo::BOUGHT[1];
+	let read = |path: String| {
+		read_small(
+			demo::device(&bench.vita, Link::Usb, |_, r| r).as_mut(),
+			&path.parse().unwrap(),
+		)
+	};
+	let own = read(format!("ux0:app/{id}/sce_sys/icon0.png")).unwrap().unwrap();
+	assert!(picture(&own).is_none(), "it is encrypted");
+	bench.console.send(Job::Apps);
+	let icon = bench.wait(|r| match r {
+		Report::App(app) if app.id.as_str() == id => Some(app.icon),
+		_ => None,
+	});
+	let plain = read(format!("ur0:appmeta/{id}/icon0.png")).unwrap().unwrap();
+	assert!(icon.is_some() && icon == picture(&plain));
+}
+
+/// A console over Wi-Fi where this happens before a file is read.
+fn wireless(hook: impl Fn(&str) -> Result<(), Error> + Clone + Send + 'static) -> Bench {
+	let vita = State::new();
+	demo::fill(&vita);
+	let backend = vita.clone();
+	let connect: Connect = Box::new(move |_| {
+		let hook = hook.clone();
+		Ok(Box::new(moody_on(Link::Net, &backend, move |what, path| {
+			if what == "get" { hook(path) } else { Ok(()) }
+		})))
+	});
+	let bench = Bench::to(vita, connect, Target::Wifi(Ipv4Addr::new(192, 168, 1, 20)));
+	bench.ready();
+	bench
+}
+
+#[test]
+fn an_application_keeps_its_own_picture_when_the_home_screen_cannot_be_read() {
+	let bench = wireless(|path| {
+		if path.starts_with("ur0:") {
+			return Err(Error::Refused("550 Could not open the file".into()));
+		}
+		Ok(())
+	});
+	bench.console.send(Job::Apps);
+	let icon = bench.wait(|r| match r {
+		Report::App(app) if app.id.as_str() == "DEMO00004" => Some(app.icon),
+		_ => None,
+	});
+	assert!(icon.is_some());
+}
+
+/// The same, and the first reads of one file fail. It counts all reads of that file.
+fn flaky(file: &'static str, times: usize) -> (Bench, Arc<AtomicUsize>) {
+	let reads = Arc::new(AtomicUsize::new(0));
+	let count = reads.clone();
+	let bench = wireless(move |path| {
+		if path == file && count.fetch_add(1, Ordering::Relaxed) < times {
+			return Err(Error::Refused("550 Could not open the file".into()));
+		}
+		Ok(())
+	});
+	(bench, reads)
+}
+
+const SFO: &str = "ux0:app/DEMO00002/sce_sys/param.sfo";
+
+#[test]
+fn a_name_that_was_not_read_is_read_again() {
+	let (bench, reads) = flaky(SFO, usize::from(TRIES) - 1);
+	bench.console.send(Job::Apps);
+	let mut noted = false;
+	let name = bench.wait(|r| match r {
+		Report::App(app) if app.id.as_str() == "DEMO00002" => Some(app.name),
+		Report::Note(_) => {
+			noted = true;
+			None
+		}
+		_ => None,
+	});
+	assert_eq!((name.as_str(), noted), ("Night Train", false));
+	assert_eq!(reads.load(Ordering::Relaxed), usize::from(TRIES));
+}
+
+#[test]
+fn a_name_that_cannot_be_read_gets_one_line_in_the_log() {
+	let (bench, reads) = flaky(SFO, usize::from(TRIES));
+	bench.console.send(Job::Apps);
+	let note = bench.wait(|r| match r {
+		Report::Note(text) => Some(text),
+		_ => None,
+	});
+	assert!(note.starts_with("DEMO00002 was not read: "), "{note}");
+	assert_eq!(reads.load(Ordering::Relaxed), usize::from(TRIES));
+	bench.console.look(false);
+	bench.answer(Job::Unlock);
+	assert_eq!(reads.load(Ordering::Relaxed), usize::from(TRIES), "it stays away");
+	// F5 reads it again.
+	bench.console.send(Job::Places);
+	bench.wait(|r| matches!(r, Report::App(app) if app.name == "Night Train").then_some(()));
+}
+
+#[test]
+fn a_file_that_was_not_read_is_read_again() {
+	let seen = |bench: &Bench, want: &Want| {
+		bench.console.want(vec![want.clone()]);
+		let mut notes = Vec::new();
+		let look = bench.wait(|r| match r {
+			Report::Seen(_, look) => Some(look),
+			Report::Note(text) => {
+				notes.push(text);
+				None
+			}
+			_ => None,
+		});
+		(look, notes)
+	};
+	const FILE: &str = "ux0:data/small.txt";
+	let (bench, _) = flaky(FILE, usize::from(TRIES) - 1);
+	let want = bench.write(FILE, b"text");
+	let (look, notes) = seen(&bench, &want);
+	assert_eq!((look.text.as_str(), look.note, notes.len()), ("text", "", 0));
+
+	let (bench, reads) = flaky(FILE, usize::MAX);
+	let want = bench.write(FILE, b"text");
+	let (look, notes) = seen(&bench, &want);
+	assert_eq!((look.text.as_str(), look.note), ("", text::FILE_NOT_READ));
+	assert!(notes.len() == 1 && notes[0].starts_with("ux0:data/small.txt was not read: "));
+	assert_eq!(reads.load(Ordering::Relaxed), usize::from(TRIES));
+
+	// One that is gone is not asked for again.
+	let (bench, reads) = flaky(FILE, 0);
+	let (look, notes) = seen(&bench, &want);
+	assert_eq!((look.note, notes.len()), (text::FILE_NOT_READ, 0));
+	assert_eq!(reads.load(Ordering::Relaxed), 1);
+}
+
+#[test]
+fn names_on_the_window_come_first() {
+	let bench = wireless(|_| {
+		thread::sleep(Duration::from_millis(20));
+		Ok(())
+	});
+	bench.console.send(Job::Apps);
+	bench.wait(|r| matches!(r, Report::Apps(_)).then_some(()));
+	bench.console.name(vec!["VITASHELL".parse().unwrap()]);
+	let mut before = 0;
+	bench.wait(|r| match r {
+		Report::App(app) if app.id.as_str() == "VITASHELL" => Some(()),
+		Report::App(_) => {
+			before += 1;
+			None
+		}
+		_ => None,
+	});
+	assert!(before < 4, "{before} came before it");
 }
 
 #[test]

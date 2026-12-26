@@ -506,6 +506,7 @@ impl App {
 			Report::Places(places) => self.files.places(places),
 			Report::Changed(folder, name, text) => self.changed(&folder, name, text),
 			Report::Screenshot(png) => self.save(move |dir| record::screenshot(&png, dir)),
+			Report::Note(text) => self.note(&text),
 			Report::Done(text) | Report::Failed(text) => self.say(text),
 		}
 	}

@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use eframe::egui::{MouseWheelSource, MouseWheelUnit, TouchPhase, vec2};
 use egui_kittest::kittest::{NodeT, Queryable};
-use vita_link::Error;
+use vita_link::{Entry, Error};
 
 use super::*;
 use crate::app::tests::Window;
@@ -325,6 +325,45 @@ fn tiles_show_pictures_and_the_view_is_kept() {
 	window.click(text::TILES);
 	window.harness.step();
 	assert!(!window.shows("Sort by Size"));
+}
+
+#[test]
+fn tiles_are_spread_over_the_width() {
+	for width in [136.0, 300.0, 407.0, 540.0, 980.0] {
+		let left = |column| kit::tile_left(width, column);
+		let columns = kit::tiles(width);
+		let right = width - (left(columns - 1) + kit::TILE.x);
+		assert!((left(0) - right).abs() <= 1.0, "{} and {right} of {width}", left(0));
+		assert!((1..columns).all(|i| left(i) >= left(i - 1) + kit::TILE.x));
+	}
+}
+
+#[test]
+fn a_name_takes_the_room_of_a_size_that_is_not_there() {
+	let at = p("ux0:app");
+	let entry = |name: &str, is_dir| Entry {
+		name: name.into(),
+		is_dir,
+		size: 1,
+		modified: None,
+	};
+	let folder = |entries: Vec<Entry>| {
+		let items = entries.into_iter().map(|entry| Item::new(&at, entry)).collect();
+		Folder::new(at.clone(), items, Sort::default())
+	};
+	let row = Rect::from_min_size(Pos2::ZERO, vec2(480.0, 30.0));
+	let only = folder(vec![entry("DEMO00001", true), entry("DEMO00002", true)]);
+	let mixed = folder(vec![entry("DEMO00001", true), entry("notes.txt", false)]);
+	let wide = view::Columns::of(row, &only, false);
+	let narrow = view::Columns::of(row, &mixed, false);
+	assert!(wide.size.is_none() && narrow.size.is_some());
+	assert!(wide.name.width() > narrow.name.width() + 90.0);
+	assert_eq!(view::Columns::of(row, &mixed, true).name, wide.name);
+
+	let mut window = Window::at("playing", "ux0:app");
+	assert!(window.shows("Sort by Name") && !window.shows("Sort by Size"));
+	window.open("ux0:data/notes");
+	assert!(window.shows("Sort by Size"));
 }
 
 #[test]
