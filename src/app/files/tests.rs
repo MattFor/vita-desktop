@@ -1063,7 +1063,8 @@ fn a_count_ends_when_nobody_waits_for_it() {
 			})))
 		});
 	});
-	let steps: [(&str, fn(&mut Window)); 3] = [
+	type Leave = (&'static str, fn(&mut Window));
+	let steps: [Leave; 3] = [
 		("another folder", |w| w.harness.state_mut().go(p("ux0:music"))),
 		("a reload", |w| w.key(Key::F5)),
 		("a change", |w| {
@@ -1286,11 +1287,11 @@ fn a_file_that_was_not_read_is_tried_again_and_then_says_so() {
 }
 
 /// A package in which every file is damaged: one finding for each.
-pub fn damaged(files: usize) -> Vec<u8> {
+fn damaged(files: usize) -> Vec<u8> {
 	let mut out = Vec::new();
 	let mut zip = rawzip::ZipArchiveWriter::new(&mut out);
 	for i in 0..files {
-		let (mut entry, config) = zip.new_file(&format!("a{i}")).start().unwrap();
+		let (mut entry, config) = zip.new_file(format!("a{i}")).start().unwrap();
 		let mut writer = config.wrap(&mut entry);
 		std::io::Write::write_all(&mut writer, b"QZQZQ").unwrap();
 		let (_, done) = writer.finish().unwrap();
