@@ -616,8 +616,17 @@ pub fn installed(name: &str) -> String {
 	format!("{name} was installed.")
 }
 
-pub fn cancelled(name: &str) -> String {
-	format!("{name} was cancelled.")
+/// `count`: how many entries `name` names.
+pub fn cancelled(name: &str, count: usize) -> String {
+	format!("{name} {} cancelled.", was(count))
+}
+
+fn was(count: usize) -> &'static str {
+	if count == 1 { "was" } else { "were" }
+}
+
+fn is(count: usize) -> &'static str {
+	if count == 1 { "is" } else { "are" }
 }
 
 /// `what` is what runs: "a.bin is sent".
@@ -629,12 +638,12 @@ pub fn is_sent(name: &str) -> String {
 	format!("{name} is sent")
 }
 
-pub fn is_copied(name: &str) -> String {
-	format!("{name} is copied")
+pub fn is_copied(name: &str, count: usize) -> String {
+	format!("{name} {} copied", is(count))
 }
 
-pub fn is_deleted(name: &str) -> String {
-	format!("{name} is deleted")
+pub fn is_deleted(name: &str, count: usize) -> String {
+	format!("{name} {} deleted", is(count))
 }
 
 /// How far deleting is.
@@ -841,12 +850,12 @@ pub fn opened(name: &str) -> String {
 	format!("{name} opens as a copy that cannot be changed. Nothing goes back to the Vita.")
 }
 
-pub fn copied(name: &str, folder: &Path) -> String {
-	format!("{name} was copied to {}.", folder.display())
+pub fn copied(name: &str, count: usize, folder: &Path) -> String {
+	format!("{name} {} copied to {}.", was(count), folder.display())
 }
 
-pub fn deleted(name: &str) -> String {
-	format!("{name} was deleted.")
+pub fn deleted(name: &str, count: usize) -> String {
+	format!("{name} {} deleted.", was(count))
 }
 
 pub fn delete_title<'a>(entries: impl ExactSizeIterator<Item = &'a str> + Clone) -> String {
@@ -951,14 +960,14 @@ pub fn entries(count: usize) -> String {
 pub fn names<'a>(names: impl ExactSizeIterator<Item = &'a str>) -> String {
 	const MOST: usize = 3;
 	let more = names.len().saturating_sub(MOST);
-	let list = names
-		.take(MOST)
-		.map(|n| cut(&name(n), 60))
-		.collect::<Vec<_>>()
-		.join(", ");
-	match more {
-		0 => list,
-		_ => format!("{list} and {} more", number(more)),
+	let mut list: Vec<_> = names.take(MOST).map(|n| cut(&name(n), 60)).collect();
+	let last = match more {
+		0 => list.pop().unwrap_or_default(),
+		_ => format!("{} more", number(more)),
+	};
+	match list.is_empty() {
+		true => last,
+		false => format!("{} and {last}", list.join(", ")),
 	}
 }
 
@@ -1154,6 +1163,15 @@ mod tests {
 			line.to_string(),
 			"USB · video 960x544 · 59 fps · recording 1:12 · buttons paused"
 		);
+	}
+
+	#[test]
+	fn several_names_make_a_sentence() {
+		let sentence = |list: &[&str]| copied(&names(list.iter().copied()), list.len(), Path::new("/x"));
+		assert_eq!(sentence(&["a"]), "a was copied to /x.");
+		assert_eq!(sentence(&["a", "b"]), "a and b were copied to /x.");
+		assert_eq!(sentence(&["a", "b", "c"]), "a, b and c were copied to /x.");
+		assert_eq!(sentence(&["a", "b", "c", "d"]), "a, b, c and 1 more were copied to /x.");
 	}
 
 	#[test]

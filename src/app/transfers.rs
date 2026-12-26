@@ -51,6 +51,17 @@ pub enum Work {
 	Delete(Removal),
 }
 
+impl Work {
+	/// How many entries its name names.
+	fn count(&self) -> usize {
+		match self {
+			Self::Send(_) | Self::Install(_) => 1,
+			Self::Fetch(download, _) => download.from.len(),
+			Self::Delete(removal) => removal.paths.len(),
+		}
+	}
+}
+
 struct Transfer {
 	id: Id,
 	name: String,
@@ -106,8 +117,8 @@ impl Transfers {
 		let transfer = self.rows.iter().find(running)?;
 		Some(match transfer.work {
 			Work::Send(_) | Work::Install(_) => text::is_sent(&transfer.name),
-			Work::Fetch(..) => text::is_copied(&transfer.name),
-			Work::Delete(_) => text::is_deleted(&transfer.name),
+			Work::Fetch(..) => text::is_copied(&transfer.name, transfer.work.count()),
+			Work::Delete(_) => text::is_deleted(&transfer.name, transfer.work.count()),
 		})
 	}
 
@@ -317,7 +328,7 @@ impl App {
 
 	pub fn step(&mut self, id: Id, step: Step) {
 		let Some(transfer) = self.transfers.get(id) else { return };
-		let name = transfer.name.clone();
+		let (name, count) = (transfer.name.clone(), transfer.work.count());
 		let (mut file, mut package, mut opens, mut changed) = (None, None, None, Vec::new());
 		let there = there(&transfer.work, &step);
 		let message = match (&step, &transfer.work) {
@@ -329,7 +340,7 @@ impl App {
 			}
 			(Step::Done(more), Work::Fetch(download, After::Keep)) => {
 				file = Some(download.first());
-				let done = text::copied(&name, &download.to);
+				let done = text::copied(&name, count, &download.to);
 				Some(format!("{done} {more}").trim_end().to_owned())
 			}
 			(Step::Done(_), Work::Fetch(download, After::Open)) => {
@@ -343,13 +354,13 @@ impl App {
 				None
 			}
 			(Step::Done(more), Work::Delete(_)) => {
-				Some(format!("{} {more}", text::deleted(&name)).trim_end().to_owned())
+				Some(format!("{} {more}", text::deleted(&name, count)).trim_end().to_owned())
 			}
 			(Step::Exists(paths) | Step::Came(paths), _) => Some(there.words(paths)),
 			(Step::Recount(_), _) => Some(text::RECOUNT.to_owned()),
 			(Step::Unsafe(_), _) => Some(text::unsafe_programs(&name)),
 			(Step::Ask(_), _) => Some(text::not_installed_yet(&name)),
-			(Step::Cancelled, _) => Some(text::cancelled(&name)),
+			(Step::Cancelled, _) => Some(text::cancelled(&name, count)),
 			(Step::Failed(why), _) => Some(format!("{name}: {why}")),
 		};
 		if !matches!(step, Step::Runs(..)) {

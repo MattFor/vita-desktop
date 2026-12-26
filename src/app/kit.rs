@@ -630,6 +630,11 @@ pub fn focus(ctx: &Context) {
 		return;
 	};
 	let Some(control) = ctx.read_response(id) else { return };
+	// A question is measured first, and nothing of it is seen until the next picture.
+	let layer = control.layer_id;
+	if layer.order != egui::Order::Background && !ctx.memory(|m| m.areas().visible_last_frame(&layer)) {
+		return;
+	}
 	// Part of it can be scrolled away.
 	let whole = control.interact_rect.size() == control.rect.size();
 	let clip = if whole {
@@ -649,7 +654,57 @@ pub fn focus(ctx: &Context) {
 
 /// The line of `focus` goes around this place, and not around the whole control. `Rect::NOTHING`: there is no line.
 pub fn focus_place(control: &Response, place: Rect) {
-	if control.has_focus() {
-		control.ctx.data_mut(|d| d.insert_temp(control.id, place));
+	// Without the focus too: it can come later in the same picture.
+	control.ctx.data_mut(|d| d.insert_temp(control.id, place));
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	/// Where the gold line is in the next picture.
+	fn line(ctx: &Context, draw: impl FnMut(&mut Ui)) -> Option<Rect> {
+		let gold = look::of(&ctx.global_style().visuals).gold;
+		let input = egui::RawInput {
+			focused: true,
+			screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(900.0, 600.0))),
+			..Default::default()
+		};
+		let mut output = ctx.run_ui(input, draw);
+		output.textures_delta.clear();
+		output.shapes.iter().find_map(|s| match &s.shape {
+			Shape::Rect(line) if line.stroke == Stroke::new(2.0, gold) => Some(line.rect),
+			_ => None,
+		})
+	}
+
+	#[test]
+	fn the_line_goes_with_a_focus_that_comes_late() {
+		let ctx = Context::default();
+		look::apply(&ctx);
+		let place = Rect::from_min_size(pos2(100.0, 200.0), vec2(50.0, 20.0));
+		let line = line(&ctx, |ui| {
+			let list = ui.interact(ui.max_rect(), Id::unique("list"), Sense::click());
+			focus_place(&list, place);
+			list.request_focus();
+			focus(ui.ctx());
+		});
+		assert_eq!(line, Some(place.expand(3.0)));
+	}
+
+	#[test]
+	fn a_question_that_is_not_seen_yet_has_no_line() {
+		let ctx = Context::default();
+		look::apply(&ctx);
+		let draw = || {
+			line(&ctx, |ui| {
+				question(ui.ctx(), Id::unique("question"), "Delete it?", |ui| {
+					plain(ui, true, "Cancel").request_focus();
+				});
+				focus(ui.ctx());
+			})
+		};
+		assert_eq!(draw(), None);
+		assert!(draw().is_some());
 	}
 }

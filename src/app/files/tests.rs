@@ -792,7 +792,7 @@ fn copies_to_the_computer_and_replaces_only_after_a_question() {
 	fs::create_dir(&to).unwrap();
 	window.press(Modifiers::COMMAND, Key::A);
 	window.copy_to(&to);
-	window.says("was copied to");
+	window.says(" copied to ");
 	assert_eq!(fs::read(to.join("scores.bin")).unwrap(), vec![0; 2048]);
 	fs::write(to.join("settings.ini"), b"changed here").unwrap();
 
@@ -805,7 +805,7 @@ fn copies_to_the_computer_and_replaces_only_after_a_question() {
 	window.copy_to(&to);
 	window.wait_for("Replace settings.ini?");
 	window.click(text::REPLACE_NOW);
-	window.says("was copied to");
+	window.says(" copied to ");
 	assert!(fs::read(to.join("settings.ini")).unwrap().starts_with(b"[sound]"));
 	// The dialog was closed without a folder.
 	window.click(text::COPY_OUT);
@@ -885,7 +885,7 @@ fn a_file_that_comes_during_the_copy_gets_its_own_question() {
 		assert_eq!(fs::read(&late).unwrap(), b"mine");
 		assert!(out.path().join("scores.bin").exists());
 		window.click(if replaces { text::REPLACE_NOW } else { text::CANCEL });
-		window.says("was copied to");
+		window.says(" copied to ");
 		assert_eq!(window.message().contains("1 file was not replaced."), !replaces);
 		assert_eq!(fs::read(&late).unwrap().starts_with(b"[sound]"), replaces);
 		for file in ["settings.ini", "scores.bin"] {
@@ -1353,7 +1353,7 @@ fn a_transfer_shows_no_raw_name() {
 	let raw = |w: &Window| w.texts().iter().any(|text| text.contains('\u{202E}'));
 	assert!(!raw(&window));
 	held.store(false, Ordering::Relaxed);
-	window.says("was copied to");
+	window.says(" copied to ");
 
 	// A file of this computer, in its row, in the question and in the message.
 	let file = window.dir.path().join("photo\u{202E}gnp.exe");
