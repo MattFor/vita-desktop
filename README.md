@@ -9,18 +9,19 @@ The screen, sound, controls, files and applications of a PlayStation Vita on a c
 ![The four tabs of the app with the simulated console: screen, applications, transfers and set-up](docs/images/showcase.png)
 
 Tested from Linux with one real console: the picture with the older udcd_uvc plugin, and the list of applications and
-file transfers over Wi-Fi. Sound, buttons and everything on Windows 11 and macOS 15 ran only with a simulated console, on
-macOS without the drawing of the picture. `vita-desktop --demo` shows the app without a console.
+file transfers over Wi-Fi. Sound, buttons, the file explorer and all of Windows 11 and macOS 15 ran only with a simulated
+console, on macOS without the drawing of the picture. `vita-desktop --demo` shows it.
 
 ## Features
 
-- The picture of the Vita in a window or full screen, with its sound. F2 takes a photo, F3 records an MP4 file.
-- Keyboard and gamepad press the buttons and move the sticks. The mouse is a finger on the front or the rear touch panel.
+- The picture and sound of the Vita, in a window or full screen. F2 takes a photo, F3 records an MP4 file.
+- Keyboard and gamepad are the buttons and sticks, the mouse is a finger on the front or the rear touch panel.
 - Starts, ends and removes applications. Before it installs a VPK package, it says what the package can do, and it
   refuses one that can brick the console.
-- Drop files or folders on the window to send them. An existing file is replaced only after a question.
-- Set-up checks the cable, the plugins, the picture and the sound. For each problem it says what to do.
-- Light and dark by the system. Works without a mouse, and each control has a name for screen readers.
+- Explores the files of the Vita as a list or as tiles, with a preview. Copies them both ways, renames and deletes them.
+  Nothing is replaced or deleted without a question.
+- Set-up checks cable, plugins, picture and sound, and says what to do for each problem.
+- Light and dark by the system. Works without a mouse. Each control has a name for screen readers.
 
 PlayStation and PS Vita are trademarks of Sony Interactive Entertainment Inc. This project is not affiliated with or
 endorsed by Sony.
@@ -50,7 +51,7 @@ each system asks once: [docs/install.md](docs/install.md) says what to click.
 
 ## Usage
 
-Connect the Vita with a USB data cable and start the app. What is missing is under Set-up.
+Connect the Vita with a USB data cable and start the app. Set-up shows what is missing.
 
 ```sh
 vita-desktop                      # the Vita on USB
@@ -71,11 +72,11 @@ cd vita-desktop
 cargo build --release --locked
 ```
 
-It needs Rust 1.95 or newer, and on Linux the headers of ALSA and udev. [CONTRIBUTING.md](CONTRIBUTING.md) has the rest.
+It needs Rust 1.95, and on Linux the headers of ALSA and udev. [CONTRIBUTING.md](CONTRIBUTING.md) has the rest.
 
 ## Contributing
 
-Reports from real consoles help most at the moment; see [CONTRIBUTING.md](CONTRIBUTING.md).
+Reports from real consoles help most: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 

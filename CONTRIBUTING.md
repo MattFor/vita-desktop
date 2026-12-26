@@ -34,6 +34,8 @@ A wrong name prints the list.
 | `src/capture/`               | the camera of each system; the only place with `unsafe`                 |
 | `src/video/`, `src/audio.rs` | the picture on the graphics card, the sound                             |
 | `src/console.rs`             | the one thread that talks to the console                                |
+| `src/files.rs`               | what the explorer knows without a window: order, filter, what is locked |
+| `src/console/files.rs`       | copying to the computer, deleting, small pictures                       |
 | `src/app/`                   | the window, a file for each section of the rail                         |
 | `src/app/look.rs`            | the colours of both themes and the fonts                                |
 | `src/app/kit.rs`, `glyph.rs` | the parts that every section is made of                                 |
@@ -43,6 +45,9 @@ A wrong name prints the list.
 
 - A camera that is not the console's is never opened.
 - Every wait has an end, and data from the console never causes a panic.
+- Nothing on the console or the computer is replaced or deleted without a question, nor because of an old listing: look
+  again before each change. `vita_link::path` says what is protected; `Access::System` is not used.
+- A name from the console is data. `text::name` makes it safe to show, `vita_link::ops::local_name` to write.
 - A new text goes into `src/text.rs`, a problem says what to do next, and each control has a name for screen readers.
 - vitastream is GPL-3. Take facts from it, not code.
 

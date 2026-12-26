@@ -2,8 +2,9 @@
 
 ## [Unreleased]
 
-Tested from Linux with one real console: the picture, the list of applications and file transfers. Sound, buttons,
-Windows 11 and macOS 15 are tested only with a simulated console, macOS without the drawing of the picture.
+Tested from Linux with one real console: the picture, the list of applications and file transfers. Sound, buttons, the
+file explorer, Windows 11 and macOS 15 are tested only with a simulated console, macOS without the drawing of the
+picture.
 
 ### Added
 
@@ -13,6 +14,11 @@ Windows 11 and macOS 15 are tested only with a simulated console, macOS without 
 - Keyboard, mouse and gamepad as the buttons, the sticks and the touch panels of the console.
 - A list of the installed applications, to start, end and remove them.
 - Installation of VPK packages. A package that can brick the console is refused.
+- A file explorer for the console, as a list or as tiles with small pictures. It has a preview, a filter, and places such
+  as Saves and Pictures, and names each application beside its ID.
+- Copies of files and folders to the computer, and files that open with the program of the computer.
+- New folders, renaming, and deletion after a question that says how many files go, and how large they are. Files of the
+  system stay protected, and account and licence files are not read.
 - Sending of files and folders. An existing file is replaced only after a question, and a package that can brick the
   console is not sent.
 - Checks of the cable, the plugins, the picture and the sound, each with what to do when it fails.

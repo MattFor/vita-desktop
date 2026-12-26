@@ -1,7 +1,7 @@
 # Using Vita Desktop
 
-[Installing](install.md) covers the app and the plugins on the Vita. Sound and buttons have run only with the simulated
-console of `--demo` so far.
+[Installing](install.md) covers the app and the plugins on the Vita. Sound, buttons and Files have run only with the
+simulated console of `--demo` so far.
 
 Connect the Vita with a USB data cable and start the app. If something is missing, the app says what it is and what to
 do. Set-up lists every check.
@@ -22,7 +22,7 @@ On macOS, use Command in the place of Ctrl, and Control+Command+F in the place o
 | Key               | Does                                      |
 |-------------------|-------------------------------------------|
 | Ctrl+1 to Ctrl+5  | opens a section                           |
-| F2                | takes a photo                             |
+| F2                | takes a photo; in Files, it renames       |
 | F3                | starts and stops a recording              |
 | F11               | turns full screen on and off              |
 | Esc               | leaves full screen, or leaves the picture |
@@ -90,6 +90,45 @@ This turns off the light of the Vita's own screen. The game runs on. The app tur
 If the app is killed or the computer crashes in that time, the screen of the Vita stays dark. Start the app again, then
 check and uncheck `Vita panel off`, or restart the Vita.
 
+## Files
+
+This is what is on the Vita. At the left are the places, in the middle the open folder, at the right a preview of the
+chosen file. A narrow window leaves the places and the preview out.
+
+Click the free part of the path to type another one. `More`, a right click or Shift+F10 opens the menu.
+
+| Key                            | Does                                                               |
+|--------------------------------|--------------------------------------------------------------------|
+| Arrow keys, Home, End, Page Up | go through the files; with Shift, they choose more than one        |
+| Space                          | adds the file to the chosen ones, or takes it away                 |
+| Ctrl+A, Esc                    | choose all, and none                                               |
+| Letters and digits             | filter the folder: only names with this text show                  |
+| Enter                          | opens a folder or a file                                           |
+| Backspace or Alt+Up            | goes one folder up; while there is a filter, Backspace shortens it |
+| Alt+Left and Alt+Right         | go back and forward, as the side buttons of the mouse do           |
+| F2                             | renames                                                            |
+| Delete                         | deletes, after a question                                          |
+| Ctrl+S                         | copies to the computer                                             |
+| Ctrl+C                         | copies the path as text                                            |
+| F5                             | reads the folder again                                             |
+
+- `Copy to computer…` copies files and whole folders. If files with these names exist on the computer, the app asks
+  before it replaces them. A file appears under its name only when it is whole.
+- A picture, sound, film, text or PDF file opens with the program of the computer. It is a copy that cannot be changed,
+  and nothing goes back to the Vita. Other files can be programs, so they do not open here.
+- `Send files…` sends into the open folder. Files that are dropped on a folder go into that one.
+- `Install…` installs a `.vpk` file that is on the Vita, with the same check as a package from the computer.
+- `Delete…` counts first, then asks. The question says how many files go, and how large they are. There is no undo. If the
+  files change before the answer, the app deletes nothing and asks again.
+- `Pin to the places` in the menu of a folder keeps it at the left.
+
+A lock marks what the app does not rename or delete: files of the system, plugins and VitaShell. The pointer on it shows
+the reason. The app does not read or copy account and licence files, and leaves them out of a folder that it copies.
+
+Over USB, the Vita does not tell when a file changed, so the column `Changed` shows only over Wi-Fi.
+
+A deleted folder in `ux0:app` leaves the icon of the application on the home screen. `Remove…` under Apps takes both away.
+
 ## Apps
 
 This is what is installed in `ux0:app`, as tiles or as a list. Choose an application with a click or the arrow keys, then
@@ -104,14 +143,16 @@ VitaShell cannot be removed here, because it is what repairs a Vita.
 
 ## Transfers
 
+Everything on its way shows here, also what Files copies and deletes, with its progress and `Cancel`.
+
 Drop files or folders on the window, or use `Send files…` and `Send folder…`. They go to `Folder on the Vita`,
-`ux0:data/from_pc/` at the start. A `.vpk` file is installed and not sent.
+`ux0:data/from_pc/` at the start. A `.vpk` file is installed and not sent. While Files is open, they go to the open folder.
 
 - If files exist on the Vita already, the app counts them and replaces nothing. `Replace all 6 files` replaces them, `Skip`
   leaves them.
 - The app also looks into a package that is sent as a file, whatever its name is. If it can brick the Vita, it is not
   sent. If a ZIP archive cannot be checked, the app asks first.
-- Buttons are paused while files are sent, and the video can lose pictures.
+- Buttons are paused while files are sent, copied or deleted, and the video can lose pictures.
 
 `Open drive` works when [vita-driver](https://github.com/MattFor/vita-driver) has mounted the Vita as a drive.
 
