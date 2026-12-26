@@ -8,9 +8,10 @@ The screen, sound, controls, files and applications of a PlayStation Vita on a c
 
 ![The four tabs of the app with the simulated console: screen, applications, transfers and set-up](docs/images/showcase.png)
 
-Tested from Linux with one real console: the picture with the older udcd_uvc plugin, and the list of applications and
-file transfers over Wi-Fi. Sound, buttons, the file explorer and all of Windows 11 and macOS 15 ran only with a simulated
-console, on macOS without the drawing of the picture. `vita-desktop --demo` shows it.
+Tested from Linux with one real console: the picture with the older udcd_uvc plugin, and over Wi-Fi the list of
+applications, file transfers and looking through folders. Sound, buttons, changes in the file explorer and all of Windows
+11 and macOS 15 ran only with a simulated console, on macOS without the drawing of the picture. `vita-desktop --demo`
+shows it.
 
 ## Features
 

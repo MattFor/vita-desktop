@@ -1,7 +1,7 @@
 # Using Vita Desktop
 
-[Installing](install.md) covers the app and the plugins on the Vita. Sound, buttons and Files have run only with the
-simulated console of `--demo` so far.
+[Installing](install.md) covers the app and the plugins on the Vita. Sound, buttons and every change that Files makes have
+run only with the simulated console of `--demo` so far.
 
 Connect the Vita with a USB data cable and start the app. If something is missing, the app says what it is and what to
 do. Set-up lists every check.
@@ -20,8 +20,8 @@ recording.
 
 Files and applications also work over Wi-Fi. The picture and the sound need the cable.
 
-Click `Connect over Wi-Fi…` in Screen, Files, Apps or Set-up. The app searches the network for 3 seconds and lists each
-Vita that answers. Choose one, or type its address, then click `Connect`.
+Click `Connect over Wi-Fi…` in Screen, Files, Apps or Set-up. The app searches the network for up to 8 seconds and lists
+each Vita that answers. Choose one, or type its address, then click `Connect`. An address can be typed during the search.
 
 - The search asks each address around the one of the computer, in private networks only. It runs when the question opens
   and after `Search again`, never by itself.
@@ -32,6 +32,9 @@ Vita that answers. Choose one, or type its address, then click `Connect`.
   which is also in Set-up.
 - When a Vita is connected with the cable, the app changes to it as soon as nothing is being transferred.
 - When the Vita does not answer any more, the app tries it once more. Then it offers `Connect again`.
+
+If a connection breaks, over Wi-Fi or USB, the app does nothing more by itself: the next Vita can be another one with the
+same files. Questions close, and what waits stops. `Try again` under Transfers asks every question again.
 
 ## Keys of the app
 
@@ -131,13 +134,16 @@ Click the free part of the path to type another one. `More`, a right click or Sh
 | F5                             | reads the folder again                                             |
 
 - `Copy to computer…` copies files and whole folders. If files with these names exist on the computer, the app asks
-  before it replaces them. A file appears under its name only when it is whole.
+  before it replaces them. A file appears under its name only when it is whole. A file that another program writes there
+  during the copy stays, and gets a question of its own.
 - A picture, sound, film, text or PDF file opens with the program of the computer. It is a copy that cannot be changed,
   and nothing goes back to the Vita. Other files can be programs, so they do not open here.
-- `Send files…` sends into the open folder. Files that are dropped on a folder go into that one.
+- `Send files…` sends into the open folder. Files that are dropped on a folder go into that one. If the folder is gone,
+  nothing is sent.
 - `Install…` installs a `.vpk` file that is on the Vita, with the same check as a package from the computer.
 - `Delete…` counts first, then asks. The question says how many files go, and how large they are. There is no undo. If the
-  files change before the answer, the app deletes nothing and asks again.
+  files change before the answer, the app deletes nothing and asks again. Over Wi-Fi it compares names, sizes and times.
+  Over USB the Vita tells no times, so a file with new contents and the same size counts as the same.
 - `Pin to the places` in the menu of a folder keeps it at the left.
 
 A lock marks what the app does not rename or delete: files of the system, plugins and VitaShell. The pointer on it shows
@@ -168,7 +174,7 @@ Drop files or folders on the window, or use `Send files…` and `Send folder…`
 `ux0:data/from_pc/` at the start. A `.vpk` file is installed and not sent. While Files is open, they go to the open folder.
 
 - If files exist on the Vita already, the app counts them and replaces nothing. `Replace all 6 files` replaces them, `Skip`
-  leaves them.
+  leaves them. The answer is for these files and this run: a file that appears later gets a question of its own.
 - The app also looks into a package that is sent as a file, whatever its name is. If it can brick the Vita, it is not
   sent. If a ZIP archive cannot be checked, the app asks first.
 - Buttons are paused while files are sent, copied or deleted, and the video can lose pictures.
