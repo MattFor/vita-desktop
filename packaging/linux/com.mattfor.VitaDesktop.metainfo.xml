@@ -5,17 +5,18 @@
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>MIT</project_license>
   <name>Vita Desktop</name>
-  <summary>The screen, sound, controls and files of a PlayStation Vita</summary>
+  <summary>The files, screen, sound and controls of a PlayStation Vita</summary>
   <developer id="com.mattfor">
     <name>MattFor</name>
   </developer>
   <description>
-    <p>Vita Desktop shows a modded PlayStation Vita in a window, over its USB cable.</p>
+    <p>Vita Desktop is a file explorer for a modded PlayStation Vita over Wi-Fi, and shows its screen in a window over the
+      USB cable.</p>
     <ul>
+      <li>Browse, copy, send, rename and delete files and folders, with previews of pictures and texts</li>
       <li>Picture and sound of the console, with photos and recordings</li>
       <li>Keyboard, mouse and gamepad as the buttons, the sticks and the touch panels of the console</li>
       <li>Start, end, install and remove applications</li>
-      <li>Send files and folders</li>
       <li>A list of checks that names each problem and tells how to solve it</li>
     </ul>
     <p>The console needs two plugins that are not part of this app: vitastream for picture and sound, and VitaCompanion
@@ -24,7 +25,7 @@
       or endorsed by Sony.</p>
   </description>
   <launchable type="desktop-id">com.mattfor.VitaDesktop.desktop</launchable>
-  <url type="homepage">https://github.com/MattFor/vita-desktop</url>
+  <url type="homepage">https://vita.mattfor.com</url>
   <url type="vcs-browser">https://github.com/MattFor/vita-desktop</url>
   <url type="bugtracker">https://github.com/MattFor/vita-desktop/issues</url>
   <categories>

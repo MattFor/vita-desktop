@@ -1,12 +1,12 @@
 [Desktop Entry]
 Type=Application
 Name=Vita Desktop
-GenericName=PlayStation Vita viewer
-Comment=Show, control and record a PlayStation Vita, and send files to it
+GenericName=PlayStation Vita explorer
+Comment=Browse the files of a PlayStation Vita, and show, control and record it
 Exec=vita-desktop
 Icon=com.mattfor.VitaDesktop
 Terminal=false
 Categories=AudioVideo;Video;
-Keywords=PS Vita;PSVita;console;screen;capture;homebrew;vpk;
+Keywords=PS Vita;PSVita;console;files;explorer;screen;capture;homebrew;vpk;
 StartupNotify=true
 StartupWMClass=com.mattfor.VitaDesktop
