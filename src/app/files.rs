@@ -6,6 +6,7 @@ mod tests;
 mod view;
 
 use std::path::PathBuf;
+use std::slice;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -392,7 +393,11 @@ impl App {
 				self.filter(String::new());
 				self.new_folder();
 			}
-			Do::Rename => self.files.start_rename(),
+			// The app finds a copy that is not whole by the name.
+			Do::Rename => match self.transfers.uncopied(&self.files.chosen_paths()) {
+				Some(why) => self.say(why),
+				None => self.files.start_rename(),
+			},
 			Do::Delete => {
 				self.stop_count();
 				self.ask_to_delete(self.files.chosen_paths());
@@ -698,7 +703,10 @@ impl App {
 					self.message.typed = true;
 					return false;
 				}
-				Ok((old, new)) => self.console.send(Job::Rename(old, new)),
+				Ok((old, new)) => match self.transfers.uncopied(slice::from_ref(&old)) {
+					Some(why) => self.say(why),
+					None => self.console.send(Job::Rename(old, new)),
+				},
 				Err(e) => {
 					self.say(text::bad_name(&e.to_string()));
 					self.message.typed = true;

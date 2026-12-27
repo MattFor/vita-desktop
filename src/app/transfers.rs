@@ -18,7 +18,7 @@ use super::kit::{self, Flow, Glyph, Kind};
 use super::look::{self, board};
 use super::questions::{Choice, Doomed, Question, clashes};
 use super::{App, Event, Tab, open};
-use crate::console::files::{Answer, Download, Removal};
+use crate::console::files::{Answer, Download, Ended, Removal};
 use crate::console::{Id, Job, Package, Step, Upload};
 use crate::files::{Copies, Tally};
 use crate::text;
@@ -99,8 +99,8 @@ pub struct Transfers {
 	/// The folder on the console, as it is typed.
 	folder: String,
 	pick: Option<Pick>,
-	/// What is to be copied by the dialogs that ask for the folder now.
-	choosing: Vec<Vec<(VitaPath, String)>>,
+	/// The copies whose dialog asks for the folder now.
+	choosing: Vec<Download>,
 	/// What the daemon said last, and when it was asked.
 	pub daemon: Option<vitad::Status>,
 	asked: Option<Instant>,
@@ -129,18 +129,21 @@ impl Transfers {
 
 	/// The dialog that opens now.
 	pub fn picked(&mut self) -> Option<Pick> {
-		let pick = self.pick.take();
-		if let Some(Pick::Target(download)) = &pick {
-			self.choosing.push(download.from.clone());
+		let mut pick = self.pick.take();
+		if let Some(Pick::Target(download)) = &mut pick {
+			self.last += 1;
+			download.dialog = self.last;
+			// The program behind an earlier one can have ended, and then no answer comes.
+			self.choosing.retain(|earlier| earlier.from != download.from);
+			self.choosing.push(download.clone());
 		}
 		pick
 	}
 
-	/// The dialog for the folder of this copy is closed.
-	pub fn chosen(&mut self, download: &Download) {
-		if let Some(i) = self.choosing.iter().position(|from| *from == download.from) {
-			self.choosing.remove(i);
-		}
+	/// The dialog for the folder of this copy is closed. Whether it was still waited for.
+	pub fn chosen(&mut self, download: &Download) -> bool {
+		let at = self.choosing.iter().position(|open| open.dialog == download.dialog);
+		at.map(|at| self.choosing.remove(at)).is_some()
 	}
 
 	/// What runs now, in words.
@@ -211,36 +214,43 @@ impl Transfers {
 	/// the copy is not whole. A later copy that is whole settles that.
 	pub fn uncopied(&self, paths: &[VitaPath]) -> Option<String> {
 		let doomed: HashSet<_> = paths.iter().map(folded).collect();
-		let misses = |from: &[(VitaPath, String)], whole: &HashSet<String>| {
-			let copied: HashSet<_> = from.iter().map(|(path, _)| folded(path)).collect();
-			let above = from.iter().map(|(path, _)| path).filter(|path| under(path, &doomed));
+		let misses = |from: Vec<&VitaPath>, whole: &HashSet<String>| {
+			let copied: HashSet<_> = from.iter().copied().map(folded).collect();
+			let above = from.into_iter().filter(|path| under(path, &doomed));
 			let mut both = paths.iter().filter(|path| under(path, &copied)).chain(above);
 			both.any(|path| !under(path, whole))
 		};
-		if self.choosing.iter().any(|from| misses(from, &HashSet::new())) {
-			return Some(text::COPY_OPENS.to_owned());
+		let mut open = self.choosing.iter();
+		if open.any(|download| misses(download.paths().collect(), &HashSet::new())) {
+			return Some(text::copy_opens());
 		}
 		self.rows.iter().find_map(|transfer| {
 			let Work::Fetch(download, after) = &transfer.work else {
 				return None;
 			};
 			let keep = *after == After::Keep;
-			let why = match transfer.step {
+			let mut from: Vec<_> = download.paths().collect();
+			let why = match &transfer.step {
 				None | Some(Step::Runs(..)) => text::copy_runs(&transfer.name),
 				Some(Step::Exists(_)) => text::copy_asks(&transfer.name),
 				Some(Step::Failed(_) | Step::Cancelled) if keep => text::copy_failed(&transfer.name),
+				Some(Step::Done(ended)) if keep => {
+					// A file that was there already is no copy of the one on the console.
+					from.retain(|path| ended.leaves(path));
+					text::copy_left(&transfer.name)
+				}
 				_ => return None,
 			};
 			let later = self.rows.iter().filter(|later| later.id > transfer.id);
 			let whole: HashSet<_> = later
 				.filter_map(|later| match (&later.work, &later.step) {
-					(Work::Fetch(download, After::Keep), Some(Step::Done(..))) => Some(&download.from),
+					(Work::Fetch(download, After::Keep), Some(Step::Done(ended))) => Some((download, ended)),
 					_ => None,
 				})
-				.flatten()
-				.map(|(path, _)| folded(path))
+				.flat_map(|(download, ended)| download.paths().filter(|path| !ended.leaves(path)))
+				.map(folded)
 				.collect();
-			misses(&download.from, &whole).then_some(why)
+			misses(from, &whole).then_some(why)
 		})
 	}
 }
@@ -399,8 +409,9 @@ impl App {
 		};
 		if found.came && choice != Choice::Yes {
 			let left = text::kept(found.files.len());
-			let step = Step::Done(found.done.clone(), text::sentences([&left, &found.more]));
-			return self.step(id, step);
+			let mut ended = found.ended.clone();
+			ended.more = text::sentences([&left, &ended.more]);
+			return self.step(id, Step::Done(ended));
 		}
 		// It can be asked together with another one that has more files.
 		let nothing = choice == Choice::Skip && found.others == 0;
@@ -420,14 +431,14 @@ impl App {
 		let here = is_here(&transfer.work);
 		let message = match (&step, &transfer.work) {
 			(Step::Runs(..), _) => None,
-			(Step::Done(done, more), Work::Send(_)) => Some(text::sentences([&transfer.did(done), more])),
+			(Step::Done(ended), Work::Send(_)) => Some(text::sentences([&transfer.did(&ended.done), &ended.more])),
 			(Step::Done(..), Work::Install(package)) => {
 				self.files.copies.discard(&package.path);
 				Some(text::installed(&name))
 			}
-			(Step::Done(done, more), Work::Fetch(download, After::Keep)) => {
+			(Step::Done(ended), Work::Fetch(download, After::Keep)) => {
 				file = Some(download.first());
-				Some(text::sentences([&transfer.did(done), more]))
+				Some(text::sentences([&transfer.did(&ended.done), &ended.more]))
 			}
 			(Step::Done(..), Work::Fetch(download, After::Open)) => {
 				Copies::lock(&download.first());
@@ -439,9 +450,7 @@ impl App {
 				package = Some(download.first());
 				None
 			}
-			(Step::Done(_, more), Work::Delete(_)) => {
-				Some(format!("{} {more}", text::deleted(&name, count)).trim_end().to_owned())
-			}
+			(Step::Done(ended), Work::Delete(_)) => Some(text::sentences([&text::deleted(&name, count), &ended.more])),
 			(Step::Exists(found), _) => Some(text::exists(found, here)),
 			(Step::Recount(_), _) => Some(text::RECOUNT.to_owned()),
 			(Step::Unsafe(_), _) => Some(text::unsafe_programs(&name)),
@@ -564,8 +573,10 @@ impl App {
 				let width = (ui.available_width() - 130.0).clamp(80.0, 360.0);
 				kit::field(ui, &mut self.transfers.folder, width, "", folder.is_err()).labelled_by(name.id);
 				let over = |t: &Transfer| matches!(t.step, Some(Step::Done(..) | Step::Cancelled | Step::Failed(_)));
-				if kit::plain(ui, self.transfers.rows.iter().any(over), text::CLEAR).clicked() {
+				let some = self.transfers.rows.iter().any(over) || !self.transfers.choosing.is_empty();
+				if kit::plain(ui, some, text::CLEAR).clicked() {
 					self.transfers.rows.retain(|t| !over(t));
+					self.transfers.choosing.clear();
 				}
 			});
 			if let Err(e) = &folder {
@@ -736,7 +747,7 @@ fn row(ui: &mut Ui, transfer: &Transfer) -> Option<Act> {
 							_ => text::progress(file, progress.done, progress.total),
 						}));
 					}
-					Some(Step::Done(done, more)) => {
+					Some(Step::Done(Ended { done, more, .. })) => {
 						// The name above names all of it.
 						let said = match transfer.work {
 							Work::Send(_) | Work::Fetch(..) if done.len() < transfer.work.count() => transfer.did(done),

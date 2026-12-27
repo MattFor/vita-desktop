@@ -19,7 +19,7 @@ use zune_jpeg::zune_core::bytestream::ZCursor;
 use zune_jpeg::zune_core::colorspace::ColorSpace;
 use zune_jpeg::zune_core::options::DecoderOptions;
 
-use super::{Step, few, title};
+use super::{Id, Step, few, title};
 use crate::files::{Kind, Tally, Want, locked, within};
 use crate::text;
 
@@ -94,12 +94,27 @@ pub struct Found {
 	pub others: usize,
 	/// The files came while the transfer ran. All others are done.
 	pub came: bool,
-	/// When `came`: the entries of the transfer that are done, or a part of them.
-	pub done: Vec<String>,
 	/// The user agreed already, but to something else.
 	pub again: bool,
-	/// What there is to say about the others when they are done.
+	/// When `came`: how it ends if these files stay.
+	pub ended: Ended,
+}
+
+/// What became of the entries of a transfer, by their names on the side that they come from.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Ended {
+	/// These are on the other side now, or a part of them.
+	pub done: Vec<String>,
+	/// Files of these exist there and were left as they are, so the transfer of these is not whole.
+	pub left: Vec<String>,
+	/// What else there is to say.
 	pub more: String,
+}
+
+impl Ended {
+	pub fn leaves(&self, path: &VitaPath) -> bool {
+		self.left.iter().any(|name| name == path.name())
+	}
 }
 
 impl Found {
@@ -108,9 +123,10 @@ impl Found {
 		self.files.extend(other.files);
 		self.folders.extend(other.folders);
 		self.others += other.others;
-		self.done.extend(other.done);
 		self.again |= other.again;
-		self.more = text::sentences([&self.more, &other.more]);
+		self.ended.done.extend(other.ended.done);
+		self.ended.left.extend(other.ended.left);
+		self.ended.more = text::sentences([&self.ended.more, &other.ended.more]);
 	}
 
 	/// Whether files are left when the ones that are there stay as they are.
@@ -148,7 +164,7 @@ impl Answer {
 			folders: found.folders.clone(),
 			skip,
 			only: found.came,
-			done: found.done.clone(),
+			done: found.ended.done.clone(),
 		}
 	}
 
@@ -177,9 +193,16 @@ pub struct Download {
 	/// A folder that is there.
 	pub to: PathBuf,
 	pub answer: Answer,
+	/// The dialog that asks for the folder.
+	pub dialog: Id,
 }
 
 impl Download {
+	/// What the user chose on the console.
+	pub fn paths(&self) -> impl Iterator<Item = &VitaPath> {
+		self.from.iter().map(|(path, _)| path)
+	}
+
 	/// The entries that are copied.
 	pub fn open(&self) -> impl Iterator<Item = &(VitaPath, String)> {
 		self.from.iter().filter(|(path, _)| !private(path))
@@ -234,11 +257,16 @@ pub fn fetch(
 		}
 	}
 	let left_out = text::left_out(secret, &strange);
+	let names = |tops: &HashSet<usize>| {
+		let from = download.from.iter().enumerate();
+		let from = from.filter(|(top, (path, _))| tops.contains(top) && !private(path));
+		from.map(|(_, (path, _))| path.name().to_owned()).collect::<Vec<_>>()
+	};
 	let name = |local: &Path| local.strip_prefix(&download.to).unwrap_or(local).display().to_string();
 	plan.retain(|(_, _, entry, local)| !answer.only || entry.is_dir || answer.agreed(&name(local)).is_some());
-	let (mut names, mut found) = (HashSet::new(), Found::default());
+	let (mut seen, mut found) = (HashSet::new(), Found::default());
 	for (_, _, entry, local) in &plan {
-		if !names.insert(local.to_string_lossy().to_lowercase()) {
+		if !seen.insert(local.to_string_lossy().to_lowercase()) {
 			return Err(invalid(text::same_name(local)));
 		}
 		// A link counts as a file here: nothing is written through it.
@@ -255,11 +283,17 @@ pub fn fetch(
 	}
 	found.files.sort_by(|a, b| a.name.cmp(&b.name));
 	if !answer.covers(&found) {
+		if answer.only {
+			let files = plan.iter().filter(|(_, _, entry, _)| !entry.is_dir);
+			found.came = true;
+			found.ended = Ended {
+				done: answer.done.clone(),
+				left: names(&files.map(|(top, ..)| *top).collect()),
+				more: left_out,
+			};
+		}
 		return Ok(Step::Exists(Found {
-			came: answer.only,
 			again: *answer != Answer::default(),
-			more: if answer.only { left_out } else { String::new() },
-			done: answer.done.clone(),
 			..found
 		}));
 	}
@@ -328,33 +362,30 @@ pub fn fetch(
 		before = before.saturating_add(entry.size);
 	}
 	settle(&written, &folders.into_iter().collect::<Vec<_>>())?;
-	let names = download.from.iter().map(|(path, _)| path);
-	let done = names.enumerate().filter(|(top, path)| {
-		let part = got.contains(top) || answer.done.iter().any(|name| name == path.name());
-		!private(path) && (part || !left.contains(top))
-	});
-	let done = done.map(|(_, path)| path.name().to_owned()).collect();
+	let earlier = |path: &VitaPath| answer.done.iter().any(|name| name == path.name());
+	let from = download.from.iter().enumerate();
+	got.extend(from.filter_map(|(top, (path, _))| (earlier(path) || !left.contains(&top)).then_some(top)));
 	let more = text::sentences([&text::kept(kept), &left_out, &text::read_once(once)]);
+	let (done, left) = (names(&got), names(&left));
 	Ok(match why {
 		Some(why) => {
 			let failed = text::partly_copied(failed + came.len(), all, &text::short(&why));
 			Step::Failed(text::sentences([&failed, &more]))
 		}
-		None => over(came, done, more),
+		None => over(came, Ended { done, left, more }),
 	})
 }
 
 /// How a transfer ends: with a question about the files that came while it ran, or without one.
-pub fn over(mut came: Vec<Clash>, done: Vec<String>, more: String) -> Step {
+pub fn over(mut came: Vec<Clash>, ended: Ended) -> Step {
 	if came.is_empty() {
-		return Step::Done(done, more);
+		return Step::Done(ended);
 	}
 	came.sort_by(|a, b| a.name.cmp(&b.name));
 	Step::Exists(Found {
 		files: came,
 		came: true,
-		done,
-		more,
+		ended,
 		..Found::default()
 	})
 }
@@ -382,20 +413,22 @@ fn settle(files: &[&Path], folders: &[&Path]) -> Result<(), vita_formats::Error>
 		})
 	};
 	// Windows does this only for a file that is open for writing.
-	sync(files, |file| OpenOptions::new().write(true).open(file)?.sync_all())?;
-	sync(folders, |folder| {
-		match File::open(folder).and_then(|folder| folder.sync_all()) {
-			// Not every system can do it for a folder, and Windows does not even open one.
-			Err(e)
-				if matches!(
-					e.kind(),
-					io::ErrorKind::Unsupported | io::ErrorKind::InvalidInput | io::ErrorKind::PermissionDenied
-				) =>
-			{
-				Ok(())
-			}
-			result => result,
-		}
+	sync(files, |file| {
+		on_disk(OpenOptions::new().write(true).open(file)?.sync_all())
+	})?;
+	// Windows opens no folder, and has another error for each kind of them.
+	let folders = if cfg!(unix) { folders } else { &[] };
+	sync(folders, |folder| match File::open(folder) {
+		Err(e) if e.kind() == io::ErrorKind::PermissionDenied => Ok(()),
+		folder => on_disk(folder?.sync_all()),
+	})
+}
+
+/// Not every place can say when something is on its disk: a share refuses it on macOS. A fault of the disk is told.
+fn on_disk(synced: io::Result<()>) -> io::Result<()> {
+	synced.or_else(|e| match e.kind() {
+		io::ErrorKind::Unsupported | io::ErrorKind::InvalidInput => Ok(()),
+		_ => Err(e),
 	})
 }
 
@@ -427,7 +460,7 @@ fn receive(
 	}
 	let result = result.and_then(|()| {
 		if replace.is_some() {
-			file.sync_all().map_err(at(to))?;
+			on_disk(file.sync_all()).map_err(at(to))?;
 		}
 		// Windows does not rename an open file.
 		drop(file);
@@ -540,7 +573,10 @@ pub fn delete(
 		trees.push(tree.entries);
 	}
 	if trees.is_empty() {
-		return Ok(Step::Done(Vec::new(), text::GONE_ALREADY.to_owned()));
+		return Ok(Step::Done(Ended {
+			more: text::GONE_ALREADY.to_owned(),
+			..Ended::default()
+		}));
 	}
 	if now != removal.tally {
 		return Ok(Step::Recount(now));
@@ -570,7 +606,7 @@ pub fn delete(
 		gone.push(top);
 	}
 	progress(removal.paths[0].as_str(), Progress { done, total });
-	Ok(Step::Done(Vec::new(), String::new()))
+	Ok(Step::Done(Ended::default()))
 }
 
 /// Entries that are being counted, one request at a time, so that input goes on.

@@ -127,10 +127,16 @@ impl Window {
 	/// Copy what is chosen into this folder, as the button and the dialog do.
 	fn copy_to(&mut self, folder: &Path) {
 		self.click(text::COPY_OUT);
-		let Some(Pick::Target(copy)) = self.harness.state_mut().transfers.picked() else {
-			panic!("no dialog for the folder");
-		};
+		let copy = self.dialog();
 		self.tell(Event::Target(copy, Some(folder.to_owned())));
+	}
+
+	/// The dialog for the folder of a copy opens.
+	fn dialog(&mut self) -> Download {
+		match self.harness.state_mut().transfers.picked() {
+			Some(Pick::Target(copy)) => copy,
+			_ => panic!("no dialog for the folder"),
+		}
 	}
 
 	/// A copy of this to a folder that is not there.
@@ -867,9 +873,9 @@ fn copies_to_the_computer_and_replaces_only_after_a_question() {
 	assert!(fs::read(to.join("settings.ini")).unwrap().starts_with(b"[sound]"));
 	// The dialog was closed without a folder.
 	window.click(text::COPY_OUT);
-	let picked = window.harness.state_mut().transfers.picked();
-	assert!(matches!(picked, Some(Pick::Target(copy)) if copy.from.len() == 1));
-	window.tell(Event::Target(Download::default(), None));
+	let copy = window.dialog();
+	assert_eq!(copy.from.len(), 1);
+	window.tell(Event::Target(copy, None));
 	assert!(!window.harness.state().transfers.unfinished());
 }
 
@@ -1176,11 +1182,14 @@ fn a_delete_waits_until_the_copy_is_whole() {
 	window.key(Key::Delete);
 	window.wait_for("1 file, 3 kB go from the Vita");
 
-	// The dialog for the folder was still open, and the copy starts behind the question.
+	// The copy starts behind the question.
 	go.store(false, Ordering::Relaxed);
 	fs::create_dir(&stick).unwrap();
 	window.harness.state_mut().fetch(level(stick.clone()));
-	window.tell(Event::Target(copy(&["ux0:data/marbles/scores.bin"]), Some(stick)));
+	window.harness.state_mut().fetch(Download {
+		to: stick,
+		..copy(&["ux0:data/marbles/scores.bin"])
+	});
 	window.click(text::DELETE_NOW);
 	window.says("is not done yet");
 	go.store(true, Ordering::Relaxed);
@@ -1283,21 +1292,134 @@ fn nothing_goes_while_the_folder_for_its_copy_is_chosen() {
 	let mut window = Window::at("playing", "ux0:app");
 	window.choose("DEMO00001");
 	window.click(text::COPY_OUT);
-	let Some(Pick::Target(copy)) = window.harness.state_mut().transfers.picked() else {
-		panic!("no dialog");
-	};
+	let copy = window.dialog();
 	window.key(Key::Delete);
-	window.says(text::COPY_OPENS);
+	window.says(&text::copy_opens());
 	window.harness.state_mut().message.text.clear();
 	window.harness.state_mut().open_tab(Tab::Apps);
 	window.click("Harbour, DEMO00001, version 01.02");
 	window.click(text::REMOVE);
-	window.says(text::COPY_OPENS);
+	window.says(&text::copy_opens());
 	assert!(window.harness.state().questions.is_empty());
 	// It closes after the connection is another one.
 	window.tell(Event::About(0, Box::new(Event::Target(copy, None))));
 	window.click(text::REMOVE);
 	window.wait_for("DEMO00001 is ended and deleted");
+}
+
+/// The program behind a dialog can end, and then no answer comes.
+#[test]
+fn a_dialog_that_never_answers_holds_nothing_for_good() {
+	let mut window = Window::at("playing", "ux0:data/marbles");
+	let to = window.dir.path().join("out");
+	fs::create_dir(&to).unwrap();
+	let late = |window: &mut Window, copy| {
+		window.harness.state_mut().message.text.clear();
+		window.tell(Event::Target(copy, Some(to.clone())));
+		assert_eq!(window.message(), text::DIALOG_ENDED);
+		assert!(!window.harness.state().transfers.unfinished() && fs::read_dir(&to).unwrap().next().is_none());
+	};
+	window.choose("scores.bin");
+	window.click(text::COPY_OUT);
+	let lost = window.dialog();
+	window.harness.state_mut().open_tab(Tab::Transfers);
+	window.harness.run_steps(2);
+	window.click(text::CLEAR);
+	window.harness.run_steps(2);
+	assert!(!window.on(text::CLEAR));
+	late(&mut window, lost);
+	window.open("ux0:data/marbles");
+	window.choose("scores.bin");
+	window.key(Key::Delete);
+	window.wait_for("Delete scores.bin?");
+	window.click(text::CANCEL);
+
+	// Another one for the same file takes the place of the first. The first one answers after all.
+	window.click(text::COPY_OUT);
+	let old = window.dialog();
+	window.click(text::COPY_OUT);
+	let new = window.dialog();
+	late(&mut window, old);
+	window.key(Key::Delete);
+	window.says(&text::copy_opens());
+	window.tell(Event::Target(new, Some(to.clone())));
+	window.says("scores.bin was copied to");
+	window.key(Key::Delete);
+	window.wait_for("Delete scores.bin?");
+}
+
+/// What was there already is no copy of the file on the console.
+#[test]
+fn a_copy_that_left_files_is_not_whole() {
+	let mut window = Window::at("playing", "ux0:data/marbles");
+	let to = window.dir.path().join("out");
+	fs::create_dir(&to).unwrap();
+	fs::write(to.join("settings.ini"), "a copy of last year").unwrap();
+	window.fail_to_copy("ux0:data/marbles");
+	window.press(Modifiers::COMMAND, Key::A);
+	window.copy_to(&to);
+	window.wait_for("Replace settings.ini?");
+	window.click(text::SKIP);
+	window.says("scores.bin was copied to");
+	window.harness.state_mut().message.text.clear();
+	window.choose("settings.ini");
+	window.key(Key::Delete);
+	window.says("is not complete");
+	assert!(window.harness.state().questions.is_empty());
+	// The other one is on this computer now.
+	window.choose("scores.bin");
+	window.key(Key::Delete);
+	window.wait_for("Delete scores.bin?");
+	window.click(text::CANCEL);
+
+	// The first copy of an application is the one that left files.
+	let backup = window.dir.path().join("backup");
+	fs::create_dir_all(backup.join("DEMO00001")).unwrap();
+	fs::write(backup.join("DEMO00001/slot1.dat"), "a save of last year").unwrap();
+	window.open("ux0:user/00/savedata");
+	window.choose("DEMO00001");
+	window.copy_to(&backup);
+	window.wait_for("Replace slot1.dat?");
+	window.click(text::SKIP);
+	window.says("not replaced");
+	let remove = |window: &mut Window| {
+		window.harness.state_mut().open_tab(Tab::Apps);
+		window.click("Harbour, DEMO00001, version 01.02");
+		window.click(text::REMOVE);
+	};
+	remove(&mut window);
+	window.says("did not replace all files");
+	assert!(window.harness.state().questions.is_empty());
+	// A later copy of everything settles it.
+	let whole = window.dir.path().join("whole");
+	fs::create_dir(&whole).unwrap();
+	window.open("ux0:user/00/savedata");
+	window.choose("DEMO00001");
+	window.copy_to(&whole);
+	window.says("DEMO00001 was copied to");
+	remove(&mut window);
+	window.wait_for("DEMO00001 is ended and deleted");
+}
+
+/// Under another name nothing would hold it any more.
+#[test]
+fn a_file_keeps_its_name_until_its_copy_is_whole() {
+	let mut window = Window::at("playing", "ux0:data/marbles");
+	window.choose("scores.bin");
+	window.key(Key::F2);
+	window.harness.step();
+	window.write("best");
+	window.fail_to_copy("ux0:data/marbles/scores.bin");
+	window.key(Key::Enter);
+	window.says("is not complete");
+	assert!(window.files().rename.is_none());
+	window.harness.state_mut().message.text.clear();
+	window.key(Key::F2);
+	window.says("is not complete");
+	assert!(window.files().rename.is_none());
+	window.idle();
+	assert!(window.read_file("ux0:data/marbles/scores.bin").is_some());
+	assert!(window.read_file("ux0:data/marbles/best.bin").is_none());
 }
 
 #[test]

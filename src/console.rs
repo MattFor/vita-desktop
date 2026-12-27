@@ -26,7 +26,7 @@ use crate::files::{Area, Item, Kind, Tally, Want, locked};
 use crate::input::{Controls, HOLD};
 use crate::state::Port;
 use crate::text;
-use files::{Answer, Clash, Count, Download, Found, Look, Removal, Stamp, at};
+use files::{Answer, Clash, Count, Download, Ended, Found, Look, Removal, Stamp, at};
 
 /// Connects to the console with this address or name, or to the one on USB.
 pub type Connect = Box<dyn FnMut(Option<&str>) -> Result<Box<dyn Vita>, Error> + Send>;
@@ -121,9 +121,8 @@ pub struct Upload {
 pub enum Step {
 	/// It runs: the file, and the bytes of everything.
 	Runs(String, Progress),
-	/// It is done. A transfer of files names its entries that are on the other side now, or a part of them. The text says
-	/// more, if there is more to say.
-	Done(Vec<String>, String),
+	/// It is done. Only a transfer of files names its entries.
+	Done(Ended),
 	/// This is there already, and the user has to decide about it. Nothing of it was replaced.
 	Exists(Found),
 	/// The files to delete are others than those that the user saw. Nothing was deleted.
@@ -904,7 +903,7 @@ impl Worker {
 						{
 							Ok(Step::Failed(text::MAY_INSTALL.to_owned()))
 						}
-						result => result.map(|_| Step::Done(Vec::new(), String::new())),
+						result => result.map(|_| Step::Done(Ended::default())),
 					}
 				});
 				(self.report)(Report::Step(id, step));
@@ -1170,8 +1169,9 @@ fn send(
 	let more = text::sentences([&text::kept(watched.kept), &text::skipped(&skipped)]);
 	let left = watched.kept > 0 || !watched.came.is_empty();
 	let done = watched.sent > 0 || !left || !answer.done.is_empty();
-	let done = done.then(|| name.to_owned()).into_iter().collect();
-	Ok(files::over(watched.came, done, more))
+	let named = |is: bool| is.then(|| name.to_owned()).into_iter().collect();
+	let (done, left) = (named(done), named(left));
+	Ok(files::over(watched.came, Ended { done, left, more }))
 }
 
 /// The path of a file below the folder that an upload goes to.

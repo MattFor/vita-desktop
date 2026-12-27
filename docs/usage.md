@@ -148,9 +148,10 @@ Click the free part of the path to type another one. `More`, a right click or Sh
 - `Delete…` counts first, then asks. The question says how many files go, and how large they are. There is no undo. If the
   files change before the answer, the app deletes nothing and asks again. Over Wi-Fi it compares names, sizes and times.
   Over USB the Vita tells no times, so a file with new contents and the same size counts as the same.
-- While a copy to the computer is not whole, its files cannot be deleted, and its application cannot be removed or
-  replaced by a package. That also holds for a copy that failed or was cancelled. To go on without the copy, use
-  `Clear finished` under Transfers.
+- While a copy to the computer is not whole, its files cannot be deleted or renamed, and its application cannot be removed
+  or replaced by a package. That also holds for a copy that failed or was cancelled, for one that left files with `Skip`,
+  and while the dialog for its folder is open. A later copy of everything settles it. To go on without the copy, use
+  `Clear finished` under Transfers. It also cancels an open dialog.
 - `Pin to the places` in the menu of a folder keeps it at the left.
 
 A lock marks what the app does not rename or delete: files of the system, plugins and VitaShell. The pointer on it shows

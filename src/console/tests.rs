@@ -7,7 +7,7 @@ use vita_link::sim::State;
 use vita_link::sim::net::Server;
 use vita_link::{Access, Device, Entry, Info, Link};
 
-use super::files::tests::{Happens, asks, moody, moody_on, names};
+use super::files::tests::{Happens, asks, ended, moody, moody_on, names};
 use super::*;
 use crate::demo;
 
@@ -229,8 +229,7 @@ impl Bench {
 }
 
 fn done(name: &str) -> Step {
-	let names = Some(name.to_owned()).filter(|name| !name.is_empty());
-	Step::Done(names.into_iter().collect(), String::new())
+	ended(&[name][usize::from(name.is_empty())..], &[], "")
 }
 
 /// `vshIoMount`, as `vita-formats` knows it.
@@ -773,7 +772,7 @@ fn skip_sends_the_files_that_are_not_there() {
 	fs::write(folder.join("new.bin"), "two").unwrap();
 	assert_eq!(
 		bench.send_over(upload(&folder), true),
-		Step::Done(vec!["saves".into()], text::kept(1))
+		ended(&["saves"], &["saves"], &text::kept(1))
 	);
 	let read = |name: &str| {
 		bench
@@ -1452,7 +1451,7 @@ fn an_upload_replaces_only_the_files_that_the_user_agreed_to() {
 	let found = asks(bench.send(agreed.clone()));
 	let came: Vec<_> = found.files.iter().map(|clash| clash.name.as_str()).collect();
 	assert!(found.came && !came.is_empty() && came.is_sorted() && !came.contains(&"tree/a.txt"));
-	assert_eq!(found.done, ["tree"]);
+	assert_eq!(found.ended.done, ["tree"]);
 	assert!(
 		found
 			.files
@@ -1474,7 +1473,7 @@ fn an_upload_replaces_only_the_files_that_the_user_agreed_to() {
 	agreed.answer = Answer::new(&found, false);
 	let again = asks(bench.send(agreed.clone()));
 	assert!(again.came && again.files.len() == 1 && again.files[0].name == came[0]);
-	assert_eq!(again.done, ["tree"]);
+	assert_eq!(again.ended.done, ["tree"]);
 	agreed.answer = Answer::new(&again, false);
 	assert_eq!(bench.send(agreed), done("tree"));
 	assert_eq!(names.map(|name| read(&target(name))), [&b"played"[..], b"new", b"new"]);
@@ -1584,7 +1583,7 @@ fn copies_from_the_console_and_can_be_cancelled() {
 	assert_eq!(bench.end(), Step::Cancelled);
 	assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
 	bench.console.send(Job::Fetch(1, download, flag()));
-	assert_eq!(bench.end(), Step::Done(vec!["big".into()], text::read_once(1)));
+	assert_eq!(bench.end(), ended(&["big"], &[], &text::read_once(1)));
 	assert_eq!(fs::metadata(dir.path().join("big")).unwrap().len(), 20 << 20);
 }
 

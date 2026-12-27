@@ -460,9 +460,11 @@ impl App {
 			Event::Console(report) => self.report(report),
 			Event::Picked(paths, to) => self.receive(paths, to),
 			Event::Target(download, to) => {
-				self.transfers.chosen(&download);
-				if let Some(to) = to {
-					self.fetch(Download { to, ..download });
+				let open = self.transfers.chosen(&download);
+				match to {
+					Some(to) if open => self.fetch(Download { to, ..download }),
+					Some(_) => self.say(text::DIALOG_ENDED),
+					None => {}
 				}
 			}
 			Event::About(number, event) if number == self.console.known() => self.event(*event),

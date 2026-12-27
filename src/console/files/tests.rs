@@ -190,7 +190,7 @@ fn copies_a_tree_and_leaves_licences_out() {
 	let mut seen = Vec::new();
 	let want = download(&["ux0:data/tree"], dir.path());
 	let step = fetch(&mut calm(&state), &want, &mut |_, p| seen.push((p.done, p.total))).unwrap();
-	assert_eq!(step, Step::Done(vec!["tree".into()], text::left_out(1, &[])));
+	assert_eq!(step, ended(&["tree"], &[], &text::left_out(1, &[])));
 	let there = [
 		"tree",
 		"tree/a.txt",
@@ -238,7 +238,7 @@ fn asks_before_it_replaces_a_file() {
 	want.answer = Answer::new(&found, false);
 	assert_eq!(
 		get(&mut calm(&state), &want).unwrap(),
-		Step::Done(vec!["a.txt".into(), "b.txt".into()], String::new())
+		ended(&["a.txt", "b.txt"], &[], "")
 	);
 	assert_eq!(
 		[fs::read(&a).unwrap(), fs::read(&b).unwrap()],
@@ -272,7 +272,7 @@ fn a_file_that_comes_during_the_copy_is_not_replaced() {
 	want.answer = Answer::new(&found, false);
 	assert_eq!(
 		get(&mut calm(&state), &want).unwrap(),
-		Step::Done(vec!["a.txt".into(), "b.txt".into(), "c.txt".into()], String::new())
+		ended(&["a.txt", "b.txt", "c.txt"], &[], "")
 	);
 	assert_eq!(read(), ["a day of work", "two two", "three"]);
 }
@@ -321,7 +321,7 @@ fn skip_copies_the_files_that_are_not_there() {
 		Ok(())
 	});
 	let more = text::sentences([&text::kept(2), &text::left_out(1, &[])]);
-	assert_eq!(get(&mut vita, &want).unwrap(), Step::Done(vec!["tree".into()], more));
+	assert_eq!(get(&mut vita, &want).unwrap(), ended(&["tree"], &["tree"], &more));
 	assert_eq!(
 		[fs::read(&a).unwrap(), fs::read(&b).unwrap()],
 		[&b"mine"[..], b"mine too"]
@@ -346,8 +346,10 @@ fn only_what_was_copied_is_named() {
 	let mut want = download(&paths, dir.path());
 	want.answer = Answer::new(&asks(get(&mut calm(&state), &want).unwrap()), true);
 	let more = text::sentences([&text::kept(2), &text::left_out(1, &[])]);
-	let done = vec!["b.txt".to_owned(), "empty".to_owned()];
-	assert_eq!(get(&mut calm(&state), &want).unwrap(), Step::Done(done, more));
+	assert_eq!(
+		get(&mut calm(&state), &want).unwrap(),
+		ended(&["b.txt", "empty"], &["a.txt", "sub"], &more)
+	);
 
 	// All of them came while the copy ran. One answer later one of them is done.
 	let dir = tempfile::tempdir().unwrap();
@@ -360,7 +362,8 @@ fn only_what_was_copied_is_named() {
 	});
 	let mut want = download(&paths[..2], dir.path());
 	let found = asks(get(&mut vita, &want).unwrap());
-	assert!(found.came && found.done.is_empty() && found.files.len() == 2);
+	assert!(found.came && found.files.len() == 2);
+	assert_eq!(Step::Done(found.ended.clone()), ended(&[], &["a.txt", "b.txt"], ""));
 	want.answer = Answer::new(&found, false);
 	let late = dir.path().join("b.txt");
 	let mut vita = moody(&state, move |what, path| {
@@ -371,17 +374,19 @@ fn only_what_was_copied_is_named() {
 	});
 	let found = asks(get(&mut vita, &want).unwrap());
 	assert_eq!(
-		(names(&found), &found.done[..]),
+		(names(&found), &found.ended.done[..]),
 		(vec!["b.txt"], &["a.txt".to_owned()][..])
 	);
 	// It is another one again, and what is done stays done.
 	want.answer = Answer::new(&found, false);
 	fs::write(dir.path().join("b.txt"), "a day of work").unwrap();
 	let found = asks(get(&mut calm(&state), &want).unwrap());
-	assert_eq!(found.done, ["a.txt"]);
+	assert_eq!(Step::Done(found.ended.clone()), ended(&["a.txt"], &["b.txt"], ""));
 	want.answer = Answer::new(&found, false);
-	let done = vec!["a.txt".to_owned(), "b.txt".to_owned()];
-	assert_eq!(get(&mut calm(&state), &want).unwrap(), Step::Done(done, String::new()));
+	assert_eq!(
+		get(&mut calm(&state), &want).unwrap(),
+		ended(&["a.txt", "b.txt"], &[], "")
+	);
 
 	// A part of the folder is done, also when its other file comes in every run.
 	let dir = tempfile::tempdir().unwrap();
@@ -396,7 +401,7 @@ fn only_what_was_copied_is_named() {
 	let mut want = download(&["ux0:data/tree"], dir.path());
 	for _ in 0..2 {
 		let found = asks(get(&mut vita, &want).unwrap());
-		assert_eq!((found.came, &found.done[..]), (true, &["tree".to_owned()][..]));
+		assert_eq!((found.came, &found.ended.done[..]), (true, &["tree".to_owned()][..]));
 		want.answer = Answer::new(&found, false);
 	}
 }
@@ -435,17 +440,14 @@ fn what_is_left_out_is_said_after_every_question() {
 	want.strange = vec!["ux0:data/what?".into()];
 	let left_out = text::left_out(1, &want.strange);
 	let found = asks(get(&mut vita, &want).unwrap());
-	assert!(found.came && found.more == left_out);
+	assert!(found.came && found.ended.more == left_out);
 	// Also when the file is another one by the time of the answer.
 	want.answer = Answer::new(&found, false);
 	fs::write(dir.path().join("tree/a.txt"), "a day of work").unwrap();
 	let found = asks(get(&mut calm(&state), &want).unwrap());
-	assert!(found.came && found.again && found.more == left_out);
+	assert!(found.came && found.again && found.ended.more == left_out);
 	want.answer = Answer::new(&found, false);
-	assert_eq!(
-		get(&mut calm(&state), &want).unwrap(),
-		Step::Done(vec!["tree".into()], left_out)
-	);
+	assert_eq!(get(&mut calm(&state), &want).unwrap(), ended(&["tree"], &[], &left_out));
 }
 
 /// A name of 94 letters is fine for the console, and its 274 bytes are too many for most file systems of Linux.
@@ -502,6 +504,32 @@ fn a_fault_of_the_disk_in_a_folder_is_told() {
 	{
 		assert!(File::open("/proc").unwrap().sync_all().is_err());
 		assert!(settle(&[], &[Path::new("/proc")]).is_ok());
+	}
+}
+
+/// Windows opens no folder, and says something else about the root of a drive than about the folders in it.
+#[test]
+fn a_copy_can_go_to_the_root_of_a_drive() {
+	let here = std::env::current_dir().unwrap();
+	assert!(settle(&[], &[here.ancestors().last().unwrap()]).is_ok());
+}
+
+/// A share refuses it on macOS, and `/dev/null` does on Linux.
+#[test]
+fn a_file_that_cannot_be_synced_is_no_fault() {
+	#[cfg(target_os = "linux")]
+	{
+		let null = OpenOptions::new().write(true).open("/dev/null").unwrap();
+		assert!(null.sync_all().is_err());
+		assert!(settle(&[Path::new("/dev/null")], &[]).is_ok());
+	}
+	assert!(on_disk(Err(io::ErrorKind::Unsupported.into())).is_ok());
+	for fault in [
+		io::ErrorKind::StorageFull,
+		io::ErrorKind::PermissionDenied,
+		io::ErrorKind::Other,
+	] {
+		assert_eq!(on_disk(Err(fault.into())).unwrap_err().kind(), fault);
 	}
 }
 
@@ -602,7 +630,7 @@ fn a_save_that_is_written_during_a_copy_over_usb_is_read_again() {
 	// Twice the time is too much for a film, so the app says what can be wrong.
 	assert_eq!(
 		copy("ux0:data/film.mp4", large),
-		(Step::Done(vec!["film.mp4".into()], text::read_once(1)), false)
+		(ended(&["film.mp4"], &[], &text::read_once(1)), false)
 	);
 }
 
@@ -664,13 +692,21 @@ fn counts_and_deletes_a_tree() {
 	assert!(!has(&state, "ux0:data/tree") && has(&state, "ux0:data"));
 	assert_eq!(
 		remove(&mut calm(&state), &what).unwrap(),
-		Step::Done(Vec::new(), text::GONE_ALREADY.into())
+		ended(&[], &[], text::GONE_ALREADY)
 	);
 }
 
 fn done(name: &str) -> Step {
-	let names = Some(name.to_owned()).filter(|name| !name.is_empty());
-	Step::Done(names.into_iter().collect(), String::new())
+	ended(&[name][usize::from(name.is_empty())..], &[], "")
+}
+
+pub fn ended(done: &[&str], left: &[&str], more: &str) -> Step {
+	let names = |names: &[&str]| names.iter().map(|&name| name.to_owned()).collect();
+	Step::Done(Ended {
+		done: names(done),
+		left: names(left),
+		more: more.to_owned(),
+	})
 }
 
 #[test]

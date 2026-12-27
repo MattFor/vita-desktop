@@ -547,8 +547,8 @@ pub fn exists(found: &Found, here: bool) -> String {
 				number(files)
 			),
 		};
-		let done = when(!found.done.is_empty(), "All others are done.");
-		return sentences([again, &came, done, &found.more]);
+		let done = when(!found.ended.done.is_empty(), "All others are done.");
+		return sentences([again, &came, done, &found.ended.more]);
 	}
 	let place = if here { "on this computer" } else { "on the Vita" };
 	let folder = found.folders.first().map(|folder| short(&name(folder)));
@@ -959,10 +959,17 @@ pub fn replace_title(found: &Found) -> String {
 pub const ADD_NOW: &str = "Add";
 pub const SKIP_HINT: &str = "Leaves the files that exist and transfers all others.";
 
-/// Deleting has to wait for a copy with this name.
-pub const COPY_OPENS: &str = "Nothing was changed, because a dialog still asks for the folder of a copy. Choose a folder there, \
-	or close it.";
+pub fn copy_opens() -> String {
+	format!(
+		"Nothing was changed, because a dialog still asks for the folder of a copy. Answer it. If there is none, click \
+		 {CLEAR} on the Transfers tab."
+	)
+}
 
+pub const DIALOG_ENDED: &str =
+	"Nothing was copied, because that dialog was cancelled before its answer. Copy the files again.";
+
+/// Deleting and renaming have to wait for a copy with this name.
 pub fn copy_runs(name: &str) -> String {
 	format!("Nothing was changed, because the copy of {name} to this computer is not done yet. Wait for it first.")
 }
@@ -975,6 +982,13 @@ pub fn copy_failed(name: &str) -> String {
 	format!(
 		"Nothing was changed, because the last copy of {name} to this computer is not complete. Copy it again, or click \
 		 {CLEAR} on the Transfers tab."
+	)
+}
+
+pub fn copy_left(name: &str) -> String {
+	format!(
+		"Nothing was changed, because the last copy of {name} did not replace all files that exist on this computer. Copy \
+		 it into another folder, or click {CLEAR} on the Transfers tab."
 	)
 }
 
