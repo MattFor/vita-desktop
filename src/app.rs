@@ -509,6 +509,8 @@ impl App {
 			}
 			Report::NoAnswer(address, why, silent) => self.no_answer(address, why, silent),
 			Report::Paused(paused) => self.paused = paused,
+			// A late answer changes nothing: the picture came already, or went again.
+			Report::VideoAsked if self.facts.video != VideoStart::Wanted => {}
 			Report::VideoAsked => {
 				self.facts.video = VideoStart::Asked(Instant::now());
 				self.note(text::VIDEO_STARTS);

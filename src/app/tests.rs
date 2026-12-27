@@ -572,6 +572,9 @@ fn the_video_plugin_is_asked_for_once_and_again_after_a_restart() {
 	window.wait_for(text::VIDEO_STARTS);
 	plug(&mut window, Some(Usb::VIDEO));
 	plug(&mut window, None);
+	// The answer to the first command can come as late as this.
+	thread::sleep(Duration::from_millis(400));
+	window.harness.step();
 	refuses.store(true, Ordering::Relaxed);
 	plug(&mut window, Some(Usb::COMPANION));
 	window.click(text::START_VIDEO);
