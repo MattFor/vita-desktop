@@ -493,6 +493,8 @@ fn a_copy_that_is_gone_before_the_end_is_not_called_done() {
 	assert!(get(&mut vita, &want).unwrap_err().to_string().contains("a.txt"));
 }
 
+/// Windows opens no folder, so none is synced there.
+#[cfg(unix)]
 #[test]
 fn a_fault_of_the_disk_in_a_folder_is_told() {
 	let dir = tempfile::tempdir().unwrap();
