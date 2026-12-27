@@ -230,6 +230,8 @@ impl Rate {
 struct Message {
 	text: String,
 	file: Option<PathBuf>,
+	/// It is about what is being typed in the Files tab.
+	typed: bool,
 }
 
 /// The window.
@@ -360,7 +362,10 @@ impl App {
 	fn say(&mut self, text: impl Into<String>) {
 		let text = text::name(&text.into());
 		self.note(&text);
-		self.message = Message { text, file: None };
+		self.message = Message {
+			text,
+			..Message::default()
+		};
 	}
 
 	fn say_saved(&mut self, file: PathBuf) {
@@ -454,10 +459,19 @@ impl App {
 			}
 			Event::Console(report) => self.report(report),
 			Event::Picked(paths, to) => self.receive(paths, to),
-			Event::Target(download, Some(to)) => self.fetch(Download { to, ..download }),
-			Event::Target(_, None) => {}
+			Event::Target(download, to) => {
+				self.transfers.chosen(&download);
+				if let Some(to) = to {
+					self.fetch(Download { to, ..download });
+				}
+			}
 			Event::About(number, event) if number == self.console.known() => self.event(*event),
-			Event::About(..) => self.say(text::OTHER_CONNECTION),
+			Event::About(_, event) => {
+				if let Event::Target(download, _) = *event {
+					self.transfers.chosen(&download);
+				}
+				self.say(text::OTHER_CONNECTION);
+			}
 			Event::NotOpened(name) => self.say(text::no_program(&name)),
 			Event::Found(found) => self.wifi.found(found),
 			Event::NotSaved(why) => self.say(text::not_saved(&why)),
@@ -528,6 +542,9 @@ impl App {
 	/// Bring everything up to the present: time passes without events.
 	fn refresh(&mut self, ctx: &Context) {
 		let now = Instant::now();
+		if self.message.typed && !self.files.types() {
+			self.message = Message::default();
+		}
 		self.prefer_cable();
 		if let Camera::Playing(last) = &mut self.facts.camera {
 			let (count, at) = self.viewer.latest.count();

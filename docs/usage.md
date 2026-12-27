@@ -32,6 +32,8 @@ each Vita that answers. Choose one, or type its address, then click `Connect`. A
   which is also in Set-up.
 - When a Vita is connected with the cable, the app changes to it as soon as nothing is being transferred.
 - When the Vita does not answer any more, the app tries it once more. Then it offers `Connect again`.
+- With two Vitas in one network, reserve an address for each one in the router. The app does not always notice that an
+  address went from one Vita to the other.
 
 If a connection breaks, over Wi-Fi or USB, the app does nothing more by itself: the next Vita can be another one with the
 same files. Questions close, and what waits stops. `Try again` under Transfers asks every question again.
@@ -146,8 +148,9 @@ Click the free part of the path to type another one. `More`, a right click or Sh
 - `Delete…` counts first, then asks. The question says how many files go, and how large they are. There is no undo. If the
   files change before the answer, the app deletes nothing and asks again. Over Wi-Fi it compares names, sizes and times.
   Over USB the Vita tells no times, so a file with new contents and the same size counts as the same.
-- While a copy to the computer is not whole, its files cannot be deleted, and its application cannot be removed. That
-  also holds for a copy that failed or was cancelled. To delete them anyway, use `Clear finished` under Transfers.
+- While a copy to the computer is not whole, its files cannot be deleted, and its application cannot be removed or
+  replaced by a package. That also holds for a copy that failed or was cancelled. To go on without the copy, use
+  `Clear finished` under Transfers.
 - `Pin to the places` in the menu of a folder keeps it at the left.
 
 A lock marks what the app does not rename or delete: files of the system, plugins and VitaShell. The pointer on it shows
@@ -167,6 +170,8 @@ This is what is installed in `ux0:app`, as tiles or as a list. Choose an applica
 - `Remove…` asks first. It cannot be undone, so back up the saves first.
 - `Install package…` reads a VPK package and shows what it found before it installs. A package that can brick the Vita is
   refused.
+- A package for an installed application can replace its whole folder in `ux0:app`. To keep files that were added there,
+  copy them first.
 
 VitaShell cannot be removed here, because it is what repairs a Vita.
 
@@ -196,8 +201,9 @@ and, where it is known, when they were changed.
 | `Cancel`  | transfers nothing; `Try again` under Transfers asks again                  |
 
 - The app also asks before it adds files to a folder that is not empty. Files that are only there stay.
-- The answer is for the files that the question showed. If one of them changes before it is replaced, it stays, and the
-  app asks again.
+- End an application before its files are replaced: the app does not see every change that is made during the transfer.
+- The answer is for the files that the question showed. If one of them changes before its own transfer begins, it stays,
+  and the app asks again. Over USB only a new size counts as a change.
 - A file that appears during the transfer stays, and gets a question of its own.
 
 ## Quitting

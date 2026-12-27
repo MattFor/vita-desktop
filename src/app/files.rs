@@ -277,6 +277,11 @@ impl Files {
 		}
 	}
 
+	/// Whether a name or a path is being typed.
+	pub fn types(&self) -> bool {
+		self.rename.is_some() || self.typed.is_some()
+	}
+
 	fn start_rename(&mut self) {
 		if let Some(name) = self.single().map(|item| item.name.clone()) {
 			self.scroll = true;
@@ -690,11 +695,13 @@ impl App {
 			match paths {
 				_ if folder.items.iter().any(other) => {
 					self.say(text::name_taken(to));
+					self.message.typed = true;
 					return false;
 				}
 				Ok((old, new)) => self.console.send(Job::Rename(old, new)),
 				Err(e) => {
 					self.say(text::bad_name(&e.to_string()));
+					self.message.typed = true;
 					return false;
 				}
 			}

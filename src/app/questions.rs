@@ -4,6 +4,7 @@ use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 use eframe::egui::{Button, Context, Id as WidgetId, Key, RichText, ScrollArea, Ui};
+use jiff::tz::TimeZone;
 use vita_formats::{Finding, Level};
 use vita_link::{TitleId, VitaPath};
 
@@ -177,9 +178,13 @@ impl Question {
 			Self::Delete(doomed) => doomed.words(),
 			Self::Replace(_, found, here) => {
 				let adds = found.files.is_empty();
+				let mut text = vec![text::exists(found, *here)];
+				if found.untimed() {
+					text.push(text::UNTIMED.to_owned());
+				}
 				Words {
 					title: text::replace_title(found),
-					text: vec![text::exists(found, *here)],
+					text,
 					found: Some((found, *here)),
 					yes: Some(if adds { text::ADD_NOW } else { text::REPLACE_NOW }),
 					skip: found.can_skip(),
@@ -228,15 +233,14 @@ fn package_words(package: &Package) -> Words<'_> {
 
 /// Write both versions of the files that exist, and how many more there are.
 pub fn clashes(ui: &mut Ui, found: &Found, here: bool, most: usize) {
-	let files = &found.files;
+	let (files, zone) = (&found.files, TimeZone::system());
 	for clash in files.iter().take(most) {
 		if files.len() > 1 || !found.folders.is_empty() {
 			ui.add_space(4.0);
 			ui.label(RichText::new(text::name(&clash.name)).strong());
 		}
-		let versions = [(clash.old, here), (clash.new, !here)];
-		for (side, (stamp, here)) in text::sides(here).into_iter().zip(versions) {
-			ui.label(RichText::new(format!("{side}: {}", text::stamp(&stamp, here))).color(board(ui).silk_dim));
+		for (side, stamp) in text::sides(here).into_iter().zip([clash.old, clash.new]) {
+			ui.label(RichText::new(format!("{side}: {}", text::stamp(&stamp, &zone))).color(board(ui).silk_dim));
 		}
 	}
 	if files.len() > most {
@@ -455,12 +459,15 @@ impl App {
 		};
 		match question {
 			Question::Unsafe(id, ..) => self.answer(id, answer),
-			Question::Package(package, Some(id)) => {
-				if answer {
-					self.transfers.agree(id, package);
+			Question::Package(package, Some(id)) => match self.held(&package) {
+				Some(why) if answer => self.step(id, Step::Failed(why)),
+				_ => {
+					if answer {
+						self.transfers.agree(id, package);
+					}
+					self.answer(id, answer);
 				}
-				self.answer(id, answer);
-			}
+			},
 			Question::Replace(ids, ..) => ids.into_iter().for_each(|id| self.replace(id, choice)),
 			Question::Delete(doomed) if !answer => {
 				self.console.count(Vec::new());
@@ -470,7 +477,6 @@ impl App {
 			}
 			Question::Delete(Doomed { paths, tally, row, .. }) => match (row, self.transfers.uncopied(&paths)) {
 				(Some(id), Some(why)) => self.step(id, Step::Failed(why)),
-				// The dialog for the folder of a copy can stay open behind the question.
 				(None, Some(why)) => self.say(why),
 				(Some(id), None) => {
 					self.transfers.agree_to_delete(id, tally);
@@ -486,7 +492,10 @@ impl App {
 			Question::Wifi if tries => self.leave_wifi(),
 			Question::Wifi => {}
 			_ if !answer => {}
-			Question::Remove(id, _) => self.console.send(Job::Remove(id)),
+			Question::Remove(id, _) => match self.uncopied_app(&id) {
+				Some(why) => self.say(why),
+				None => self.console.send(Job::Remove(id)),
+			},
 			Question::Restart => self.console.send(Job::Restart),
 			Question::Package(package, None) => self.install(package),
 			Question::Quit => {

@@ -1,7 +1,7 @@
 //! The explorer on the window, with the console of the demo and with ones where something goes wrong.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -16,7 +16,7 @@ use crate::app::tests::Window;
 use crate::console::Report;
 use crate::console::files::Look;
 use crate::console::files::tests::{Happens, moody, untimed};
-use crate::demo::{MANY, PHOTO};
+use crate::demo::{self, MANY, PHOTO};
 
 const NONE: Modifiers = Modifiers::NONE;
 
@@ -133,6 +133,20 @@ impl Window {
 		self.tell(Event::Target(copy, Some(folder.to_owned())));
 	}
 
+	/// A copy of this to a folder that is not there.
+	fn fail_to_copy(&mut self, path: &str) {
+		let to = self.dir.path().join("a stick that was pulled");
+		self.harness.state_mut().fetch(Download { to, ..copy(&[path]) });
+		self.idle();
+	}
+
+	fn vpk(&self, id: &str, version: &str) -> PathBuf {
+		let program = demo::module("SceLibKernel", 1);
+		let path = self.dir.path().join("new.vpk");
+		fs::write(&path, demo::package(id, "Harbour", version, &program)).unwrap();
+		path
+	}
+
 	/// Until nothing runs or waits for its turn.
 	fn idle(&mut self) {
 		self.until("everything is over", |w| !w.harness.state().transfers.unfinished());
@@ -215,8 +229,18 @@ fn folders_open_by_mouse_keyboard_and_path() {
 	window.key(Key::Enter);
 	assert!(window.files().typed.is_some());
 	window.press(Modifiers::COMMAND, Key::A);
-	window.write("ux0:nothing/here");
-	window.key(Key::Enter);
+	window.write("ux0:nothing/");
+	// The last letters and Enter come in one pass when the computer is slow.
+	let enter = Input::Key {
+		key: Key::Enter,
+		physical_key: None,
+		pressed: true,
+		repeat: false,
+		modifiers: NONE,
+	};
+	let events = [Input::Text("here".into()), enter];
+	window.harness.input_mut().events.extend(events);
+	window.harness.step();
 	window.wait_for("The Vita has no folder ux0:nothing/here.");
 	window.press(Modifiers::ALT, Key::ArrowUp);
 	window.listed();
@@ -443,8 +467,10 @@ fn renames_in_place() {
 		window.says(why);
 		window.harness.step();
 		assert!(window.shows(text::NEW_NAME), "{name}: it stays open");
+		assert!(window.message().contains(why), "{name}: so does the reason");
 		window.key(Key::Escape);
 		window.harness.step();
+		assert_eq!(window.message(), "", "{name}: no field is open");
 	}
 	window.choose("scores.bin");
 	window.key(Key::F2);
@@ -899,6 +925,32 @@ fn try_again_asks_again() {
 	window.says("settings.ini was deleted.");
 }
 
+/// The only file of the transfer came meanwhile and stays.
+#[test]
+fn nothing_was_sent_when_everything_stays() {
+	let mut window = Window::with("playing", |backend, state| {
+		backend.connect = Box::new(move |_| {
+			let (console, looks) = (state.clone(), AtomicUsize::new(0));
+			Ok(Box::new(moody(&state, move |request, path| {
+				// The app looks first, and then the driver.
+				if request == "stat" && path.ends_with("new.bin") && looks.fetch_add(1, Ordering::Relaxed) == 1 {
+					let _ = console.lock().write("ux0:data/marbles/new.bin", b"theirs".to_vec());
+				}
+				Ok(())
+			})))
+		});
+	});
+	window.open("ux0:data/marbles");
+	let file = window.dir.path().join("new.bin");
+	fs::write(&file, "from here").unwrap();
+	window.tell(Event::Picked(vec![file], Some(p("ux0:data/marbles"))));
+	window.wait_for("Replace new.bin?");
+	assert!(!window.shows("All others are done."));
+	window.click(text::SKIP);
+	window.says("Nothing was sent. 1 file that exists was not replaced.");
+	assert_eq!(window.read_file("ux0:data/marbles/new.bin").unwrap(), b"theirs");
+}
+
 #[test]
 fn a_file_that_comes_during_the_copy_gets_its_own_question() {
 	let (out, comes) = (tempfile::tempdir().unwrap(), Arc::new(AtomicBool::new(false)));
@@ -921,6 +973,12 @@ fn a_file_that_comes_during_the_copy_gets_its_own_question() {
 		window.click(if replaces { text::REPLACE_NOW } else { text::SKIP });
 		window.says(" copied to ");
 		assert_eq!(window.message().contains(&text::kept(1)), !replaces);
+		assert_eq!(
+			window.message().contains("settings.ini"),
+			replaces,
+			"{}",
+			window.message()
+		);
 		assert_eq!(fs::read(&late).unwrap().starts_with(b"[sound]"), replaces);
 		for file in ["settings.ini", "scores.bin"] {
 			fs::remove_file(out.path().join(file)).unwrap();
@@ -957,9 +1015,27 @@ fn files_that_exist_can_be_left() {
 	window.harness.run_steps(2);
 	window.click(text::SKIP);
 	window.says(&text::kept(1));
-	assert!(window.message().contains("were copied to"), "{}", window.message());
+	let said = format!("{} {}", text::copied("scores.bin", 1, &to), text::kept(1));
+	assert_eq!(window.message(), said);
 	assert_eq!(fs::read(&mine).unwrap(), b"mine");
 	assert!(to.join("scores.bin").exists());
+	// The row names both files, so it says too which one it is.
+	window.harness.step();
+	let there = |window: &Window, text: &str| window.texts().iter().any(|t| t.trim_end() == text);
+	assert!(there(&window, &said), "{:?}", window.texts());
+
+	// Only a part of a folder is left, so its name is right.
+	let folder = window.dir.path().join("marbles");
+	fs::create_dir(&folder).unwrap();
+	fs::write(folder.join("scores.bin"), "mine").unwrap();
+	fs::write(folder.join("new.bin"), "mine").unwrap();
+	window.harness.state_mut().receive(vec![folder], Some(p("ux0:data")));
+	window.wait_for("The folder marbles exists on the Vita already");
+	window.harness.run_steps(2);
+	window.click(text::SKIP);
+	window.says("marbles was sent. 1 file that exists was not replaced.");
+	window.harness.step();
+	assert!(there(&window, "Done. 1 file that exists was not replaced."));
 }
 
 /// Several transfers have one question. An answer that does not fit one of them does not say that it is done.
@@ -1126,6 +1202,103 @@ fn an_application_stays_until_its_copy_is_whole() {
 	assert!(window.harness.state().questions.is_empty());
 }
 
+/// A copy can begin while the question is open, and fail before the answer.
+#[test]
+fn an_answer_looks_at_the_copies_of_the_application_again() {
+	let mut window = Window::at("playing", "ux0:app");
+	let vpk = window.vpk("DEMO00001", "09.99");
+	for (path, question, yes) in [
+		(
+			"ux0:user/00/savedata/DEMO00001",
+			"DEMO00001 is ended and deleted",
+			text::REMOVE_NOW,
+		),
+		(
+			"ux0:app/DEMO00001",
+			"This can replace its whole folder, ux0:app/DEMO00001.",
+			text::REPLACE_NOW,
+		),
+	] {
+		window.harness.state_mut().open_tab(Tab::Apps);
+		if yes == text::REMOVE_NOW {
+			window.click("Harbour, DEMO00001, version 01.02");
+			window.click(text::REMOVE);
+		} else {
+			window.harness.state_mut().receive(vec![vpk.clone()], None);
+		}
+		window.wait_for(question);
+		window.fail_to_copy(path);
+		window.click(yes);
+		window.says("is not complete");
+		assert!(!window.harness.state().transfers.unfinished());
+		window.harness.state_mut().open_tab(Tab::Transfers);
+		window.harness.run_steps(2);
+		window.click(text::CLEAR);
+	}
+	assert_eq!(window.version("DEMO00001"), "01.02");
+	assert!(!window.vita.lock().commands.join("\n").contains("uninstall"));
+}
+
+#[test]
+fn an_application_is_not_replaced_until_its_copy_is_whole() {
+	let there = Arc::new(AtomicBool::new(false));
+	let connects = there.clone();
+	let mut window = Window::with("playing", |backend, vita| {
+		backend.connect = Box::new(move |_| match connects.load(Ordering::Relaxed) {
+			true => Ok(Box::new(untimed(&vita, |_, _| Ok(())))),
+			false => Err(Error::Disconnected("no console".into())),
+		});
+	});
+	let vpk = window.vpk("DEMO00001", "09.99");
+	// Nobody can see yet that it is installed already, so this one gets a row.
+	window.harness.state_mut().open_tab(Tab::Transfers);
+	window.harness.state_mut().receive(vec![vpk.clone()], None);
+	window.wait_for(text::NOT_CONNECTED);
+	there.store(true, Ordering::Relaxed);
+	window.connected();
+	window.click(text::TRY_AGAIN);
+	window.wait_for("DEMO00001 is installed already");
+	window.fail_to_copy("ux0:app/DEMO00001");
+	window.click(text::REPLACE_NOW);
+	window.says("is not complete");
+
+	window.harness.state_mut().message.text.clear();
+	window.harness.state_mut().receive(vec![vpk.clone()], None);
+	window.says("is not complete");
+	assert!(window.harness.state().questions.is_empty());
+	assert_eq!(window.version("DEMO00001"), "01.02");
+
+	window.harness.run_steps(2);
+	window.click(text::CLEAR);
+	window.harness.state_mut().receive(vec![vpk], None);
+	window.click(text::REPLACE_NOW);
+	window.says("was installed");
+	assert_eq!(window.version("DEMO00001"), "09.99");
+}
+
+/// The dialog for the folder can stay open while the window takes clicks.
+#[test]
+fn nothing_goes_while_the_folder_for_its_copy_is_chosen() {
+	let mut window = Window::at("playing", "ux0:app");
+	window.choose("DEMO00001");
+	window.click(text::COPY_OUT);
+	let Some(Pick::Target(copy)) = window.harness.state_mut().transfers.picked() else {
+		panic!("no dialog");
+	};
+	window.key(Key::Delete);
+	window.says(text::COPY_OPENS);
+	window.harness.state_mut().message.text.clear();
+	window.harness.state_mut().open_tab(Tab::Apps);
+	window.click("Harbour, DEMO00001, version 01.02");
+	window.click(text::REMOVE);
+	window.says(text::COPY_OPENS);
+	assert!(window.harness.state().questions.is_empty());
+	// It closes after the connection is another one.
+	window.tell(Event::About(0, Box::new(Event::Target(copy, None))));
+	window.click(text::REMOVE);
+	window.wait_for("DEMO00001 is ended and deleted");
+}
+
 #[test]
 fn a_question_over_usb_says_what_the_app_cannot_see() {
 	let mut window = Window::with("playing", |backend, vita| {
@@ -1136,6 +1309,18 @@ fn a_question_over_usb_says_what_the_app_cannot_see() {
 	window.key(Key::Delete);
 	window.wait_for("go from the Vita");
 	assert!(window.shows(text::UNTIMED));
+	window.click(text::CANCEL);
+	let file = window.dir.path().join("scores.bin");
+	fs::write(&file, "from here").unwrap();
+	window.tell(Event::Picked(vec![file], Some(p("ux0:data/marbles"))));
+	window.wait_for("Replace scores.bin?");
+	assert!(window.shows(text::UNTIMED));
+	window.click(text::CANCEL);
+	window.harness.state_mut().open_tab(Tab::Transfers);
+	window.harness.run_steps(2);
+	window.click(text::TRY_AGAIN);
+	window.wait_for("scores.bin exists on the Vita already.");
+	assert!(window.harness.state().questions.is_empty() && window.shows(text::UNTIMED));
 }
 
 #[test]

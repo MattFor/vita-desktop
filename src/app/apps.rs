@@ -132,6 +132,14 @@ impl App {
 		}
 	}
 
+	/// Why this application has to stay: a copy of one of its parts is not whole.
+	pub fn uncopied_app(&self, id: &TitleId) -> Option<String> {
+		let folders = ["app", "patch", "addcont", "user/00/savedata"];
+		let parts = folders.map(|folder| VitaPath::parse(&format!("ux0:{folder}/{id}")));
+		self.transfers
+			.uncopied(&parts.into_iter().flatten().collect::<Vec<_>>())
+	}
+
 	fn app_actions(&mut self, ui: &mut Ui, connected: bool) {
 		let selected = self.apps.selected().map(|row| (row.id.clone(), row.name().to_owned()));
 		let one = connected && selected.is_some();
@@ -150,12 +158,7 @@ impl App {
 			} else if quit.clicked() {
 				self.console.send(Job::Quit(id));
 			} else if remove.clicked() {
-				let folders = ["app", "patch", "addcont", "user/00/savedata"];
-				let parts = folders.map(|folder| VitaPath::parse(&format!("ux0:{folder}/{id}")));
-				match self
-					.transfers
-					.uncopied(&parts.into_iter().flatten().collect::<Vec<_>>())
-				{
+				match self.uncopied_app(&id) {
 					Some(why) => self.say(why),
 					None => self.questions.push_back(Question::Remove(id, name)),
 				}

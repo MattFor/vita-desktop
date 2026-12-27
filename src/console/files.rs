@@ -90,10 +90,12 @@ pub struct Found {
 	pub files: Vec<Clash>,
 	/// The folders to transfer that are there and not empty.
 	pub folders: Vec<String>,
-	/// How many files are not there yet; when `came`, how many were transferred.
+	/// How many files are not there yet.
 	pub others: usize,
 	/// The files came while the transfer ran. All others are done.
 	pub came: bool,
+	/// When `came`: the entries of the transfer that are done, or a part of them.
+	pub done: Vec<String>,
 	/// The user agreed already, but to something else.
 	pub again: bool,
 	/// What there is to say about the others when they are done.
@@ -106,6 +108,7 @@ impl Found {
 		self.files.extend(other.files);
 		self.folders.extend(other.folders);
 		self.others += other.others;
+		self.done.extend(other.done);
 		self.again |= other.again;
 		self.more = text::sentences([&self.more, &other.more]);
 	}
@@ -113,6 +116,13 @@ impl Found {
 	/// Whether files are left when the ones that are there stay as they are.
 	pub fn can_skip(&self) -> bool {
 		!self.came && !self.files.is_empty() && self.others > 0
+	}
+
+	/// The console did not tell a time, so only the size shows that a file changed.
+	pub fn untimed(&self) -> bool {
+		self.files
+			.iter()
+			.any(|clash| clash.old.modified.is_none() || clash.new.modified.is_none())
 	}
 }
 
@@ -127,6 +137,8 @@ pub struct Answer {
 	pub skip: bool,
 	/// Only the files to replace are transferred. The others are done.
 	pub only: bool,
+	/// The entries of the transfer that are done, or a part of them.
+	pub done: Vec<String>,
 }
 
 impl Answer {
@@ -136,6 +148,7 @@ impl Answer {
 			folders: found.folders.clone(),
 			skip,
 			only: found.came,
+			done: found.done.clone(),
 		}
 	}
 
@@ -206,7 +219,7 @@ pub fn fetch(
 ) -> Result<Step, vita_formats::Error> {
 	let answer = &download.answer;
 	let (mut plan, mut strange, mut secret) = (Vec::new(), download.strange.clone(), 0);
-	for (from, name) in &download.from {
+	for (top, (from, name)) in download.from.iter().enumerate() {
 		let tree = ops::walk(vita, from)?;
 		strange.extend(tree.skipped);
 		for (path, entry) in tree.entries {
@@ -217,14 +230,14 @@ pub fn fetch(
 			let below = path.as_str().get(from.as_str().len()..).unwrap_or_default().split('/');
 			let below = below.filter(|name| !name.is_empty()).map(ops::local_name);
 			let local = below.fold(download.to.join(name), |folder, name| folder.join(name));
-			plan.push((path, entry, local));
+			plan.push((top, path, entry, local));
 		}
 	}
 	let left_out = text::left_out(secret, &strange);
 	let name = |local: &Path| local.strip_prefix(&download.to).unwrap_or(local).display().to_string();
-	plan.retain(|(_, entry, local)| !answer.only || entry.is_dir || answer.agreed(&name(local)).is_some());
+	plan.retain(|(_, _, entry, local)| !answer.only || entry.is_dir || answer.agreed(&name(local)).is_some());
 	let (mut names, mut found) = (HashSet::new(), Found::default());
-	for (_, entry, local) in &plan {
+	for (_, _, entry, local) in &plan {
 		if !names.insert(local.to_string_lossy().to_lowercase()) {
 			return Err(invalid(text::same_name(local)));
 		}
@@ -246,26 +259,30 @@ pub fn fetch(
 			came: answer.only,
 			again: *answer != Answer::default(),
 			more: if answer.only { left_out } else { String::new() },
+			done: answer.done.clone(),
 			..found
 		}));
 	}
 
-	let all = plan.iter().filter(|(_, entry, _)| !entry.is_dir).count();
+	let all = plan.iter().filter(|(_, _, entry, _)| !entry.is_dir).count();
 	let total = plan
 		.iter()
-		.fold(0, |sum: u64, (_, entry, _)| sum.saturating_add(entry.size));
+		.fold(0, |sum: u64, (_, _, entry, _)| sum.saturating_add(entry.size));
 	let (mut before, mut failed, mut why) = (0_u64, 0, None);
 	let (mut came, mut written, mut kept, mut once) = (Vec::new(), Vec::new(), 0, 0);
-	for (path, entry, local) in &plan {
+	let (mut folders, mut got, mut left) = (HashSet::new(), HashSet::new(), HashSet::new());
+	for (top, path, entry, local) in &plan {
 		if entry.is_dir {
 			match fs::create_dir(local) {
 				Err(_) if local.symlink_metadata().is_ok_and(|meta| meta.is_dir()) => {}
 				// Then each file in it has a name that is too long for this computer too.
 				Err(e) if e.kind() == io::ErrorKind::InvalidFilename => {
 					why.get_or_insert(at(local)(e).to_string());
+					continue;
 				}
 				result => result.map_err(at(local))?,
 			}
+			folders.extend(local.parent());
 			continue;
 		}
 		let mut report = |done| {
@@ -274,22 +291,27 @@ pub fn fetch(
 		};
 		report(0);
 		let name = name(local);
-		let got = match local.symlink_metadata() {
+		let result = match local.symlink_metadata() {
 			Ok(meta) if answer.skip => Ok(Some((&meta).into())),
 			_ => receive(vita, path, local, answer.agreed(&name), &mut report),
 		};
-		match got {
+		match result {
 			Ok(None) => {
 				written.push(local.as_path());
+				folders.extend(local.parent());
+				got.insert(*top);
 				once += usize::from(entry.modified.is_none() && !twice(path, entry.size));
 			}
-			Ok(Some(_)) if answer.skip => kept += 1,
-			// Somebody wrote it meanwhile, and nobody was asked about it.
-			Ok(Some(old)) => came.push(Clash {
-				name,
-				old,
-				new: entry.into(),
-			}),
+			Ok(Some(old)) => {
+				left.insert(*top);
+				if answer.skip {
+					kept += 1;
+				} else {
+					// Somebody wrote it meanwhile, and nobody was asked about it.
+					let new = entry.into();
+					came.push(Clash { name, old, new });
+				}
+			}
 			// Only this file. The others are still worth having.
 			Err(
 				vita_formats::Error::Invalid(first)
@@ -306,28 +328,33 @@ pub fn fetch(
 		}
 		before = before.saturating_add(entry.size);
 	}
-	let folders: HashSet<_> = plan.iter().filter_map(|(_, _, local)| local.parent()).collect();
 	settle(&written, &folders.into_iter().collect::<Vec<_>>())?;
+	let names = download.from.iter().map(|(path, _)| path);
+	let done = names.enumerate().filter(|(top, path)| {
+		let part = got.contains(top) || answer.done.iter().any(|name| name == path.name());
+		!private(path) && (part || !left.contains(top))
+	});
+	let done = done.map(|(_, path)| path.name().to_owned()).collect();
 	let more = text::sentences([&text::kept(kept), &left_out, &text::read_once(once)]);
 	Ok(match why {
 		Some(why) => {
 			let failed = text::partly_copied(failed + came.len(), all, &text::short(&why));
 			Step::Failed(text::sentences([&failed, &more]))
 		}
-		None => over(came, written.len(), more),
+		None => over(came, done, more),
 	})
 }
 
-/// How a transfer ends that did all `others`: with a question about the files that came while it ran, or without one.
-pub fn over(mut came: Vec<Clash>, others: usize, more: String) -> Step {
+/// How a transfer ends: with a question about the files that came while it ran, or without one.
+pub fn over(mut came: Vec<Clash>, done: Vec<String>, more: String) -> Step {
 	if came.is_empty() {
-		return Step::Done(more);
+		return Step::Done(done, more);
 	}
 	came.sort_by(|a, b| a.name.cmp(&b.name));
 	Step::Exists(Found {
 		files: came,
-		others,
 		came: true,
+		done,
 		more,
 		..Found::default()
 	})
@@ -339,11 +366,11 @@ fn is_empty(folder: &Path) -> bool {
 
 /// Wait until these files are on the disk, with their names in these folders. Before that a power cut can take them.
 fn settle(files: &[&Path], folders: &[&Path]) -> Result<(), vita_formats::Error> {
-	let sync = |paths: &[&Path], open: fn(&Path) -> io::Result<File>| {
+	let sync = |paths: &[&Path], each: fn(&Path) -> io::Result<()>| {
 		let next = AtomicUsize::new(0);
 		let some = || {
 			while let Some(path) = paths.get(next.fetch_add(1, Ordering::Relaxed)) {
-				open(path).and_then(|file| file.sync_all()).map_err(at(path))?;
+				each(path).map_err(at(path))?;
 			}
 			Ok::<_, vita_formats::Error>(())
 		};
@@ -356,10 +383,21 @@ fn settle(files: &[&Path], folders: &[&Path]) -> Result<(), vita_formats::Error>
 		})
 	};
 	// Windows does this only for a file that is open for writing.
-	sync(files, |file| OpenOptions::new().write(true).open(file))?;
-	// Not every system can do it for a folder.
-	let _ = sync(folders, |folder| File::open(folder));
-	Ok(())
+	sync(files, |file| OpenOptions::new().write(true).open(file)?.sync_all())?;
+	sync(folders, |folder| {
+		match File::open(folder).and_then(|folder| folder.sync_all()) {
+			// Not every system can do it for a folder, and Windows does not even open one.
+			Err(e)
+				if matches!(
+					e.kind(),
+					io::ErrorKind::Unsupported | io::ErrorKind::InvalidInput | io::ErrorKind::PermissionDenied
+				) =>
+			{
+				Ok(())
+			}
+			result => result,
+		}
+	})
 }
 
 /// Copy one file under a temporary name beside `to`, and rename it when it is whole. When another file is there than the
@@ -503,7 +541,7 @@ pub fn delete(
 		trees.push(tree.entries);
 	}
 	if trees.is_empty() {
-		return Ok(Step::Done(text::GONE_ALREADY.to_owned()));
+		return Ok(Step::Done(Vec::new(), text::GONE_ALREADY.to_owned()));
 	}
 	if now != removal.tally {
 		return Ok(Step::Recount(now));
@@ -533,7 +571,7 @@ pub fn delete(
 		gone.push(top);
 	}
 	progress(removal.paths[0].as_str(), Progress { done, total });
-	Ok(Step::Done(String::new()))
+	Ok(Step::Done(Vec::new(), String::new()))
 }
 
 /// Entries that are being counted, one request at a time, so that input goes on.

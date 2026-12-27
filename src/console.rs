@@ -121,8 +121,9 @@ pub struct Upload {
 pub enum Step {
 	/// It runs: the file, and the bytes of everything.
 	Runs(String, Progress),
-	/// It is done; the text says more, if there is more to say.
-	Done(String),
+	/// It is done. A transfer of files names its entries that are on the other side now, or a part of them. The text says
+	/// more, if there is more to say.
+	Done(Vec<String>, String),
 	/// This is there already, and the user has to decide about it. Nothing of it was replaced.
 	Exists(Found),
 	/// The files to delete are others than those that the user saw. Nothing was deleted.
@@ -903,7 +904,7 @@ impl Worker {
 						{
 							Ok(Step::Failed(text::MAY_INSTALL.to_owned()))
 						}
-						result => result.map(|_| Step::Done(String::new())),
+						result => result.map(|_| Step::Done(Vec::new(), String::new())),
 					}
 				});
 				(self.report)(Report::Step(id, step));
@@ -1046,7 +1047,7 @@ impl Worker {
 			Err(vita_formats::Error::Vita(e)) => Step::Failed(text::error(&e)),
 			Err(e) => Step::Failed(text::sentence(&text::short(&e.to_string()))),
 		};
-		if !matches!(step, Step::Done(_)) {
+		if !matches!(step, Step::Done(..)) {
 			self.check();
 		}
 		if self.vita.is_some() {
@@ -1167,7 +1168,10 @@ fn send(
 	let mut watched = Watched::new(vita, Some(upload));
 	let skipped = ops::upload_tree(&mut watched, &upload.from, &to, WriteOptions::default(), progress)?;
 	let more = text::sentences([&text::kept(watched.kept), &text::skipped(&skipped)]);
-	Ok(files::over(watched.came, watched.sent, more))
+	let left = watched.kept > 0 || !watched.came.is_empty();
+	let done = watched.sent > 0 || !left || !answer.done.is_empty();
+	let done = done.then(|| name.to_owned()).into_iter().collect();
+	Ok(files::over(watched.came, done, more))
 }
 
 /// The path of a file below the folder that an upload goes to.

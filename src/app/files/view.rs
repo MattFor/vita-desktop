@@ -8,6 +8,7 @@ use eframe::egui::{
 	Margin, Modifiers, Panel, PointerButton, Popup, PopupAnchor, PopupKind, Pos2, Rect, Response, RichText, Role,
 	ScrollArea, Sense, Stroke, StrokeKind, Style, TextStyle, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2,
 };
+use jiff::tz::TimeZone;
 use vita_link::VitaPath;
 
 use super::super::kit::{self, GUTTER, Glyph, Mark, PathClick, Thumb};
@@ -567,8 +568,9 @@ impl App {
 			};
 		};
 		let width = ui.available_width();
-		let path = VitaPath::parse(typed.text.trim().trim_end_matches('/'));
-		let field = kit::field(ui, &mut typed.text, width, "", path.is_err());
+		let path = |text: &str| VitaPath::parse(text.trim().trim_end_matches('/'));
+		let bad = path(&typed.text).is_err();
+		let field = kit::field(ui, &mut typed.text, width, "", bad);
 		call(ui, &field, text::TYPE_PATH);
 		if !typed.open {
 			typed.open = true;
@@ -580,13 +582,16 @@ impl App {
 		}
 		if !ui.input(|i| i.key_pressed(Key::Enter)) {
 			self.files.typed = None;
+			ui.ctx().request_repaint();
 			return None;
 		}
-		match path {
+		// Letters can come in the same pass as Enter.
+		match path(&typed.text) {
 			Ok(path) => Some(Do::Go(path)),
 			Err(e) => {
 				typed.open = false;
 				self.say(text::bad_folder(&e.to_string()));
+				self.message.typed = true;
 				None
 			}
 		}
@@ -893,6 +898,7 @@ impl App {
 			}
 			Some(false) => {
 				self.files.rename = None;
+				ui.ctx().request_repaint();
 				if ui.input(|i| i.key_pressed(Key::Escape)) {
 					self.files.focus = true;
 				}
@@ -1208,7 +1214,8 @@ fn draw(ui: &Ui, apps: &Apps, item: &Item, columns: &Columns, renames: bool) {
 		kit::write(ui, place, left, text::kind(item.kind), kit::body(ui), board.silk_dim);
 	}
 	if let (Some(place), Some(time)) = (columns.changed, item.modified) {
-		kit::write(ui, place, left, &text::date(time), kit::body(ui), board.silk_dim);
+		let date = text::date(time, &TimeZone::system());
+		kit::write(ui, place, left, &date, kit::body(ui), board.silk_dim);
 	}
 }
 
@@ -1295,7 +1302,7 @@ fn preview_of(ui: &mut Ui, files: &mut Files, apps: &Apps, item: &Item) -> Optio
 		fact(ui, text::SIZE, &text::bytes(item.size));
 	}
 	if let Some(time) = item.modified {
-		fact(ui, text::CHANGED, &text::date(time));
+		fact(ui, text::CHANGED, &text::date(time, &TimeZone::system()));
 	}
 	for (name, value) in seen.into_iter().flat_map(|seen| &seen.look.facts) {
 		fact(ui, name, value);

@@ -228,8 +228,9 @@ impl Bench {
 	}
 }
 
-fn done() -> Step {
-	Step::Done(String::new())
+fn done(name: &str) -> Step {
+	let names = Some(name.to_owned()).filter(|name| !name.is_empty());
+	Step::Done(names.into_iter().collect(), String::new())
 }
 
 /// `vshIoMount`, as `vita-formats` knows it.
@@ -267,7 +268,7 @@ fn asks_before_it_replaces_a_file() {
 	let file = dir.path().join("notes.txt");
 	let on_vita = "ux0:data/from_pc/notes.txt";
 	fs::write(&file, "one").unwrap();
-	assert_eq!(bench.send(upload(&file)), done());
+	assert_eq!(bench.send(upload(&file)), done("notes.txt"));
 	fs::write(&file, "two").unwrap();
 	let read = || bench.vita.lock().read(on_vita).unwrap().to_vec();
 	let mut replace = upload(&file);
@@ -284,7 +285,7 @@ fn asks_before_it_replaces_a_file() {
 	assert_eq!((found.again, found.files[0].old.size), (true, 15));
 	assert_eq!(read(), b"an hour of play");
 	replace.answer = Answer::new(&found, false);
-	assert_eq!(bench.send(replace), done());
+	assert_eq!(bench.send(replace), done("notes.txt"));
 	assert_eq!(read(), b"two");
 	let missing = bench.send(upload(&dir.path().join("none")));
 	assert!(
@@ -344,12 +345,12 @@ fn an_unsafe_program_is_sent_only_after_a_question() {
 		accepted: true,
 		..upload(&plugin)
 	};
-	assert_eq!(bench.send(accepted), done());
+	assert_eq!(bench.send(accepted), done("plugin.suprx"));
 	assert!(bench.has("ux0:data/from_pc/plugin.suprx"));
 	// An ordinary program raises no question.
 	let plain = dir.path().join("plain.suprx");
 	fs::write(&plain, demo::module("SceLibKernel", 1)).unwrap();
-	assert_eq!(bench.send(upload(&plain)), done());
+	assert_eq!(bench.send(upload(&plain)), done("plain.suprx"));
 }
 
 #[test]
@@ -371,7 +372,7 @@ fn a_transfer_shows_progress_and_can_be_cancelled() {
 	assert_eq!(bench.end(), Step::Cancelled);
 	assert!(!bench.has("ux0:data/from_pc/big/b"));
 	// The next job is not cancelled with it.
-	assert_eq!(bench.send(upload(&folder.join("a"))), done());
+	assert_eq!(bench.send(upload(&folder.join("a"))), done("a"));
 }
 
 #[test]
@@ -393,7 +394,7 @@ fn buttons_are_let_go_for_a_transfer_and_at_the_end() {
 	let dir = tempfile::tempdir().unwrap();
 	let file = dir.path().join("f");
 	fs::write(&file, "x").unwrap();
-	assert_eq!(bench.send(upload(&file)), done());
+	assert_eq!(bench.send(upload(&file)), done("f"));
 	assert_eq!(bench.answer(Job::Dark(true)), text::PANEL_DARK);
 	let vita = bench.vita.clone();
 	drop(bench);
@@ -620,7 +621,7 @@ fn inspects_a_package_and_installs_it() {
 	let seen = inspect(&first);
 	assert_eq!((seen.name.as_str(), seen.id.as_str()), ("A Game", "GAME00001"));
 	assert_eq!((seen.installed.as_deref(), seen.level()), (None, None), "{seen:?}");
-	assert_eq!(bench.install(seen), done());
+	assert_eq!(bench.install(seen), done(""));
 	assert!(bench.has("ux0:app/GAME00001/eboot.bin"));
 	let second = package(dir.path(), "GAME00001", "01.10", &plain);
 	assert_eq!(inspect(&second).installed.as_deref(), Some("01.00"));
@@ -675,7 +676,7 @@ fn installs_only_what_the_user_saw() {
 		panic!("it was installed")
 	};
 	assert_eq!((now.version.as_str(), now.level()), ("00.02", Some(Level::Warning)));
-	assert_eq!(bench.install(*now), done());
+	assert_eq!(bench.install(*now), done(""));
 	assert_eq!(version(&bench), "00.02");
 }
 
@@ -724,13 +725,13 @@ fn a_package_is_checked_under_any_name_and_in_a_folder() {
 		accepted: true,
 		..upload(&zip)
 	};
-	assert_eq!(bench.send(accepted), done());
+	assert_eq!(bench.send(accepted), done("game.zip"));
 	// An ordinary archive raises no question.
 	let plain = dir.path().join("pictures.zip");
 	let mut archive = rawzip::ZipArchiveWriter::new(File::create(&plain).unwrap());
 	archive.new_dir("empty/").create().unwrap();
 	archive.finish().unwrap();
-	assert_eq!(bench.send(upload(&plain)), done());
+	assert_eq!(bench.send(upload(&plain)), done("pictures.zip"));
 }
 
 #[test]
@@ -742,7 +743,7 @@ fn counts_every_file_that_an_upload_would_replace() {
 	for name in ["b.bin", "a.bin", "deep/c.bin"] {
 		fs::write(folder.join(name), "one").unwrap();
 	}
-	assert_eq!(bench.send(upload(&folder)), done());
+	assert_eq!(bench.send(upload(&folder)), done("saves"));
 	fs::write(folder.join("new.bin"), "two").unwrap();
 	let found = asks(bench.send(upload(&folder)));
 	assert_eq!(names(&found), ["saves/a.bin", "saves/b.bin", "saves/deep/c.bin"]);
@@ -756,7 +757,7 @@ fn counts_every_file_that_an_upload_would_replace() {
 	two.answer = Answer::new(&found, false);
 	two.answer.replace.truncate(2);
 	assert_eq!(names(&asks(bench.send(two))), names(&found));
-	assert_eq!(bench.send_over(upload(&folder), false), done());
+	assert_eq!(bench.send_over(upload(&folder), false), done("saves"));
 	assert!(bench.has("ux0:data/from_pc/saves/new.bin"));
 }
 
@@ -767,10 +768,13 @@ fn skip_sends_the_files_that_are_not_there() {
 	let folder = dir.path().join("saves");
 	fs::create_dir(&folder).unwrap();
 	fs::write(folder.join("a.bin"), "one").unwrap();
-	assert_eq!(bench.send(upload(&folder)), done());
+	assert_eq!(bench.send(upload(&folder)), done("saves"));
 	fs::write(folder.join("a.bin"), "two").unwrap();
 	fs::write(folder.join("new.bin"), "two").unwrap();
-	assert_eq!(bench.send_over(upload(&folder), true), Step::Done(text::kept(1)));
+	assert_eq!(
+		bench.send_over(upload(&folder), true),
+		Step::Done(vec!["saves".into()], text::kept(1))
+	);
 	let read = |name: &str| {
 		bench
 			.vita
@@ -794,13 +798,13 @@ fn asks_before_it_adds_to_a_folder_of_the_console() {
 		bench.vita.lock().mkdir(folder).unwrap();
 	}
 	// An empty one is nobody's.
-	assert_eq!(bench.send(upload(&folder)), done());
+	assert_eq!(bench.send(upload(&folder)), done("saves"));
 	bench.vita.lock().remove(&format!("{path}/deep/new.bin")).unwrap();
 	bench.write(&format!("{path}/last year"), b"old");
 	let found = asks(bench.send(upload(&folder)));
 	assert_eq!((found.folders.as_slice(), found.others), (&["saves".to_owned()][..], 1));
 	assert!(found.files.is_empty() && !bench.has(&format!("{path}/deep/new.bin")));
-	assert_eq!(bench.send_over(upload(&folder), false), done());
+	assert_eq!(bench.send_over(upload(&folder), false), done("saves"));
 	assert!(bench.has(&format!("{path}/deep/new.bin")) && bench.has(&format!("{path}/last year")));
 }
 
@@ -909,7 +913,7 @@ fn names_the_leftover_of_a_change_of_capitals_and_keeps_an_older_one() {
 	bench.vita.lock().mkdir("ux0:data/from_pc").unwrap();
 	bench.write("ux0:data/from_pc/a.txt", b"now");
 	bench.write("ux0:data/from_pc/a.txt.vita-old", b"the only good one");
-	assert_eq!(bench.send_over(upload(&file), false), done());
+	assert_eq!(bench.send_over(upload(&file), false), done("a.txt"));
 	let kept = bench
 		.vita
 		.lock()
@@ -1408,7 +1412,7 @@ fn work_for_a_console_that_went_away_is_not_done_on_the_next_one() {
 	}
 	// What the user asks for now is about this one.
 	bench.console.send(Job::Delete(1, removal, flag()));
-	assert!(matches!(bench.end(), Step::Done(_) | Step::Recount(_)));
+	assert!(matches!(bench.end(), Step::Done(..) | Step::Recount(_)));
 }
 
 #[test]
@@ -1448,6 +1452,7 @@ fn an_upload_replaces_only_the_files_that_the_user_agreed_to() {
 	let found = asks(bench.send(agreed.clone()));
 	let came: Vec<_> = found.files.iter().map(|clash| clash.name.as_str()).collect();
 	assert!(found.came && !came.is_empty() && came.is_sorted() && !came.contains(&"tree/a.txt"));
+	assert_eq!(found.done, ["tree"]);
 	assert!(
 		found
 			.files
@@ -1469,8 +1474,9 @@ fn an_upload_replaces_only_the_files_that_the_user_agreed_to() {
 	agreed.answer = Answer::new(&found, false);
 	let again = asks(bench.send(agreed.clone()));
 	assert!(again.came && again.files.len() == 1 && again.files[0].name == came[0]);
+	assert_eq!(again.done, ["tree"]);
 	agreed.answer = Answer::new(&again, false);
-	assert_eq!(bench.send(agreed), done());
+	assert_eq!(bench.send(agreed), done("tree"));
 	assert_eq!(names.map(|name| read(&target(name))), [&b"played"[..], b"new", b"new"]);
 }
 
@@ -1490,8 +1496,8 @@ fn a_folder_that_is_gone_is_not_created_again() {
 		"{step:?}"
 	);
 	assert!(!bench.has("ux0:data/from_pc"));
-	assert_eq!(bench.send(upload(&file)), done());
-	assert_eq!(bench.send_over(open, false), done());
+	assert_eq!(bench.send(upload(&file)), done("a.bin"));
+	assert_eq!(bench.send_over(open, false), done("a.bin"));
 }
 
 #[test]
@@ -1578,7 +1584,7 @@ fn copies_from_the_console_and_can_be_cancelled() {
 	assert_eq!(bench.end(), Step::Cancelled);
 	assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
 	bench.console.send(Job::Fetch(1, download, flag()));
-	assert_eq!(bench.end(), Step::Done(text::read_once(1)));
+	assert_eq!(bench.end(), Step::Done(vec!["big".into()], text::read_once(1)));
 	assert_eq!(fs::metadata(dir.path().join("big")).unwrap().len(), 20 << 20);
 }
 
@@ -1600,7 +1606,7 @@ fn counts_then_deletes() {
 		},
 		flag(),
 	));
-	assert_eq!(bench.end(), done());
+	assert_eq!(bench.end(), done(""));
 	assert!(!bench.has("ux0:data/one"));
 	assert!(bench.counted(bench.console.count(paths)).is_err());
 }

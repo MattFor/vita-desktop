@@ -484,7 +484,8 @@ pub fn replaces(id: &str, installed: &str, version: &str) -> String {
 		}
 	};
 	format!(
-		"{id} is installed already, version {}. This package, version {}, replaces it. If it runs, it is ended first.",
+		"{id} is installed already, version {}. This package, version {}, replaces it. If it runs, it is ended first. This \
+		 can replace its whole folder, ux0:app/{id}. To keep files that were added there, copy them first.",
 		known(installed),
 		known(version),
 	)
@@ -514,7 +515,7 @@ pub const CLEAR: &str = "Clear finished";
 pub const DROP_HERE: &str = "Drop files or folders on this window to send them. A .vpk file is installed.";
 pub const NOTHING_SENT: &str = "No files are on their way.";
 pub const WAITS: &str = "Waits";
-pub const DONE: &str = "Done";
+pub const DONE: &str = "Done.";
 pub const CANCELLED: &str = "Cancelled.";
 pub const CANCELLED_FILES: &str = "Cancelled. Files that were complete stay on the Vita.";
 pub const CANCELLED_COPY: &str = "Cancelled. Files that were complete stay on this computer.";
@@ -546,7 +547,8 @@ pub fn exists(found: &Found, here: bool) -> String {
 				number(files)
 			),
 		};
-		return sentences([again, &came, when(others > 0, "All others are done."), &found.more]);
+		let done = when(!found.done.is_empty(), "All others are done.");
+		return sentences([again, &came, done, &found.more]);
 	}
 	let place = if here { "on this computer" } else { "on the Vita" };
 	let folder = found.folders.first().map(|folder| short(&name(folder)));
@@ -593,15 +595,14 @@ pub fn sides(here: bool) -> [&'static str; 2] {
 	}
 }
 
-/// The size of a file, and when it was changed: by the clock of this computer, or by the one of the console.
-pub fn stamp(stamp: &Stamp, here: bool) -> String {
-	let zone = if here { TimeZone::system() } else { TimeZone::UTC };
+/// The size of a file, and when it was changed.
+pub fn stamp(stamp: &Stamp, zone: &TimeZone) -> String {
 	let size = match usize::try_from(stamp.size) {
 		Ok(size @ 0..10_000) => plural(size, "byte", "bytes"),
 		_ => bytes(stamp.size),
 	};
 	match stamp.modified {
-		Some(time) => format!("{size}, {}", time.to_zoned_datetime(zone).strftime(DATE)),
+		Some(time) => format!("{size}, {}", date(time.as_second(), zone)),
 		None => size,
 	}
 }
@@ -663,6 +664,9 @@ pub fn unsafe_programs(name: &str) -> String {
 pub fn not_installed_yet(name: &str) -> String {
 	format!("{name} was not installed yet. It waits for an answer.")
 }
+
+pub const NONE_SENT: &str = "Nothing was sent.";
+pub const NONE_COPIED: &str = "Nothing was copied.";
 
 pub fn sent(name: &str) -> String {
 	format!("{name} was sent.")
@@ -956,17 +960,20 @@ pub const ADD_NOW: &str = "Add";
 pub const SKIP_HINT: &str = "Leaves the files that exist and transfers all others.";
 
 /// Deleting has to wait for a copy with this name.
+pub const COPY_OPENS: &str = "Nothing was changed, because a dialog still asks for the folder of a copy. Choose a folder there, \
+	or close it.";
+
 pub fn copy_runs(name: &str) -> String {
-	format!("Nothing was deleted, because the copy of {name} to this computer is not done yet. Wait for it first.")
+	format!("Nothing was changed, because the copy of {name} to this computer is not done yet. Wait for it first.")
 }
 
 pub fn copy_asks(name: &str) -> String {
-	format!("Nothing was deleted, because the copy of {name} waits for an answer on the Transfers tab.")
+	format!("Nothing was changed, because the copy of {name} waits for an answer on the Transfers tab.")
 }
 
 pub fn copy_failed(name: &str) -> String {
 	format!(
-		"Nothing was deleted, because the last copy of {name} to this computer is not complete. Copy it again, or click \
+		"Nothing was changed, because the last copy of {name} to this computer is not complete. Copy it again, or click \
 		 {CLEAR} on the Transfers tab."
 	)
 }
@@ -1000,14 +1007,16 @@ pub fn closed(folder: &str) -> String {
 	format!("The app puts nothing into {folder}: it belongs to the system of the Vita.")
 }
 
-/// The day and the time that the console wrote, by its own clock.
-pub fn date(seconds: i64) -> String {
+/// The day and the time in this zone. The console tells its times in UTC.
+pub fn date(seconds: i64, zone: &TimeZone) -> String {
 	jiff::Timestamp::from_second(seconds)
-		.map(|time| time.strftime(DATE).to_string())
+		.map(|time| {
+			time.to_zoned_datetime(zone.clone())
+				.strftime("%Y-%m-%d %H:%M")
+				.to_string()
+		})
 		.unwrap_or_default()
 }
-
-const DATE: &str = "%Y-%m-%d %H:%M";
 
 /// A number with a space between its thousands.
 pub fn number(count: usize) -> String {
@@ -1226,6 +1235,16 @@ pub fn button(button: Button) -> &'static str {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	/// The console tells UTC, and a file of this computer beside it has the same zone.
+	#[test]
+	fn times_are_in_the_zone_of_this_computer() {
+		let zone = TimeZone::fixed(jiff::tz::offset(1));
+		let seconds = 1_798_330_860;
+		assert_eq!(date(seconds, &zone), "2026-12-27 01:21");
+		let modified = jiff::Timestamp::from_second(seconds).ok();
+		assert_eq!(stamp(&Stamp { size: 9, modified }, &zone), "9 bytes, 2026-12-27 01:21");
+	}
 
 	#[test]
 	fn the_state_line() {
