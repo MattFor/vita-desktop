@@ -65,7 +65,7 @@ The keys count by their place on a US keyboard, so they are in the same places o
 | Vita                | Keys                              |
 |---------------------|-----------------------------------|
 | Directional buttons | arrow keys, or W, A, S, D         |
-| Cross               | X                                 |
+| Cross               | X, or the space bar               |
 | Circle              | C                                 |
 | Square              | Z                                 |
 | Triangle            | V                                 |

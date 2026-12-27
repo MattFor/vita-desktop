@@ -14,7 +14,7 @@ use vita_link::command::{Button, Input, Panel, Side};
 pub const HOLD: Duration = Duration::from_millis(35);
 
 /// The keys of the buttons, by their place on a US keyboard.
-pub const BUTTONS: [(Key, Button); 21] = [
+pub const BUTTONS: [(Key, Button); 22] = [
 	(Key::ArrowUp, Button::Up),
 	(Key::ArrowDown, Button::Down),
 	(Key::ArrowLeft, Button::Left),
@@ -24,6 +24,7 @@ pub const BUTTONS: [(Key, Button); 21] = [
 	(Key::A, Button::Left),
 	(Key::D, Button::Right),
 	(Key::X, Button::Cross),
+	(Key::Space, Button::Cross),
 	(Key::C, Button::Circle),
 	(Key::Z, Button::Square),
 	(Key::V, Button::Triangle),
