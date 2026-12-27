@@ -15,6 +15,8 @@ the drawing of the picture.
 - Photos as PNG files, and recordings with sound as MP4 files, which need ffmpeg.
 - Keyboard, mouse and gamepad as the buttons, the sticks and the touch panels of the console.
 - Other keys for the buttons and the sticks, under Keys in Set-up.
+- FPS mode: the mouse turns the view and shoots, for games in the first person. F4 starts and ends it. It has keys, a
+  sensitivity and a dead zone of its own, under Keys in Set-up.
 - A list of the installed applications, to start, end and remove them.
 - Installation of VPK packages. A package that can brick the console is refused.
 - A file explorer for the console, as a list or as tiles with small pictures. It has a preview, a filter, and places such

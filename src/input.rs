@@ -1,17 +1,19 @@
 //! Keys, mouse and pads as one state of the console's inputs. Only what changes is sent.
 
 pub mod keys;
+pub mod mouse;
 pub mod pads;
 
 use std::collections::{HashMap, VecDeque};
-use std::sync::{Mutex, PoisonError};
-use std::time::Duration;
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 
-use eframe::egui::{Event, Key, PointerButton, Pos2, Rect};
+use eframe::egui::{Event, PointerButton, Pos2, Rect, Vec2};
 use vita_link::Command;
 use vita_link::command::{Button, Input, Panel, Side};
 
-use keys::{Act, Keys};
+use keys::{Act, Keys, Press};
+use mouse::{Feel, Turn};
 
 /// An input that is let go at once is held for this long, so that a game sees it in at least one of its pictures.
 pub const HOLD: Duration = Duration::from_millis(35);
@@ -81,7 +83,7 @@ fn changes(old: Held, new: Held) -> impl Iterator<Item = Command> {
 pub struct Board {
 	held: Held,
 	/// Whether a key is down, for each that was pressed or let go since the picture has the focus.
-	keys: HashMap<Key, bool>,
+	keys: HashMap<Press, bool>,
 }
 
 impl Board {
@@ -96,7 +98,7 @@ impl Board {
 				repeat,
 				modifiers,
 			} => {
-				let key = physical_key.unwrap_or(*key);
+				let key = Press::Key(physical_key.unwrap_or(*key));
 				// The press that it repeats may have been for something else, such as a question. After the key was let go
 				// it is a new one: egui goes by the sign, which Shift changes.
 				if *repeat && self.keys.get(&key) != Some(&false) {
@@ -108,6 +110,11 @@ impl Board {
 				}
 				keys.act(key)?;
 				self.keys.insert(key, *pressed);
+				self.hold(keys);
+			}
+			Event::PointerButton { button, pressed, .. } if keys.fps => {
+				keys.act(Press::Mouse(*button))?;
+				self.keys.insert(Press::Mouse(*button), *pressed);
 				self.hold(keys);
 			}
 			Event::PointerButton {
@@ -177,6 +184,8 @@ pub struct Controls {
 struct State {
 	board: Held,
 	pads: Held,
+	/// The mouse as the right stick, until it ends.
+	turn: Option<Turn>,
 	/// Keys and mouse count while the picture has the focus, pads while the window has it and shows the picture.
 	picture: bool,
 	window: bool,
@@ -185,6 +194,28 @@ struct State {
 	/// What the console holds once the queue is sent.
 	sent: Held,
 	queue: VecDeque<Command>,
+}
+
+impl State {
+	/// Queue what has to change on the console.
+	fn settle(&mut self) {
+		let mut held = Held::default();
+		if self.open && self.picture {
+			held = self.board;
+			if let Some(turn) = &self.turn {
+				held.sticks[1] = Some(turn.stick());
+			}
+		} else {
+			self.turn = None;
+		}
+		if self.open && self.window {
+			held = held.and(self.pads);
+		}
+		for command in changes(self.sent, held) {
+			push(&mut self.queue, command);
+		}
+		self.sent = held;
+	}
 }
 
 impl Controls {
@@ -196,29 +227,32 @@ impl Controls {
 		}
 	}
 
-	fn update<R>(&self, change: impl FnOnce(&mut State) -> R) -> R {
-		let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-		let result = change(&mut state);
-		let mut held = Held::default();
-		if state.open && state.picture {
-			held = state.board;
-		}
-		if state.open && state.window {
-			held = held.and(state.pads);
-		}
-		for command in changes(state.sent, held) {
-			push(&mut state.queue, command);
-		}
-		state.sent = held;
+	fn state(&self) -> MutexGuard<'_, State> {
+		self.state.lock().unwrap_or_else(PoisonError::into_inner)
+	}
+
+	fn update(&self, change: impl FnOnce(&mut State)) {
+		let mut state = self.state();
+		change(&mut state);
+		state.settle();
 		if !state.queue.is_empty() {
 			(self.wake)();
 		}
-		result
 	}
 
 	/// What keyboard and mouse hold now.
 	pub fn board(&self, held: Held) {
 		self.update(|s| s.board = held);
+	}
+
+	/// The mouse went on by so many counts, and is the right stick.
+	pub fn turn(&self, counts: Vec2, feel: Feel, now: Instant) {
+		self.update(|s| s.turn = Turn::new(s.turn, counts, feel, now));
+	}
+
+	/// When the stick has to be let go, if the mouse holds it. The window can be too slow for that.
+	pub fn turns_until(&self) -> Option<Instant> {
+		self.state().turn.map(|turn| turn.end)
 	}
 
 	/// What the pads hold now.
@@ -231,7 +265,7 @@ impl Controls {
 		self.update(|s| {
 			(s.picture, s.window) = (picture, window);
 			if !picture {
-				s.board = Held::default();
+				(s.board, s.turn) = (Held::default(), None);
 			}
 		});
 	}
@@ -259,35 +293,33 @@ impl Controls {
 
 	/// What to send now, in order. An input is not let go in the same go in which it is pressed: when something is
 	/// [left](Controls::waiting), wait for [`HOLD`] first.
-	pub fn take(&self) -> Vec<Command> {
-		self.update(|s| {
-			let mut now = Vec::new();
-			while let Some(next) = s.queue.pop_front() {
-				let too_soon = matches!(&next, Command::Release(input)
-					if now.iter().any(|c| matches!(c, Command::Press(i) if same(i, input))));
-				if too_soon {
-					s.queue.push_front(next);
-					break;
-				}
-				now.push(next);
+	pub fn take(&self, now: Instant) -> Vec<Command> {
+		let mut state = self.state();
+		if state.turn.is_some_and(|turn| turn.end <= now) {
+			state.turn = None;
+			state.settle();
+		}
+		let mut all = Vec::new();
+		while let Some(next) = state.queue.pop_front() {
+			let too_soon = matches!(&next, Command::Release(input)
+				if all.iter().any(|c| matches!(c, Command::Press(i) if same(i, input))));
+			if too_soon {
+				state.queue.push_front(next);
+				break;
 			}
-			now
-		})
+			all.push(next);
+		}
+		all
 	}
 
 	/// Whether anything is held down on the console.
 	pub fn holds(&self) -> bool {
-		self.state.lock().unwrap_or_else(PoisonError::into_inner).sent != Held::default()
+		self.state().sent != Held::default()
 	}
 
 	/// Whether something is still to be sent.
 	pub fn waiting(&self) -> bool {
-		!self
-			.state
-			.lock()
-			.unwrap_or_else(PoisonError::into_inner)
-			.queue
-			.is_empty()
+		!self.state().queue.is_empty()
 	}
 }
 
@@ -301,17 +333,24 @@ fn same(a: &Input, b: &Input) -> bool {
 	}
 }
 
-/// Queue a command. While the console is slow, of the places of a stick or finger only the first and the newest stay.
+/// Queue a command. While the console is slow, of the places of a finger only the first and the newest stay, and of those
+/// of a stick only the newest, with the end of it.
 fn push(queue: &mut VecDeque<Command>, command: Command) {
-	if let Command::Press(input @ (Input::Stick(..) | Input::Touch(..))) = &command {
-		let mut places = queue
-			.iter_mut()
-			.rev()
-			.filter(|c| matches!(c, Command::Press(i) | Command::Release(i) if same(i, input)));
-		if let (Some(newest @ Command::Press(_)), Some(Command::Press(_))) = (places.next(), places.next()) {
-			*newest = command;
-			return;
+	match &command {
+		Command::Press(input @ Input::Touch(..)) => {
+			let mut places = queue
+				.iter_mut()
+				.rev()
+				.filter(|c| matches!(c, Command::Press(i) | Command::Release(i) if same(i, input)));
+			if let (Some(newest @ Command::Press(_)), Some(Command::Press(_))) = (places.next(), places.next()) {
+				*newest = command;
+				return;
+			}
 		}
+		Command::Press(input @ Input::Stick(..)) => {
+			queue.retain(|c| !matches!(c, Command::Press(i) | Command::Release(i) if same(i, input)));
+		}
+		_ => {}
 	}
 	queue.push_back(command);
 }
@@ -321,7 +360,7 @@ mod tests {
 	use std::sync::Arc;
 	use std::sync::atomic::{AtomicU32, Ordering};
 
-	use eframe::egui::{Modifiers, pos2, vec2};
+	use eframe::egui::{Key, Modifiers, pos2, vec2};
 
 	use super::*;
 
@@ -355,7 +394,7 @@ mod tests {
 	}
 
 	fn sent(controls: &Controls) -> String {
-		let texts: Vec<_> = controls.take().iter().map(ToString::to_string).collect();
+		let texts: Vec<_> = controls.take(Instant::now()).iter().map(ToString::to_string).collect();
 		texts.join("; ")
 	}
 
@@ -433,9 +472,9 @@ mod tests {
 					.collect::<Vec<_>>()
 			})
 		};
-		keys.set(Act::Button(Button::Circle), 1, Key::X);
+		keys.set(Act::Button(Button::Circle), 1, Press::Key(Key::X));
 		assert_eq!(now(&keys, Key::X, true).unwrap(), ["press circle"]);
-		keys.set(Act::Stick(0, 0), 0, Key::X);
+		keys.set(Act::Stick(0, 0), 0, Press::Key(Key::X));
 		assert_eq!(
 			now(&keys, Key::C, true).unwrap(),
 			["press circle", "press left-stick 128 0"]
@@ -490,6 +529,106 @@ mod tests {
 			touch_at(pos2(5.0, 5.0), Rect::from_min_size(pos2(5.0, 5.0), vec2(0.0, 0.0))),
 			[0, 0]
 		);
+	}
+
+	#[test]
+	fn in_fps_mode_the_mouse_has_buttons_and_no_finger() {
+		let keys = Keys::first(true);
+		let mut board = Board::default();
+		let mut now = |event: &Event| {
+			let held = board.event(event, &keys, DRAWN, false)?;
+			let all: Vec<_> = changes(Held::default(), held).map(|c| c.to_string()).collect();
+			Some(all.join("; "))
+		};
+		// Wherever the hidden pointer is.
+		let shoot = |pressed| mouse(PointerButton::Primary, 5.0, 5.0, pressed);
+		let aim = |pressed| mouse(PointerButton::Secondary, 5.0, 5.0, pressed);
+		assert_eq!(now(&key(Key::W, true)).unwrap(), "press left-stick 128 0");
+		assert_eq!(now(&aim(true)).unwrap(), "press l1; press left-stick 128 0");
+		assert_eq!(now(&shoot(true)).unwrap(), "press l1; press r1; press left-stick 128 0");
+		assert_eq!(
+			now(&Event::PointerMoved(pos2(300.0, 200.0))).unwrap(),
+			now(&aim(true)).unwrap()
+		);
+		assert_eq!(now(&mouse(PointerButton::Middle, 5.0, 5.0, true)), None);
+		now(&key(Key::W, false));
+		now(&aim(false));
+		assert_eq!(now(&shoot(false)).unwrap(), "");
+	}
+
+	#[test]
+	fn the_mouse_holds_the_stick_until_it_stops() {
+		let (controls, start) = (controls(), Instant::now());
+		let take = |at: Duration| {
+			let texts: Vec<_> = controls.take(start + at).iter().map(ToString::to_string).collect();
+			texts.join("; ")
+		};
+		let turn = |x, at: Duration| controls.turn(Vec2::new(x, 0.0), Feel::default(), start + at);
+		turn(9e9, Duration::ZERO);
+		assert_eq!(take(Duration::ZERO), "press right-stick 255 128");
+		assert_eq!(take(Duration::from_millis(99)), "");
+		let end = controls.turns_until().unwrap();
+		assert_eq!(end - start, Duration::from_millis(100));
+		assert_eq!(take(end - start), "release right-stick");
+		assert!(controls.turns_until().is_none() && !controls.holds());
+		// The keys of the right stick have it again after the mouse.
+		let mut held = Held::default();
+		held.sticks[1] = Some([128, 0]);
+		controls.board(held);
+		turn(-9e9, end - start);
+		assert_eq!(take(end - start), "press right-stick 0 128");
+		assert_eq!(take(2 * (end - start)), "press right-stick 128 0");
+	}
+
+	#[test]
+	fn a_slow_console_gets_only_the_newest_place_of_a_stick_and_every_button() {
+		let (controls, now) = (controls(), Instant::now());
+		let mut held = Held::default();
+		for i in 0..1000 {
+			held.set(Button::R1, i % 100 < 50);
+			controls.board(held);
+			controls.turn(Vec2::new(10.0 * (i % 7) as f32 - 25.0, 3.0), Feel::default(), now);
+			if i % 3 == 0 {
+				controls.focus(true, i % 2 == 0);
+			}
+		}
+		let queue: Vec<_> = controls.state().queue.iter().map(ToString::to_string).collect();
+		let count = |what: &str| queue.iter().filter(|c| c.starts_with(what)).count();
+		assert_eq!(
+			(count("press r1"), count("release r1"), count("press right-stick")),
+			(10, 10, 1)
+		);
+		assert_eq!(queue.len(), 21);
+		// A stick that was let go before the console saw it is held for a moment.
+		controls.focus(false, true);
+		controls.focus(true, true);
+		controls.turn(Vec2::new(50.0, 0.0), Feel::default(), now);
+		controls.focus(false, true);
+		assert_eq!(controls.state().queue.len(), 22);
+	}
+
+	#[test]
+	fn nothing_of_the_mouse_stays() {
+		let away: [fn(&Controls); 4] = [
+			|c| c.focus(false, true),
+			|c| c.focus(false, false),
+			Controls::pause,
+			Controls::lost,
+		];
+		for (i, away) in away.iter().enumerate() {
+			let (controls, now) = (controls(), Instant::now());
+			let turn = || controls.turn(Vec2::new(200.0, 0.0), Feel::default(), now);
+			turn();
+			assert!(sent(&controls).starts_with("press right-stick"));
+			away(&controls);
+			// The mouse goes on.
+			turn();
+			assert!(controls.turns_until().is_none(), "{i}");
+			assert_eq!(sent(&controls), if i == 3 { "" } else { "release right-stick" }, "{i}");
+			controls.start();
+			controls.focus(true, true);
+			assert_eq!(sent(&controls), "release all", "{i}");
+		}
 	}
 
 	#[test]

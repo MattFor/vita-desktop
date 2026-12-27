@@ -6,7 +6,7 @@ use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use eframe::egui::Key;
+use eframe::egui::{Key, PointerButton};
 use jiff::tz::TimeZone;
 use vita_formats::Level;
 use vita_link::command::Button;
@@ -15,7 +15,7 @@ use vita_link::{Error, Info, Link, VitaPath};
 use crate::capture::Size;
 use crate::console::files::{Found, Stamp};
 use crate::files::{Area, Kind, Tally};
-use crate::input::keys::Act;
+use crate::input::keys::{Act, Press};
 use crate::state::{Check, Problem, Status};
 
 /// A problem in words.
@@ -375,6 +375,11 @@ pub const RECORD_STARTS: &str = "Starting…";
 pub const RECORD_STOP: &str = "Stop recording";
 pub const RECORD_ENDS: &str = "Saving…";
 pub const FULL_SCREEN: &str = "Full screen";
+pub const FPS: &str = "FPS mode";
+pub const FPS_HINT: &str = "For games in the first person: the mouse turns the view, and its buttons aim and shoot.";
+pub const FPS_ON: &str = "The mouse is the right stick. F4 or Esc frees it.";
+/// On the picture in full screen.
+pub const FPS_ENDS: &str = "F4 or Esc frees the mouse";
 pub const VOLUME: &str = "Volume";
 pub const MUTE: &str = "Mute";
 /// The tick that makes the window silent while another one has the focus.
@@ -1194,6 +1199,15 @@ pub const KEYS: &str = "Keys";
 pub const KEYS_TEXT: &str = "By their place on a US keyboard, while the picture has the focus. Drag with the left mouse \
 	button for the front touch panel, with the right one for the rear.";
 pub const KEYS_CHANGE: &str = "To change a key, click it. A button has up to two.";
+pub const KEYS_USUAL: &str = "Normal";
+pub const FPS_TEXT: &str = "In FPS mode the mouse is the right stick, and its buttons are keys. F4 on the Screen section \
+	starts and ends it.";
+pub const FPS_CHANGE: &str = "To change a key, click it. Then press a key, or press a mouse button on the same place. A \
+	button has up to two.";
+pub const SENSITIVITY: &str = "Sensitivity";
+pub const DEAD_ZONE: &str = "Dead zone";
+pub const DEAD_ZONE_TEXT: &str = "The dead zone is the part of the stick that a game ignores. Raise it when a slow \
+	mouse does not turn the view. Lower it when the view jumps.";
 pub const PRESS_KEY: &str = "Press a key";
 pub const RESET_KEYS: &str = "Reset keys";
 pub const LOG: &str = "Log";
@@ -1238,6 +1252,19 @@ pub fn key(key: Key) -> String {
 	}
 }
 
+/// A key, or a button of the mouse.
+pub fn press(press: Press) -> String {
+	let mouse = match press {
+		Press::Key(key) => return self::key(key),
+		Press::Mouse(PointerButton::Primary) => "Left click",
+		Press::Mouse(PointerButton::Secondary) => "Right click",
+		Press::Mouse(PointerButton::Middle) => "Middle click",
+		Press::Mouse(PointerButton::Extra1) => "Mouse 4",
+		Press::Mouse(PointerButton::Extra2) => "Mouse 5",
+	};
+	mouse.to_owned()
+}
+
 /// A button, or a stick in one of its directions.
 pub fn act(act: Act) -> String {
 	match act {
@@ -1259,8 +1286,8 @@ pub fn key_of(act: Act, shown: &str) -> String {
 }
 
 /// What to do while a button waits for its key. `old` goes away with it.
-pub fn press_key(act: Act, old: Option<Key>) -> String {
-	let delete = old.map(|old| format!("Delete takes {} away, ", key(old)));
+pub fn press_key(act: Act, old: Option<Press>) -> String {
+	let delete = old.map(|old| format!("Delete takes {} away, ", press(old)));
 	format!(
 		"Press a key for {}. {}Esc cancels.",
 		self::act(act),
@@ -1272,8 +1299,8 @@ pub fn key_refused(key: Key) -> String {
 	format!("{} is a key of the app. Press another one, or Esc.", self::key(key))
 }
 
-pub fn key_moved(key: Key, before: Act) -> String {
-	format!("{} was {}.", self::key(key), act(before))
+pub fn key_moved(key: Press, before: Act) -> String {
+	format!("{} was {}.", press(key), act(before))
 }
 
 pub fn button(button: Button) -> &'static str {

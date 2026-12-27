@@ -448,11 +448,13 @@ impl Worker {
 			self.count_debts(false);
 			let small = !self.unread.is_empty() || !self.looking && !self.wants.is_empty();
 			let now = self.list.is_some() || self.count.is_some() || !self.jobs.is_empty();
-			let busy = now || small && !self.resting;
+			let turns = self.controls.turns_until();
+			let busy = now || small && !self.resting && turns.is_none();
 			let wait = if busy {
 				Duration::ZERO
 			} else {
-				self.look.saturating_duration_since(Instant::now())
+				let next = turns.map_or(self.look, |end| end.min(self.look));
+				next.saturating_duration_since(Instant::now())
 			};
 			let first = match self.inbox.recv_timeout(wait) {
 				Ok(message) => Some(message),
@@ -506,8 +508,8 @@ impl Worker {
 				self.count();
 			} else if let Some((number, job)) = self.jobs.pop_front() {
 				self.work(number, job);
-			} else if self.resting {
-				// Another program is busy.
+			} else if self.resting || self.controls.turns_until().is_some() {
+				// Another program is busy, or the mouse turns the view and a small thing would hold it up.
 			} else if !self.looking && !self.wants.is_empty() {
 				self.read_piece();
 			} else if let Some((id, tries)) = self.unread.pop_front() {
@@ -678,14 +680,16 @@ impl Worker {
 
 	fn send_input(&mut self) {
 		while let Some(vita) = &mut self.vita {
-			let commands = self.controls.take();
+			let commands = self.controls.take(Instant::now());
 			if commands.is_empty() {
 				return;
 			}
+			// What comes during the command does not have to wait.
+			let left = self.controls.waiting();
 			if let Err(e) = vita.run(&commands) {
 				return self.input_failed(&e);
 			}
-			if self.controls.waiting() {
+			if left {
 				thread::sleep(HOLD);
 			}
 		}

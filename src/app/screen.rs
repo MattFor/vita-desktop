@@ -31,7 +31,7 @@ pub struct Screen {
 	muted: bool,
 	/// The console's own panel is dark.
 	pub dark: bool,
-	board: Board,
+	pub board: Board,
 	/// Keys go to the console.
 	focused: bool,
 	/// The picture takes the focus as soon as it shows.
@@ -62,6 +62,7 @@ impl Screen {
 impl App {
 	/// No input goes to the console any more.
 	pub fn let_go(&mut self) {
+		self.set_fps(false);
 		self.screen.focused = false;
 		self.screen.board = Board::default();
 		self.console.controls.focus(false, false);
@@ -91,6 +92,7 @@ impl App {
 				}
 			});
 		if !self.screen.focused {
+			self.set_fps(false);
 			self.screen.board = Board::default();
 			// A pad needs no focus on the picture.
 			self.console.controls.focus(false, window);
@@ -110,7 +112,7 @@ impl App {
 
 		let over = response.contains_pointer();
 		let asked = self.questions.is_empty() && std::mem::take(&mut self.screen.wants_focus);
-		if asked || over && ui.input(|i| i.pointer.any_pressed()) {
+		if asked || self.fps.on || over && ui.input(|i| i.pointer.any_pressed()) {
 			response.request_focus();
 		}
 		self.screen.focused = window && ui.memory(|m| m.has_focus(response.id));
@@ -119,20 +121,27 @@ impl App {
 		}
 		// Tab gives the focus away by itself, and Esc too when it has nothing else to do.
 		let keep = EventFilter {
-			tab: false,
+			tab: self.fps.on,
 			horizontal_arrows: true,
 			vertical_arrows: true,
-			escape: full,
+			escape: full || self.fps.on,
 		};
 		ui.memory_mut(|m| m.set_focus_lock_filter(response.id, keep));
 		self.console.controls.focus(true, true);
+		let keys = self.keys.of(self.fps.on);
 		ui.input(|i| {
 			for event in &i.events {
-				if let Some(held) = self.screen.board.event(event, &self.keys.now, drawn, over) {
+				if let Some(held) = self.screen.board.event(event, keys, drawn, over) {
 					self.console.controls.board(held);
 				}
 			}
 		});
+		if self.fps.on {
+			self.aim(ui.ctx());
+			if full {
+				self.fps_way_out(ui);
+			}
+		}
 	}
 
 	/// What to do for a picture, in the place of the picture.
@@ -227,6 +236,7 @@ impl App {
 			let id = sizes.inner.id;
 			ui.ctx().accesskit_node_builder(id, |node| node.set_label(text::SIZE));
 			sizes.inner.on_hover_text(hint).on_disabled_hover_text(hint);
+			self.fps_button(ui);
 		});
 	}
 

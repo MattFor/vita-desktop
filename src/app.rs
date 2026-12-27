@@ -2,6 +2,7 @@
 
 mod apps;
 mod files;
+mod fps;
 mod glyph;
 mod keys;
 mod kit;
@@ -23,8 +24,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use eframe::egui::{
-	Button, CentralPanel, Context, Event as Input, Frame as Room, Id, Key, KeyboardShortcut, Margin, Modifiers, Panel,
-	RichText, Sides, TextWrapMode, Theme, Ui, ViewportCommand, accesskit,
+	Button, CentralPanel, Context, CursorIcon, Event as Input, Frame as Room, Id, Key, KeyboardShortcut, Margin,
+	Modifiers, Panel, RichText, Sides, TextWrapMode, Theme, Ui, ViewportCommand, accesskit,
 };
 use eframe::{CreationContext, egui_wgpu, wgpu};
 use vita_link::{Link, VitaPath};
@@ -70,7 +71,7 @@ pub struct Backend {
 	pub daemon: Daemon,
 	/// The folder for photos and recordings.
 	pub captures: PathBuf,
-	/// The file for what the Files tab remembers. Those for Wi-Fi and for the keys are beside it.
+	/// The file for what the Files tab remembers. Those for Wi-Fi, for the keys and for the mouse are beside it.
 	pub settings: PathBuf,
 	/// The folder for copies that the system's programs open. Nothing else is in it.
 	pub copies: PathBuf,
@@ -267,6 +268,7 @@ pub struct App {
 	focus_tab: bool,
 	screen: screen::Screen,
 	keys: keys::Table,
+	fps: fps::Fps,
 	files: files::Files,
 	open_file: OpenFile,
 	apps: apps::Apps,
@@ -346,7 +348,8 @@ impl App {
 			before: None,
 			focus_tab: false,
 			screen: screen::Screen::default(),
-			keys: keys::Table::new(backend.settings.with_file_name("keys")),
+			keys: keys::Table::new(&backend.settings),
+			fps: fps::Fps::new(ctx, backend.settings.with_file_name("mouse")),
 			files: files::Files::new(backend.settings, backend.copies),
 			open_file: backend.open,
 			apps: apps::Apps::default(),
@@ -592,6 +595,7 @@ impl App {
 				return self.ask_to_quit();
 			}
 			if done {
+				self.let_go();
 				// `on_exit` may have to wait for the console. Wayland cannot hide a window.
 				return ctx.send_viewport_cmd(ViewportCommand::Visible(false));
 			}
@@ -607,13 +611,7 @@ impl App {
 
 	/// The keys that work everywhere.
 	fn shortcuts(&mut self, ctx: &Context, full: bool) {
-		let pressed = |modifiers, key| {
-			ctx.input_mut(|i| {
-				let first = |e: &Input| matches!(e, Input::Key { key: k, repeat: false, .. } if *k == key);
-				let first = i.events.iter().any(first);
-				i.consume_key(modifiers, key) && first
-			})
-		};
+		let pressed = |modifiers, key| pressed(ctx, modifiers, key);
 		// There it gives a file another name.
 		if self.tab != Tab::Files && pressed(Modifiers::NONE, Key::F2) {
 			self.photo();
@@ -788,10 +786,11 @@ impl eframe::App for App {
 		} else {
 			self.keys.cancel();
 		}
+		let window = ctx.input(|i| i.focused);
+		self.fps_keys(&ctx, window);
 		if self.questions.is_empty() {
 			self.shortcuts(&ctx, full);
 		}
-		let window = ctx.input(|i| i.focused);
 		if self.tab != Tab::Screen {
 			self.let_go();
 		}
@@ -840,6 +839,9 @@ impl eframe::App for App {
 		self.ask(&ctx);
 		self.drops(&ctx);
 		kit::focus(&ctx);
+		if self.fps.on {
+			ctx.set_cursor_icon(CursorIcon::None);
+		}
 		self.choose_files(frame);
 	}
 
@@ -852,6 +854,15 @@ impl eframe::App for App {
 		self.viewer.close(until);
 		self.files.copies.clean();
 	}
+}
+
+/// Whether a shortcut was pressed now. Its repeats are nothing.
+fn pressed(ctx: &Context, modifiers: Modifiers, key: Key) -> bool {
+	ctx.input_mut(|i| {
+		let first = |e: &Input| matches!(e, Input::Key { key: k, repeat: false, .. } if *k == key);
+		let first = i.events.iter().any(first);
+		i.consume_key(modifiers, key) && first
+	})
 }
 
 /// Read this out when it changes.
