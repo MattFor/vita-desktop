@@ -116,7 +116,7 @@ pub fn problem(problem: &Problem) -> Words {
 			"Unplug and connect the Vita, or restart it. The app tries again.",
 		),
 		Problem::SoundMissing => words(
-			"No sound device from the Vita.",
+			"No sound from the Vita.",
 			if cfg!(target_os = "linux") {
 				"Unplug and connect the Vita."
 			} else {
@@ -377,6 +377,8 @@ pub const RECORD_ENDS: &str = "Saving…";
 pub const FULL_SCREEN: &str = "Full screen";
 pub const VOLUME: &str = "Volume";
 pub const MUTE: &str = "Mute";
+/// The tick that makes the window silent while another one has the focus.
+pub const QUIET: &str = "Mute in the background";
 pub const PANEL_OFF: &str = "Vita panel off";
 pub const PANEL_OFF_HINT: &str = "Turns off the light of the Vita's own screen. The game runs on.";
 pub const PANEL_DARK: &str = "The Vita's own screen is off.";

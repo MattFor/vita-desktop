@@ -107,6 +107,11 @@ Drag on the picture with the left mouse button for the front touch panel, and wi
 
 The size cannot change during a recording.
 
+### Sound
+
+The sound fades out while another window has the focus. `Mute in the background` beside the volume switches that off. A
+recording keeps the sound in both cases, also with `Mute`.
+
 ### Photos and recordings
 
 Both go to the folder `Vita` in the user's pictures folder. `Open captures folder` under Transfers opens it.
@@ -255,7 +260,7 @@ open -a "Vita Desktop" --args --theme dark
 | No permission to open the Vita's port    | Linux: add the [udev rule](install.md#access-to-the-vita).                  |
 | Windows or macOS blocks the camera       | Allow the camera: [Windows](install.md#windows), [macOS](install.md#macos). |
 | Another program shows the Vita's picture | Close OBS, the browser or the other viewer.                                 |
-| No sound device from the Vita            | Windows and macOS: allow the microphone. Else unplug and connect the Vita.  |
+| No sound from the Vita                   | Windows and macOS: allow the microphone. Else unplug and connect the Vita.  |
 
 For a report, open `Details`, go to the log at the end of Set-up and press `Copy`. The
 [issue form](https://github.com/MattFor/vita-desktop/issues/new/choose) asks for it.

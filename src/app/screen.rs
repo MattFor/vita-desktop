@@ -194,6 +194,12 @@ impl App {
 			if volume.changed() || mute.changed() {
 				self.sound.set(self.screen.volume / 100.0, self.screen.muted);
 			}
+			let mut quiet = self.sound.quiet;
+			if kit::check(ui, &mut quiet, text::QUIET, true).changed()
+				&& let Err(e) = self.sound.set_quiet(quiet)
+			{
+				self.say(text::not_saved(&e.to_string()));
+			}
 			let can = self
 				.facts
 				.info()
