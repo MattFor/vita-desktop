@@ -25,8 +25,13 @@ const AHEAD: usize = RATE as usize / 40;
 const BLOCK: u32 = 512;
 /// How much faster or slower than the console the speakers may play: too little to hear.
 const BEND: f64 = 0.004;
-/// An open device that gives nothing for this long is dead, whatever the system says.
-const SILENT: Duration = Duration::from_secs(5);
+/// The seconds that the sound takes to go when the app wants none, and to come back.
+const FADE_OUT: f64 = 0.3;
+const FADE_IN: f64 = 0.15;
+/// An open device that gives nothing for this long is dead, whatever the system says. vitastream 2.5 waits up to 1 s
+/// for the end of its last stream, then gives up without a word until the device is opened again. macOS can pause for
+/// 0.85 s after the first sound.
+const SILENT: Duration = Duration::from_millis(1200);
 
 /// Why there is no sound.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -156,6 +161,8 @@ struct Shared {
 	ring: Ring,
 	volume: AtomicU32,
 	muted: AtomicBool,
+	/// The app wants to hear it. A change fades.
+	loud: AtomicBool,
 	dead: AtomicBool,
 	/// The largest block that the console's side delivered at once.
 	block: AtomicUsize,
@@ -171,11 +178,17 @@ impl Shared {
 			ring: Ring::new(1 << 15),
 			volume: 1f32.to_bits().into(),
 			muted: false.into(),
+			loud: true.into(),
 			dead: false.into(),
 			block: 0.into(),
 			opened: Instant::now(),
 			heard: 0.into(),
 		}
+	}
+
+	/// Something came from the device just now.
+	fn hear(&self) {
+		self.heard.store(self.opened.elapsed().as_millis() as u64, Relaxed);
 	}
 
 	fn gain(&self) -> f32 {
@@ -191,6 +204,8 @@ impl Shared {
 /// the console and of this computer are never quite the same.
 struct Speaker {
 	shared: Arc<Shared>,
+	/// Frames of the speakers in a second.
+	rate: f64,
 	/// Frames of the console for each frame of the speakers.
 	step: f64,
 	/// Frames that the ring should hold.
@@ -202,24 +217,39 @@ struct Speaker {
 	/// The two frames around the place that plays now, and that place between them.
 	around: [[f32; 2]; 2],
 	at: f64,
+	/// From 0, not wanted, to 1.
+	fade: f32,
 }
 
 impl Speaker {
 	fn new(shared: Arc<Shared>, rate: u32) -> Self {
-		let step = f64::from(RATE) / f64::from(rate);
+		let rate = f64::from(rate);
+		let fade = if shared.loud.load(Relaxed) { 1. } else { 0. };
 		Self {
 			shared,
-			step,
+			rate,
+			step: f64::from(RATE) / rate,
 			ahead: AHEAD,
 			depth: 0.,
 			dry: true,
 			around: [[0.; 2]; 2],
 			at: 0.,
+			fade,
 		}
 	}
 
 	fn play(&mut self, out: &mut [f32], channels: usize) {
 		out.fill(0.);
+		// It goes on while there is nothing to play, too.
+		let frames = (out.len() / channels) as f64;
+		let seconds = if self.shared.loud.load(Relaxed) {
+			FADE_IN
+		} else {
+			-FADE_OUT
+		};
+		let mut fade = self.fade;
+		self.fade = (fade + (frames / self.rate / seconds) as f32).clamp(0., 1.);
+		let bend = (self.fade - fade) / frames as f32;
 		let ring = &self.shared.ring;
 		let gain = self.shared.gain();
 		let need = (out.len() as f64 / channels as f64 * self.step) as usize;
@@ -255,6 +285,8 @@ impl Speaker {
 				self.around = [self.around[1], next.map(|sample| f32::from(sample) / 32_768.)];
 				self.at -= 1.;
 			}
+			fade += bend;
+			let gain = gain * fade;
 			let [from, to] = self.around;
 			let [left, right] = [0, 1].map(|side| (from[side] + (to[side] - from[side]) * self.at as f32) * gain);
 			match frame {
@@ -269,14 +301,27 @@ impl Speaker {
 /// The console's sound, playing.
 pub struct Player {
 	shared: Arc<Shared>,
-	// Dropping these stops them.
-	_input: Stream,
-	_output: Stream,
+	// Dropping these stops them. Only a simulated device has none.
+	_streams: Option<[Stream; 2]>,
+}
+
+/// What the console's side does with each block.
+fn listen(shared: Arc<Shared>, tap: Tap) -> impl Fn(&[f32]) + Clone + Send + 'static {
+	move |block| {
+		shared.block.fetch_max(block.len() / 2, Relaxed);
+		shared.hear();
+		for frame in block.as_chunks::<2>().0 {
+			// A cast from a float to an integer stops at the limits.
+			let frame = frame.map(|sample| (sample * 32_768.).round() as i16);
+			shared.ring.push(frame);
+			tap.hear(frame);
+		}
+	}
 }
 
 impl Player {
-	/// Find the console's sound device and play it on the default speakers, at full volume. Can take some 100 ms, and on
-	/// macOS up to a minute while the permission question is open.
+	/// Find the console's sound device and play it on the default speakers, at full volume but not yet loud. Can take
+	/// some 100 ms, and on macOS up to a minute while the permission question is open.
 	pub fn open(tap: &Tap) -> Result<Self, AudioError> {
 		#[cfg(target_os = "macos")]
 		if !crate::capture::microphone_allowed() {
@@ -290,21 +335,11 @@ impl Player {
 
 	fn connect(input: &cpal::Device, output: &cpal::Device, tap: &Tap) -> Result<Self, AudioError> {
 		let shared = Arc::new(Shared::new());
-		let heard = {
-			let (shared, tap) = (shared.clone(), tap.clone());
-			move |block: &[f32], _: &_| {
-				shared.block.fetch_max(block.len() / 2, Relaxed);
-				shared.heard.store(shared.opened.elapsed().as_millis() as u64, Relaxed);
-				for frame in block.as_chunks::<2>().0 {
-					// A cast from a float to an integer stops at the limits.
-					let frame = frame.map(|sample| (sample * 32_768.).round() as i16);
-					shared.ring.push(frame);
-					tap.hear(frame);
-				}
-			}
-		};
+		shared.loud.store(false, Relaxed);
+		let listen = listen(shared.clone(), tap.clone());
 		let input = small_blocks(2, RATE, |config| {
-			input.build_input_stream(config, heard.clone(), failed(&shared), None)
+			let listen = listen.clone();
+			input.build_input_stream(config, move |block: &[f32], _: &_| listen(block), failed(&shared), None)
 		})
 		.map_err(no_input)?;
 
@@ -317,10 +352,11 @@ impl Player {
 		.map_err(no_output)?;
 		input.play().map_err(no_input)?;
 		output.play().map_err(no_output)?;
+		// The time until here does not count as silence.
+		shared.hear();
 		Ok(Self {
 			shared,
-			_input: input,
-			_output: output,
+			_streams: Some([input, output]),
 		})
 	}
 
@@ -332,6 +368,16 @@ impl Player {
 	/// Silence, without a change of the volume.
 	pub fn set_muted(&self, muted: bool) {
 		self.shared.muted.store(muted, Relaxed);
+	}
+
+	/// Fade the sound in, or out. The device goes on, and so does a [`Tap`].
+	pub fn set_loud(&self, loud: bool) {
+		self.shared.loud.store(loud, Relaxed);
+	}
+
+	/// Half a second of sound came. Less can be the rest of a stream that ended.
+	pub fn plays(&self) -> bool {
+		self.shared.ring.written.load(Relaxed) >= RATE as usize / 2
 	}
 
 	/// False when a device went away or fell silent: drop this and open a new one.
@@ -423,6 +469,43 @@ fn no_output(error: cpal::Error) -> AudioError {
 	match error.kind() {
 		ErrorKind::DeviceNotAvailable | ErrorKind::HostUnavailable => AudioError::NoOutput,
 		_ => AudioError::Other(error.to_string()),
+	}
+}
+
+/// The console's side of a [`Player`] without a device.
+#[cfg(test)]
+#[derive(Clone)]
+pub struct Simulated {
+	shared: std::sync::Weak<Shared>,
+	tap: Tap,
+}
+
+#[cfg(test)]
+impl Simulated {
+	pub fn open(tap: &Tap) -> (Player, Self) {
+		let shared = Arc::new(Shared::new());
+		shared.loud.store(false, Relaxed);
+		let console = Self {
+			shared: Arc::downgrade(&shared),
+			tap: tap.clone(),
+		};
+		let _streams = None;
+		(Player { shared, _streams }, console)
+	}
+
+	/// One block of [`BLOCK`] loud frames. `false`: the app closed the device.
+	pub fn send(&self) -> bool {
+		let Some(shared) = self.shared.upgrade() else {
+			return false;
+		};
+		listen(shared, self.tap.clone())(&[0.5; 2 * BLOCK as usize]);
+		true
+	}
+
+	/// The volume while it is loud, and 0 while it is not. `None`: closed.
+	pub fn volume(&self) -> Option<f32> {
+		let shared = self.shared.upgrade()?;
+		Some(if shared.loud.load(Relaxed) { shared.gain() } else { 0. })
 	}
 }
 
@@ -654,6 +737,108 @@ mod tests {
 		tap.start();
 		tap.take(&mut heard);
 		assert_eq!(heard.len(), 1 + 3 * 2 * AHEAD * 2);
+	}
+
+	/// The loudness of each frame while `loud` changes at these frames, in blocks of `block`.
+	fn fades(block: usize, frames: usize, changes: &[(usize, bool)]) -> Vec<f32> {
+		let shared = Arc::new(Shared::new());
+		let mut speaker = Speaker::new(shared.clone(), RATE);
+		let mut play = |frames: usize| {
+			while shared.ring.len() < 4 * AHEAD {
+				shared.ring.push([i16::MIN; 2]);
+			}
+			let mut out = vec![0.; 2 * frames];
+			speaker.play(&mut out, 2);
+			out.into_iter().step_by(2).map(|sample| -sample).collect::<Vec<_>>()
+		};
+		// The first sound comes from silence.
+		play(2);
+		let mut heard = Vec::new();
+		while heard.len() < frames {
+			for (at, loud) in changes {
+				if (heard.len()..heard.len() + block).contains(at) {
+					shared.loud.store(*loud, Relaxed);
+				}
+			}
+			heard.extend(play(block));
+		}
+		heard
+	}
+
+	#[test]
+	fn the_sound_fades_out_and_in_without_a_click() {
+		for block in [256, 512, 1024] {
+			let ms = |ms: usize| ms * RATE as usize / 1000;
+			let heard = fades(block, ms(2000), &[(ms(500), false), (ms(1200), true)]);
+			let first = |from: usize, level: f32| from + heard[from..].iter().position(|&now| now == level).unwrap();
+			let near = |at: usize, expected: usize| at.abs_diff(expected) <= 2 * block;
+			assert!(
+				heard[..ms(500) - block].iter().all(|&now| now == 1.),
+				"{block}: loud before"
+			);
+			let silent = first(ms(500) - block, 0.);
+			assert!(near(silent, ms(500 + 300)), "{block}: silent at {silent}");
+			assert!(heard[silent..ms(1200) - block].iter().all(|&now| now == 0.), "{block}");
+			let back = first(silent, 1.);
+			assert!(near(back, ms(1200 + 150)), "{block}: loud at {back}");
+			assert!(heard[back..].iter().all(|&now| now == 1.), "{block}: loud after");
+			// The shorter fade makes 7,200 steps.
+			let step = heard.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0., f32::max);
+			assert!(step < 1.5 / 7_200., "{block}: a step of {step}");
+		}
+	}
+
+	#[test]
+	fn a_fade_turns_round_in_the_middle() {
+		let ms = |ms: usize| ms * RATE as usize / 1000;
+		let heard = fades(480, ms(1000), &[(ms(300), false), (ms(450), true)]);
+		let least = heard.iter().copied().fold(1., f32::min);
+		assert!((0.45..0.55).contains(&least), "{least}");
+		let back = ms(450) + heard[ms(450)..].iter().position(|&now| now == 1.).unwrap();
+		assert!(back.abs_diff(ms(450 + 75)) <= 960, "{back}");
+		let step = heard.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0., f32::max);
+		assert!(step < 1.5 / 7_200., "a step of {step}");
+	}
+
+	#[test]
+	fn a_fade_ends_while_nothing_plays() {
+		let shared = Arc::new(Shared::new());
+		let mut speaker = Speaker::new(shared.clone(), RATE);
+		shared.loud.store(false, Relaxed);
+		for _ in 0..RATE / BLOCK {
+			speaker.play(&mut [0.; 2 * BLOCK as usize], 2);
+		}
+		assert_eq!(speaker.fade, 0.);
+	}
+
+	#[test]
+	fn a_recording_hears_what_the_speakers_do_not() {
+		let tap = Tap::new();
+		tap.start();
+		let (player, console) = Simulated::open(&tap);
+		player.set_volume(0.2);
+		player.set_loud(false);
+		assert!(console.send());
+		let mut heard = Vec::new();
+		tap.take(&mut heard);
+		assert_eq!(heard, [16_384; 2 * BLOCK as usize]);
+		drop(player);
+		assert!(!console.send());
+	}
+
+	#[test]
+	fn a_device_that_gives_nothing_is_dead_soon_and_a_short_rest_is_no_sound() {
+		let (player, console) = Simulated::open(&Tap::new());
+		for _ in 0..3 {
+			console.send();
+		}
+		assert!(player.alive() && !player.plays());
+		std::thread::sleep(SILENT + Duration::from_millis(5));
+		assert!(!player.alive());
+		for _ in 0..RATE / BLOCK / 2 {
+			console.send();
+		}
+		assert!(player.alive() && player.plays());
 	}
 
 	/// `modprobe snd-aloop`, play something into `VITA_SOUND_IN`'s other end, and run with `--ignored`. Both variables

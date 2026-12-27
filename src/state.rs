@@ -84,7 +84,7 @@ pub enum Sound {
 	Closed,
 	/// It plays.
 	Playing,
-	/// The console's microphone is not there, or this app may not use it.
+	/// The console's microphone is not there or gives nothing, or this app may not use it.
 	Missing,
 	/// Anything else, in words.
 	Failed(String),
@@ -152,7 +152,7 @@ pub enum Problem {
 	PortBusy,
 	/// The port fails in another way.
 	PortFailed(String),
-	/// No sound device of the console.
+	/// No sound device of the console, or one that gives nothing.
 	SoundMissing,
 	/// The sound fails in another way.
 	SoundFailed(String),
@@ -618,7 +618,7 @@ mod tests {
 					..facts(VIDEO, Camera::Playing(start), ready.clone())
 				},
 				0,
-				"No sound device from the Vita.",
+				"No sound from the Vita.",
 				if cfg!(target_os = "linux") {
 					"Unplug and connect the Vita."
 				} else {
