@@ -72,12 +72,17 @@ impl App {
 			kit::focus_place(&response, label);
 			let picture = Rect::from_min_size(pos2(left, at.y - 8.0), vec2(16.0, 16.0));
 			glyph(tab).paint(ui.painter(), picture, colour);
-			let ring = match (chosen, response.hovered()) {
-				(true, _) => board.gold,
-				(_, true) => board.silk,
-				_ => board.edge,
-			};
-			kit::pad(ui.painter(), at, ring, board.mask);
+			if live && i > open && !response.hovered() {
+				// The live trace runs through: a joint in its colour, no ring that breaks it.
+				ui.painter().circle_filled(at, 3.5, board.gold);
+			} else {
+				let ring = match (chosen, response.hovered()) {
+					(true, _) => board.gold,
+					(_, true) => board.silk,
+					_ => board.edge,
+				};
+				kit::pad(ui.painter(), at, ring, board.mask);
+			}
 			if !narrow {
 				let rest = Rect::from_min_max(pos2(left + 26.0, row.top()), pos2(bus - 14.0, row.bottom()));
 				let font = if chosen {
