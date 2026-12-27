@@ -28,8 +28,8 @@ use crate::state::Port;
 use crate::text;
 use files::{Answer, Clash, Count, Download, Ended, Found, Look, Removal, Stamp, at};
 
-/// Connects to the console with this address or name, or to the one on USB.
-pub type Connect = Box<dyn FnMut(Option<&str>) -> Result<Box<dyn Vita>, Error> + Send>;
+/// Connects to the console with this address or name, or to the one on USB. The check ends the wait for one on USB.
+pub type Connect = Box<dyn FnMut(Option<&str>, Cancel) -> Result<Box<dyn Vita>, Error> + Send>;
 
 /// Which console it is.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -45,6 +45,8 @@ pub enum Target {
 
 /// How often a console is looked for, and how often a quiet one is asked whether it is still there.
 const LOOK: Duration = Duration::from_secs(3);
+/// How long the end waits for a port that is being opened. To leave one takes some 300 ms.
+const LEAVE: Duration = Duration::from_secs(1);
 /// How often it is asked again while another program sends a file.
 const PAUSED: Duration = Duration::from_millis(500);
 /// How often something small is read before it counts as unreadable.
@@ -259,6 +261,9 @@ enum Message {
 pub struct Console {
 	messages: Sender<Message>,
 	stop: Arc<AtomicBool>,
+	/// How often another console was asked for.
+	moves: Arc<AtomicU64>,
+	opens: Arc<AtomicBool>,
 	owed: Arc<AtomicBool>,
 	dark: Arc<AtomicBool>,
 	/// The number of the newest listing, and of the newest count.
@@ -279,8 +284,8 @@ impl Console {
 		let controls = Arc::new(Controls::new(move || {
 			let _ = wake.send(Message::Input);
 		}));
-		let [stop, owed, dark] = [(); 3].map(|()| Arc::new(AtomicBool::new(false)));
-		let listing = Arc::new(AtomicU64::new(0));
+		let [stop, opens, owed, dark] = [(); 4].map(|()| Arc::new(AtomicBool::new(false)));
+		let [listing, moves] = [(); 2].map(|()| Arc::new(AtomicU64::new(0)));
 		let worker = Worker {
 			connect,
 			target,
@@ -291,6 +296,9 @@ impl Console {
 			inbox,
 			controls: controls.clone(),
 			stop: stop.clone(),
+			moves: moves.clone(),
+			moved: 0,
+			opens: opens.clone(),
 			vita: None,
 			mark: None,
 			port: Port::Unknown,
@@ -316,6 +324,8 @@ impl Console {
 		Self {
 			messages,
 			stop,
+			moves,
+			opens,
 			owed,
 			dark,
 			listing,
@@ -329,6 +339,9 @@ impl Console {
 	/// Queue a job for the console that the window shows. It does nothing on the next one: that can be another console
 	/// with the same files, and nothing tells them apart. While the window shows none, the job is for any.
 	pub fn send(&self, job: Job) {
+		if matches!(job, Job::Connect(_)) {
+			self.moves.fetch_add(1, Ordering::Relaxed);
+		}
 		let _ = self.messages.send(Message::Job(self.known(), job));
 	}
 
@@ -379,6 +392,9 @@ impl Console {
 		self.stop.store(true, Ordering::Relaxed);
 		let _ = self.messages.send(Message::Quit);
 		let Some(thread) = self.thread.take() else { return };
+		// Linux holds the end of the process for 30 s when a port is left open that nobody reads.
+		let soon = until.min(Instant::now() + LEAVE);
+		crate::wait_for(&thread, soon, || !self.opens.load(Ordering::Relaxed));
 		crate::wait_for(&thread, until, || !self.owed.load(Ordering::Relaxed));
 		if self.dark.load(Ordering::Relaxed) {
 			eprintln!("{}", text::PANEL_STAYS_DARK);
@@ -404,6 +420,11 @@ struct Worker {
 	inbox: Receiver<Message>,
 	controls: Arc<Controls>,
 	stop: Arc<AtomicBool>,
+	/// How often another console was asked for, and how often the thread went to one.
+	moves: Arc<AtomicU64>,
+	moved: u64,
+	/// A port is being opened.
+	opens: Arc<AtomicBool>,
 	vita: Option<Box<dyn Vita>>,
 	/// What tells this console from another one that gets its address on Wi-Fi.
 	mark: Option<Stamp>,
@@ -563,8 +584,14 @@ impl Worker {
 			Target::Named(name) => Some(name.clone()),
 			Target::Wifi(address) => Some(address.to_string()),
 		};
-		let connected = (self.connect)(address.as_deref()).map(|mut vita| (vita.info(), vita));
+		let (stop, moves, moved) = (self.stop.clone(), self.moves.clone(), self.moved);
+		let cancel: Cancel = Arc::new(move || stop.load(Ordering::Relaxed) || moves.load(Ordering::Relaxed) != moved);
+		self.opens
+			.store(!matches!(self.target, Target::Wifi(_)), Ordering::Relaxed);
+		let connected = (self.connect)(address.as_deref(), cancel).map(|mut vita| (vita.info(), vita));
+		self.opens.store(false, Ordering::Relaxed);
 		let error = match connected {
+			Err(Error::Cancelled) => return,
 			Ok((Ok(mut info), mut vita)) => {
 				info.companion = text::short(&info.companion);
 				self.mark = mark(vita.as_mut()).ok().filter(|_| info.link == Link::Net);
@@ -600,6 +627,7 @@ impl Worker {
 
 	/// Leave this console, and go to another one.
 	fn go_to(&mut self, target: Target) {
+		self.moved += 1;
 		self.leave();
 		(self.report)(Report::Dark(self.is_dark()));
 		self.lost(&Error::Disconnected(String::new()));

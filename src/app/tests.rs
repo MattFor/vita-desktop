@@ -183,7 +183,7 @@ fn answers(
 	vita: State,
 	answer: impl Fn(&str) -> Option<vita_link::Result<String>> + Clone + Send + 'static,
 ) {
-	backend.connect = Box::new(move |_| {
+	backend.connect = Box::new(move |_, _| {
 		let answer = answer.clone();
 		Ok(demo::device(&vita, vita_link::Link::Usb, move |line, reply| {
 			answer(line).unwrap_or(reply)
@@ -303,9 +303,11 @@ fn every_state_is_on_the_window() {
 #[test]
 fn a_port_that_never_answers_says_what_to_do() {
 	let mut window = Window::with("playing", |backend, _| {
-		backend.connect = Box::new(|_| {
-			thread::sleep(Duration::from_secs(25));
-			Err(vita_link::Error::Disconnected("no answer".into()))
+		backend.connect = Box::new(|_, cancel| {
+			while !cancel() {
+				thread::sleep(Duration::from_millis(5));
+			}
+			Err(vita_link::Error::Cancelled)
 		});
 	});
 	window.wait_for(text::PICTURE);
@@ -439,7 +441,7 @@ fn quitting_waits_for_an_answer_while_files_are_sent() {
 fn quitting_waits_for_an_answer_while_a_file_waits() {
 	for name in ["save.bin", "game.vpk"] {
 		let mut window = Window::with("playing", |backend, _| {
-			backend.connect = Box::new(|_| {
+			backend.connect = Box::new(|_, _| {
 				thread::sleep(Duration::from_secs(1));
 				Err(vita_link::Error::Timeout("/dev/ttyACM0".into()))
 			});
@@ -501,7 +503,7 @@ fn a_package_replaces_an_application_only_after_a_question() {
 	let there = Arc::new(AtomicBool::new(false));
 	let flag = there.clone();
 	let mut window = Window::with("playing", |backend, vita| {
-		backend.connect = Box::new(move |_| {
+		backend.connect = Box::new(move |_, _| {
 			if flag.load(Ordering::Relaxed) {
 				Ok(demo::device(&vita, vita_link::Link::Usb, |_, reply| reply))
 			} else {

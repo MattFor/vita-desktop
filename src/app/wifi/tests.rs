@@ -59,7 +59,7 @@ impl World {
 				report(CABLE.filter(|_| cable.load(Ordering::Relaxed)));
 				*usb.lock().unwrap() = Some(report);
 			});
-			backend.connect = Box::new(move |address| {
+			backend.connect = Box::new(move |address, _| {
 				let Some(address) = address else {
 					let cable = world.cable.clone();
 					let answer = move || match cable.load(Ordering::Relaxed) {

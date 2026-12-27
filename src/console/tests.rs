@@ -27,7 +27,7 @@ impl Bench {
 		let backend = vita.clone();
 		let bench = Self::with(
 			vita,
-			Box::new(move |_| Ok(demo::device(&backend, Link::Usb, |_, reply| reply))),
+			Box::new(move |_, _| Ok(demo::device(&backend, Link::Usb, |_, reply| reply))),
 		);
 		bench.ready();
 		bench
@@ -125,7 +125,7 @@ fn shared() -> (Bench, Arc<AtomicBool>) {
 	let (vita, busy) = (State::new(), Arc::new(AtomicBool::new(false)));
 	demo::fill(&vita);
 	let (backend, flag) = (vita.clone(), busy.clone());
-	let connect: Connect = Box::new(move |_| {
+	let connect: Connect = Box::new(move |_, _| {
 		Ok(Box::new(Shared {
 			inner: demo::device(&backend, Link::Usb, |_, reply| reply),
 			busy: flag.clone(),
@@ -257,7 +257,7 @@ fn says_why_a_console_that_answers_has_no_files() {
 	};
 	thread::spawn(move || closes.incoming().for_each(drop));
 	let connect =
-		move |_: Option<&str>| Ok(Box::new(Device::new(Net::connect_with("127.0.0.1", settings)?)) as Box<dyn Vita>);
+		move |_: Option<&str>, _| Ok(Box::new(Device::new(Net::connect_with("127.0.0.1", settings)?)) as Box<dyn Vita>);
 	let bench = Bench::with(State::new(), Box::new(connect));
 	assert!(bench.failed().contains("out of memory"));
 }
@@ -425,7 +425,7 @@ fn a_slow_console_is_not_behind_the_mouse() {
 	let backend = vita.clone();
 	let ((began, begins), (done, waits)) = (channel(), channel::<()>());
 	let mut gate = Some((began, waits));
-	let connect: Connect = Box::new(move |_| {
+	let connect: Connect = Box::new(move |_, _| {
 		let (began, waits) = gate.take().expect("one connection");
 		Ok(demo::device(&backend, Link::Usb, move |line, reply| {
 			if line.contains("stick") {
@@ -474,7 +474,7 @@ fn a_console_that_is_ready_takes_the_mouse() {
 	let ((told, hears), (done, waits)) = (channel(), channel::<()>());
 	let waits = Mutex::new(waits);
 	let console = Console::new(
-		Box::new(move |_| Ok(demo::device(&vita, Link::Usb, |_, reply| reply))),
+		Box::new(move |_, _| Ok(demo::device(&vita, Link::Usb, |_, reply| reply))),
 		Target::Usb,
 		move |report| {
 			if matches!(report, Report::Port(Port::Ready(_), _)) {
@@ -534,7 +534,7 @@ fn wireless(hook: impl Fn(&str) -> Result<(), Error> + Clone + Send + 'static) -
 	let vita = State::new();
 	demo::fill(&vita);
 	let backend = vita.clone();
-	let connect: Connect = Box::new(move |_| {
+	let connect: Connect = Box::new(move |_, _| {
 		let hook = hook.clone();
 		Ok(Box::new(moody_on(Link::Net, &backend, move |what, path| {
 			if what == "get" { hook(path) } else { Ok(()) }
@@ -883,6 +883,39 @@ fn asks_before_it_adds_to_a_folder_of_the_console() {
 	assert!(bench.has(&format!("{path}/deep/new.bin")) && bench.has(&format!("{path}/last year")));
 }
 
+/// A port that never answers: the try to connect goes on until it is cancelled. It tells which address was tried.
+fn silent() -> (Connect, Receiver<Option<String>>) {
+	let (tell, tries) = channel();
+	let connect: Connect = Box::new(move |address, cancel| {
+		let _ = tell.send(address.map(str::to_owned));
+		while address.is_none() && !cancel() {
+			thread::sleep(Duration::from_millis(1));
+		}
+		let _ = tell.send(Some("left".to_owned()));
+		Err(Error::Cancelled)
+	});
+	(connect, tries)
+}
+
+#[test]
+fn a_port_that_never_answers_is_left_for_another_console_and_at_the_end() {
+	let next = || Some("left".to_owned());
+	let wait = |tries: &Receiver<_>| tries.recv_timeout(Duration::from_secs(10)).expect("a try");
+	let (connect, tries) = silent();
+	let bench = Bench::with(State::new(), connect);
+	assert_eq!(wait(&tries), None);
+	bench
+		.console
+		.send(Job::Connect(Target::Wifi(Ipv4Addr::new(192, 168, 1, 20))));
+	assert_eq!((wait(&tries), wait(&tries)), (next(), Some("192.168.1.20".to_owned())));
+	assert_eq!(wait(&tries), next());
+	bench.console.send(Job::Connect(Target::Usb));
+	assert_eq!(wait(&tries), None);
+	// The process may end now, so the port must be closed.
+	drop(bench);
+	assert_eq!(tries.try_recv(), Ok(next()));
+}
+
 /// The console has the order to install already when the user cancels, or when the connection breaks.
 #[test]
 fn an_installation_that_can_go_on_is_not_called_cancelled() {
@@ -891,7 +924,7 @@ fn an_installation_that_can_go_on_is_not_called_cancelled() {
 		demo::fill(&vita);
 		let (backend, cancel) = (vita.clone(), flag());
 		let late = cancel.clone();
-		let connect: Connect = Box::new(move |_| {
+		let connect: Connect = Box::new(move |_, _| {
 			let late = late.clone();
 			Ok(demo::device(&backend, Link::Net, move |line, reply| {
 				if !line.starts_with("promote") {
@@ -932,7 +965,7 @@ fn another_console_at_the_same_address_is_another_one() {
 	let server = Server::start(here.clone()).unwrap();
 	let settings = server.settings();
 	let connect: Connect =
-		Box::new(move |_| Ok(Box::new(Device::new(Net::connect_with("127.0.0.1", settings)?)) as Box<dyn Vita>));
+		Box::new(move |_, _| Ok(Box::new(Device::new(Net::connect_with("127.0.0.1", settings)?)) as Box<dyn Vita>));
 	let bench = Bench::to(here.clone(), connect, Target::Wifi(Ipv4Addr::LOCALHOST));
 	bench.ready();
 	let rename = |to: &str| {
@@ -1009,7 +1042,7 @@ fn names_the_leftover_of_a_change_of_capitals_and_keeps_an_older_one() {
 fn the_next_console_keeps_its_panel_on() {
 	let (first, second, gone) = (State::new(), State::new(), flag());
 	let (a, b, away) = (first.clone(), second.clone(), gone.clone());
-	let connect: Connect = Box::new(move |_| {
+	let connect: Connect = Box::new(move |_, _| {
 		if away.load(Ordering::Relaxed) {
 			return Ok(demo::device(&b, Link::Net, |_, reply| reply));
 		}
@@ -1087,7 +1120,7 @@ fn the_panel_is_what_the_console_says() {
 	let refuses = refuse.clone();
 	let bench = Bench::with(
 		vita,
-		Box::new(move |_| {
+		Box::new(move |_, _| {
 			let refuse = refuse.clone();
 			Ok(demo::device(&backend, Link::Usb, move |line, reply| {
 				if line.starts_with("panel") && refuse.load(Ordering::Relaxed) {
@@ -1117,7 +1150,7 @@ fn slow(seconds: u64) -> Bench {
 	let vita = State::new();
 	demo::fill(&vita);
 	let backend = vita.clone();
-	let connect: Connect = Box::new(move |_| {
+	let connect: Connect = Box::new(move |_, _| {
 		Ok(demo::device(&backend, Link::Usb, move |line, reply| {
 			if line.starts_with("launch") {
 				thread::sleep(Duration::from_secs(seconds));
@@ -1153,9 +1186,11 @@ fn closing_waits_only_for_what_has_to_be_put_right() {
 	// Nothing answers behind the port.
 	let mut silent = Bench::with(
 		State::new(),
-		Box::new(|_| {
-			thread::sleep(Duration::from_secs(25));
-			Err(Error::Timeout("/dev/ttyACM0".into()))
+		Box::new(|_, cancel| {
+			while !cancel() {
+				thread::sleep(Duration::from_millis(5));
+			}
+			Err(Error::Cancelled)
 		}),
 	);
 	thread::sleep(Duration::from_millis(50));
@@ -1195,7 +1230,7 @@ fn quitting_ends_the_look_at_a_large_folder() {
 fn tells_what_is_wrong_with_the_line_and_connects_again() {
 	let (vita, denied) = (State::new(), Arc::new(AtomicBool::new(true)));
 	let (backend, refuse) = (vita.clone(), denied.clone());
-	let connect: Connect = Box::new(move |_| {
+	let connect: Connect = Box::new(move |_, _| {
 		if refuse.load(Ordering::Relaxed) {
 			Err(Error::PermissionDenied("/dev/ttyACM0".into()))
 		} else {
@@ -1221,7 +1256,7 @@ fn a_console_on_wifi_is_tried_again_only_when_somebody_asks() {
 	let (vita, tries) = (State::new(), Arc::new(Mutex::new(Vec::new())));
 	let (backend, log, awake) = (vita.clone(), tries.clone(), Arc::new(AtomicBool::new(false)));
 	let answers = awake.clone();
-	let connect: Connect = Box::new(move |address| {
+	let connect: Connect = Box::new(move |address, _| {
 		log.lock().unwrap().push(address.map(str::to_owned));
 		let answers = answers.clone();
 		if address.is_none() || !answers.load(Ordering::Relaxed) {
@@ -1284,7 +1319,7 @@ fn a_console_on_wifi_is_tried_again_only_when_somebody_asks() {
 
 #[test]
 fn a_console_that_the_command_line_names_has_a_reason() {
-	let connect: Connect = Box::new(|name| Err(Error::Disconnected(format!("no answer at {}", name.unwrap()))));
+	let connect: Connect = Box::new(|name, _| Err(Error::Disconnected(format!("no answer at {}", name.unwrap()))));
 	let bench = Bench::to(State::new(), connect, Target::Named("vita.local".into()));
 	assert_eq!(bench.failed(), "no answer at vita.local");
 }
@@ -1293,7 +1328,7 @@ fn a_console_that_the_command_line_names_has_a_reason() {
 fn input_pauses_while_another_program_sends_files() {
 	let (vita, busy) = (State::new(), Arc::new(AtomicBool::new(false)));
 	let (backend, daemon) = (vita.clone(), busy.clone());
-	let connect: Connect = Box::new(move |_| {
+	let connect: Connect = Box::new(move |_, _| {
 		let daemon = daemon.clone();
 		Ok(demo::device(&backend, Link::Usb, move |line, reply| {
 			let live = line.starts_with("press") || line.starts_with("release");
@@ -1386,7 +1421,7 @@ fn lists_only_the_folder_that_somebody_waits_for() {
 /// A console on USB where this happens before a request.
 fn uneasy(vita: State, hook: impl Fn(&str, &str) -> Happens + Clone + Send + 'static) -> Bench {
 	let backend = vita.clone();
-	let bench = Bench::with(vita, Box::new(move |_| Ok(Box::new(moody(&backend, hook.clone())))));
+	let bench = Bench::with(vita, Box::new(move |_, _| Ok(Box::new(moody(&backend, hook.clone())))));
 	bench.ready();
 	bench
 }
@@ -1433,7 +1468,7 @@ fn work_for_a_console_that_went_away_is_not_done_on_the_next_one() {
 	}
 	let (go, pulled) = (flag(), flag());
 	let (first, second, goes, gone) = (a.clone(), b.clone(), go.clone(), pulled.clone());
-	let connect: Connect = Box::new(move |_| {
+	let connect: Connect = Box::new(move |_, _| {
 		if gone.load(Ordering::Relaxed) {
 			return Ok(Box::new(moody(&second, |_, _| Ok(()))));
 		}

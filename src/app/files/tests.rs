@@ -42,7 +42,7 @@ impl Window {
 	/// The same on a console where something happens before a request.
 	fn moody(folder: &str, hook: impl Fn(&str, &str) -> Happens + Clone + Send + 'static) -> Self {
 		let mut window = Self::with("playing", |backend, vita| {
-			backend.connect = Box::new(move |_| Ok(Box::new(moody(&vita, hook.clone()))));
+			backend.connect = Box::new(move |_, _| Ok(Box::new(moody(&vita, hook.clone()))));
 		});
 		window.open(folder);
 		window
@@ -617,7 +617,7 @@ fn replaced() -> (Window, State, Arc<AtomicBool>) {
 		for state in [&a, &second] {
 			state.lock().write("ux0:data/game.srm", b"a save".to_vec()).unwrap();
 		}
-		backend.connect = Box::new(move |_| {
+		backend.connect = Box::new(move |_, _| {
 			if pulled.load(Ordering::Relaxed) {
 				return Ok(Box::new(moody(&second, |_, _| Ok(()))));
 			}
@@ -950,7 +950,7 @@ fn try_again_asks_again() {
 #[test]
 fn nothing_was_sent_when_everything_stays() {
 	let mut window = Window::with("playing", |backend, state| {
-		backend.connect = Box::new(move |_| {
+		backend.connect = Box::new(move |_, _| {
 			let (console, looks) = (state.clone(), AtomicUsize::new(0));
 			Ok(Box::new(moody(&state, move |request, path| {
 				// The app looks first, and then the driver.
@@ -1269,7 +1269,7 @@ fn an_application_is_not_replaced_until_its_copy_is_whole() {
 	let there = Arc::new(AtomicBool::new(false));
 	let connects = there.clone();
 	let mut window = Window::with("playing", |backend, vita| {
-		backend.connect = Box::new(move |_| match connects.load(Ordering::Relaxed) {
+		backend.connect = Box::new(move |_, _| match connects.load(Ordering::Relaxed) {
 			true => Ok(Box::new(untimed(&vita, |_, _| Ok(())))),
 			false => Err(Error::Disconnected("no console".into())),
 		});
@@ -1440,7 +1440,7 @@ fn a_file_keeps_its_name_until_its_copy_is_whole() {
 #[test]
 fn a_question_over_usb_says_what_the_app_cannot_see() {
 	let mut window = Window::with("playing", |backend, vita| {
-		backend.connect = Box::new(move |_| Ok(Box::new(untimed(&vita, |_, _| Ok(())))));
+		backend.connect = Box::new(move |_, _| Ok(Box::new(untimed(&vita, |_, _| Ok(())))));
 	});
 	window.open("ux0:data/marbles");
 	window.choose("scores.bin");
@@ -1466,7 +1466,7 @@ fn a_file_that_changes_during_the_copy_is_no_copy() {
 	let mut vita = None;
 	let mut window = Window::with("playing", |backend, state| {
 		vita = Some(state.clone());
-		backend.connect = Box::new(move |_| {
+		backend.connect = Box::new(move |_, _| {
 			let console = state.clone();
 			Ok(Box::new(moody(&state, move |request, path| {
 				if request == "get" && path.ends_with("scores.bin") {
@@ -1634,7 +1634,7 @@ fn a_count_ends_when_nobody_waits_for_it() {
 			console.mkdir("ux0:data/deep").unwrap();
 			(0..FOLDERS).for_each(|n| console.mkdir(&format!("ux0:data/deep/{n}")).unwrap());
 		}
-		backend.connect = Box::new(move |_| {
+		backend.connect = Box::new(move |_, _| {
 			let count = count.clone();
 			Ok(Box::new(moody(&vita, move |request, path| {
 				if request == "list" && path.starts_with("ux0:data/deep/") {
@@ -1717,7 +1717,7 @@ fn a_console_that_goes_away_leaves_a_sentence() {
 	let gone = Arc::new(AtomicBool::new(false));
 	let away = gone.clone();
 	let mut window = Window::with("playing", |backend, vita| {
-		backend.connect = Box::new(move |_| {
+		backend.connect = Box::new(move |_, _| {
 			if away.load(Ordering::Relaxed) {
 				return Err(Error::Disconnected("no console".into()));
 			}

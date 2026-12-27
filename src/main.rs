@@ -53,7 +53,7 @@ fn own(folder: Option<PathBuf>) -> PathBuf {
 fn vita(target: Target) -> Backend {
 	Backend {
 		camera: Box::new(capture::open),
-		connect: Box::new(vitad::connect),
+		connect: Box::new(|target, cancel| vitad::connect_with(target, Some(cancel))),
 		target,
 		find: Arc::new(|| vita_link::net::find(SEARCH)),
 		usb: Box::new(state::usb::watch),
@@ -151,7 +151,7 @@ mod tests {
 	#[test]
 	fn a_console_on_wifi_that_does_not_answer_has_a_reason() {
 		// Nothing listens there.
-		let result = (vita(Target::Usb).connect)(Some("127.0.0.77"));
+		let result = (vita(Target::Usb).connect)(Some("127.0.0.77"), Arc::new(|| false));
 		assert!(matches!(result, Err(Error::Disconnected(why)) if why.contains("127.0.0.77")));
 	}
 

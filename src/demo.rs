@@ -140,7 +140,7 @@ pub fn backend(name: Option<&str>, console: State) -> std::result::Result<Backen
 			all.truncate([1, 2, 0][searches.fetch_add(1, Ordering::Relaxed) % 3]);
 			all
 		}),
-		connect: Box::new(move |address| match world.line {
+		connect: Box::new(move |address, _| match world.line {
 			_ if address == Some(HERE.to_string().as_str()) => Ok(device(&console, Link::Net, |_, reply| reply)),
 			_ if let Some(address) = address => {
 				thread::sleep(Duration::from_secs(1));
