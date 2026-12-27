@@ -428,7 +428,7 @@ impl App {
 	fn event(&mut self, event: Event) {
 		match event {
 			Event::Usb(usb) => {
-				self.facts.usb = usb;
+				(self.facts.usb, self.facts.since) = (usb, Some(Instant::now()));
 				let product = usb.map(|usb| usb.product);
 				match product {
 					Some(Usb::VIDEO) => self.facts.video = VideoStart::No,
@@ -540,7 +540,7 @@ impl App {
 						}
 					}
 				}
-				self.facts.port = port;
+				(self.facts.port, self.facts.since) = (port, Some(Instant::now()));
 			}
 			Report::NoAnswer(address, why, silent) => self.no_answer(address, why, silent),
 			Report::Paused(paused) => self.paused = paused,
@@ -605,7 +605,7 @@ impl App {
 			}
 			self.problem = problem;
 		}
-		if self.facts.waits() || self.recording != Recording::Off {
+		if self.facts.waits(now) || self.recording != Recording::Off {
 			ctx.request_repaint_after(Duration::from_secs(1));
 		}
 	}

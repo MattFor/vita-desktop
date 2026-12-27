@@ -280,10 +280,37 @@ fn the_hidden_pointer_touches_nothing_on_the_window() {
 		window.mouse(LEFT, files, pressed);
 	}
 	window.until("a shot", |w| w.sent("release r1"));
-	window.tap(Key::Tab, true);
 	window.tap(Key::X, true);
 	window.until("cross", |w| w.sent("press cross"));
 	assert!(window.aims() && window.harness.state().tab == Tab::Screen);
+}
+
+#[test]
+fn tab_is_a_button_and_does_not_move_the_focus() {
+	let mut window = Window::fps();
+	for (go, modifiers) in [NONE, Modifiers::SHIFT].into_iter().enumerate() {
+		for pressed in [true, false] {
+			window.event(Event::Key {
+				key: Key::Tab,
+				physical_key: Some(Key::Tab),
+				pressed,
+				repeat: false,
+				modifiers,
+			});
+			window.harness.step();
+			assert_eq!(window.focus().as_deref(), Some(text::PICTURE));
+		}
+		window.until("select", |w| {
+			let commands = w.vita.lock().commands.join("; ");
+			commands.matches("press select").count() == go + 1 && commands.matches("release select").count() == go + 1
+		});
+	}
+	// Without the mode it goes on to the next control.
+	window.tap(Key::F4, true);
+	window.tap(Key::F4, false);
+	window.tap(Key::Tab, true);
+	window.harness.step();
+	assert_ne!(window.focus().as_deref(), Some(text::PICTURE));
 }
 
 #[test]
@@ -328,6 +355,14 @@ fn the_settings_are_kept() {
 	assert_eq!(read(&window, "mouse"), "sensitivity 51\ndead-zone 20\n");
 	assert!(window.shows("51"));
 	// Any button of the mouse, on the place that waits. The left one asks for no other key when it is let go.
+	window.harness.get_by_label("Select: Tab").focus();
+	window.harness.run_steps(3);
+	window.click("Select: Tab");
+	window.harness.step();
+	assert!(window.shows("Select: Press a key"));
+	window.press(NONE, Key::Tab);
+	window.harness.run_steps(2);
+	assert!(window.shows("Select: Tab") && !window.shows("Press a key"));
 	for (name, button, word) in [
 		("Cross: X", PointerButton::Extra1, "Mouse 4"),
 		("Cross: Mouse 4", LEFT, "Left click"),

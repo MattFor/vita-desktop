@@ -18,6 +18,9 @@ pub const STOPPED: Duration = Duration::from_secs(4);
 /// `usb video` has this long to bring the camera.
 const VIDEO_START: Duration = Duration::from_secs(25);
 
+/// VitaCompanion got three requests in this time, and an answer takes a moment.
+const ANSWER: Duration = Duration::from_secs(5);
+
 /// The camera.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum Camera {
@@ -99,6 +102,8 @@ pub struct Facts {
 	pub camera: Camera,
 	/// VitaCompanion.
 	pub port: Port,
+	/// When the console came or its port changed.
+	pub since: Option<Instant>,
 	/// How it is to be reached.
 	pub wifi: Wifi,
 	/// The start of the video plugin.
@@ -234,7 +239,7 @@ impl Facts {
 			(Check::Console, self.console(now)),
 			(Check::UsbMode, self.usb_mode()),
 			(Check::Picture, self.picture(now)),
-			(Check::Companion, self.companion()),
+			(Check::Companion, self.companion(now)),
 			(Check::Video, self.video(now)),
 			(Check::Version, self.version()),
 			(Check::Sound, self.sound()),
@@ -254,8 +259,16 @@ impl Facts {
 	}
 
 	/// Whether time alone can change the answer.
-	pub fn waits(&self) -> bool {
-		matches!(self.camera, Camera::Waiting(_) | Camera::Playing(_)) || matches!(self.video, VideoStart::Asked(_))
+	pub fn waits(&self, now: Instant) -> bool {
+		matches!(self.camera, Camera::Waiting(_) | Camera::Playing(_))
+			|| matches!(self.video, VideoStart::Asked(_))
+			|| self.port == Port::Unknown && self.usb.is_some_and(Usb::has_port) && !self.overdue(now)
+	}
+
+	/// Whether VitaCompanion had its time to answer. The try to connect can go on for much longer.
+	fn overdue(&self, now: Instant) -> bool {
+		self.since
+			.is_some_and(|since| now.saturating_duration_since(since) >= ANSWER)
 	}
 
 	/// Whether pictures arrive now.
@@ -316,6 +329,8 @@ impl Facts {
 		match self.product() {
 			None => Open,
 			Some(Usb::STOCK) => Bad(Problem::StockUsb),
+			// This port is the one of the video plugin, so only an answer through it tells.
+			Some(Usb::VIDEO) if self.info().is_none_or(|info| info.link == Link::Net) => Open,
 			Some(_) => Good,
 		}
 	}
@@ -336,7 +351,7 @@ impl Facts {
 		}
 	}
 
-	fn companion(&self) -> Status {
+	fn companion(&self, now: Instant) -> Status {
 		if self.info().is_some() {
 			return Good;
 		}
@@ -358,10 +373,11 @@ impl Facts {
 			_ => return Open,
 		};
 		match &self.port {
+			Port::Unknown if self.overdue(now) => Bad(Problem::Silent { video }),
+			Port::Silent => Bad(Problem::Silent { video }),
 			Port::Unknown | Port::Ready(_) => Open,
 			Port::Denied(port) => Bad(Problem::PortDenied(port.clone())),
 			Port::Busy => Bad(Problem::PortBusy),
-			Port::Silent => Bad(Problem::Silent { video }),
 			Port::Failed(why) => Bad(Problem::PortFailed(why.clone())),
 		}
 	}
@@ -534,7 +550,16 @@ mod tests {
 				facts(VIDEO, Camera::Playing(start), Port::Silent),
 				0,
 				"Picture works. VitaCompanion does not answer.",
-				"Install VitaCompanion 1.13 and turn its USB mode on (see Set-up).",
+				"If it is installed: in VitaShell, create an empty file ur0:tai/vitacompanion_usb.txt, then restart the Vita.",
+			),
+			(
+				Facts {
+					since: Some(start),
+					..facts(COMPANION, Camera::Closed, Port::Unknown)
+				},
+				5,
+				"VitaCompanion does not answer.",
+				"Unplug and connect the cable. If that does not help, restart the Vita.",
 			),
 			(
 				facts(COMPANION, Camera::Closed, Port::Silent),
@@ -689,7 +714,7 @@ mod tests {
 			..Facts::default()
 		};
 		assert_eq!(playing.problem(start + Duration::from_secs(3)), None);
-		assert!(playing.playing(start) && playing.waits());
+		assert!(playing.playing(start) && playing.waits(start));
 		let missing = playing.checks(start)[7].1.clone();
 		assert_eq!(missing, Bad(Problem::NoFfmpeg));
 		assert_eq!(text::problem(&Problem::NoFfmpeg).what, "Recording needs ffmpeg.");
@@ -715,6 +740,33 @@ mod tests {
 			..playing
 		};
 		assert_eq!(elsewhere.problem(start), None);
+	}
+
+	#[test]
+	fn a_port_that_never_answers_is_told_after_a_moment() {
+		let start = Instant::now();
+		let mut facts = Facts {
+			usb: VIDEO,
+			since: Some(start),
+			..Facts::default()
+		};
+		let check = |facts: &Facts, seconds, number: usize| {
+			let now = start + Duration::from_secs(seconds);
+			(facts.checks(now)[number].1.clone(), facts.waits(now))
+		};
+		const MODE: usize = 1;
+		const COMPANION: usize = 3;
+		assert_eq!(check(&facts, 4, COMPANION), (Open, true));
+		assert_eq!(
+			check(&facts, 5, COMPANION),
+			(Bad(Problem::Silent { video: true }), false)
+		);
+		// The port is the one of the video plugin.
+		assert_eq!(check(&facts, 5, MODE).0, Open);
+		facts.port = Port::Ready(info(Link::Net));
+		assert_eq!(check(&facts, 5, MODE).0, Open);
+		facts.port = Port::Ready(info(Link::Usb));
+		assert_eq!((check(&facts, 5, MODE).0, check(&facts, 5, COMPANION).0), (Good, Good));
 	}
 
 	#[test]

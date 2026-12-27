@@ -291,9 +291,9 @@ impl Controls {
 		});
 	}
 
-	/// What to send now, in order. An input is not let go in the same go in which it is pressed: when something is
-	/// [left](Controls::waiting), wait for [`HOLD`] first.
-	pub fn take(&self, now: Instant) -> Vec<Command> {
+	/// What to send now, in order, and whether something is left. An input is not let go in the same go in which it is
+	/// pressed: for what is left, wait for [`HOLD`] first. What comes later does not have to wait.
+	pub fn take(&self, now: Instant) -> (Vec<Command>, bool) {
 		let mut state = self.state();
 		if state.turn.is_some_and(|turn| turn.end <= now) {
 			state.turn = None;
@@ -309,17 +309,12 @@ impl Controls {
 			}
 			all.push(next);
 		}
-		all
+		(all, !state.queue.is_empty())
 	}
 
 	/// Whether anything is held down on the console.
 	pub fn holds(&self) -> bool {
 		self.state().sent != Held::default()
-	}
-
-	/// Whether something is still to be sent.
-	pub fn waiting(&self) -> bool {
-		!self.state().queue.is_empty()
 	}
 }
 
@@ -394,7 +389,11 @@ mod tests {
 	}
 
 	fn sent(controls: &Controls) -> String {
-		let texts: Vec<_> = controls.take(Instant::now()).iter().map(ToString::to_string).collect();
+		text(&controls.take(Instant::now()).0)
+	}
+
+	fn text(commands: &[Command]) -> String {
+		let texts: Vec<_> = commands.iter().map(ToString::to_string).collect();
 		texts.join("; ")
 	}
 
@@ -559,10 +558,7 @@ mod tests {
 	#[test]
 	fn the_mouse_holds_the_stick_until_it_stops() {
 		let (controls, start) = (controls(), Instant::now());
-		let take = |at: Duration| {
-			let texts: Vec<_> = controls.take(start + at).iter().map(ToString::to_string).collect();
-			texts.join("; ")
-		};
+		let take = |at: Duration| text(&controls.take(start + at).0);
 		let turn = |x, at: Duration| controls.turn(Vec2::new(x, 0.0), Feel::default(), start + at);
 		turn(9e9, Duration::ZERO);
 		assert_eq!(take(Duration::ZERO), "press right-stick 255 128");
@@ -658,10 +654,10 @@ mod tests {
 		held.set(Button::Cross, true);
 		controls.board(held);
 		controls.board(Held::default());
-		assert_eq!(sent(&controls), "press cross");
-		assert!(controls.waiting());
-		assert_eq!(sent(&controls), "release cross");
-		assert!(!controls.waiting());
+		let (commands, left) = controls.take(Instant::now());
+		assert_eq!((&*text(&commands), left), ("press cross", true));
+		let (commands, left) = controls.take(Instant::now());
+		assert_eq!((&*text(&commands), left), ("release cross", false));
 	}
 
 	#[test]

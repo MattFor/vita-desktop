@@ -2,6 +2,7 @@ use std::io::{Read, Write};
 use std::sync::Mutex;
 use std::sync::atomic::AtomicUsize;
 
+use eframe::egui::vec2;
 use vita_link::net::Net;
 use vita_link::sim::State;
 use vita_link::sim::net::Server;
@@ -10,6 +11,7 @@ use vita_link::{Access, Device, Entry, Info, Link};
 use super::files::tests::{Happens, asks, ended, moody, moody_on, names};
 use super::*;
 use crate::demo;
+use crate::input::mouse::{Feel, Turn};
 
 /// A console thread on a simulated console, and what it tells.
 struct Bench {
@@ -416,14 +418,19 @@ fn buttons_are_let_go_for_a_transfer_and_at_the_end() {
 	);
 }
 
+/// The console is in the middle of a command for as long as the test wants, so no speed of a machine counts.
 #[test]
 fn a_slow_console_is_not_behind_the_mouse() {
 	let vita = State::new();
 	let backend = vita.clone();
+	let ((began, begins), (done, waits)) = (channel(), channel::<()>());
+	let mut gate = Some((began, waits));
 	let connect: Connect = Box::new(move |_| {
-		Ok(demo::device(&backend, Link::Usb, |line, reply| {
+		let (began, waits) = gate.take().expect("one connection");
+		Ok(demo::device(&backend, Link::Usb, move |line, reply| {
 			if line.contains("stick") {
-				thread::sleep(Duration::from_millis(10));
+				let _ = began.send(line.to_owned());
+				let _ = waits.recv();
 			}
 			reply
 		}))
@@ -432,33 +439,56 @@ fn a_slow_console_is_not_behind_the_mouse() {
 	bench.ready();
 	let controls = &bench.console.controls;
 	controls.focus(true, true);
-	let start = Instant::now();
-	let mut before = start;
-	while start.elapsed() < Duration::from_millis(1500) {
-		thread::sleep(Duration::from_millis(2));
-		// Always faster, so that each move is another place of the stick.
-		let (now, feel) = (Instant::now(), crate::input::mouse::Feel::default());
-		let speed = 1500.0 * (now - start).as_secs_f32();
-		controls.turn(eframe::egui::vec2(speed * (now - before).as_secs_f32(), 0.0), feel, now);
-		before = now;
+	let next = || begins.recv_timeout(Duration::from_secs(10)).expect("a command");
+	let mut turn = None;
+	let mut mouse = |x, now| {
+		let (by, feel) = (vec2(x, 0.0), Feel::default());
+		turn = Turn::new(turn, by, feel, now);
+		controls.turn(by, feel, now);
+		let [x, y] = turn.unwrap().stick();
+		format!("press right-stick {x} {y}")
+	};
+	// No turn of this time ends by itself.
+	let later = Instant::now() + Duration::from_secs(3600);
+	let first = mouse(10.0, later);
+	assert!(next().ends_with(&first));
+	for round in 0..20 {
+		let by = if round % 2 == 0 { 1.0 } else { -1.0 };
+		let places: Vec<_> = (0..50).map(|_| mouse(by, later)).collect();
+		done.send(()).unwrap();
+		assert_eq!(next(), places[49], "only the newest place");
 	}
-	let stopped = Instant::now();
-	while !bench.commands().ends_with("release right-stick") {
-		assert!(stopped.elapsed() < Duration::from_secs(5), "the stick stays");
-		thread::sleep(Duration::from_millis(1));
-	}
-	let lines = bench.commands();
-	let lines: Vec<_> = lines.lines().filter(|line| line.contains("stick")).collect();
-	// One place in each, and none that waited.
-	assert!(lines.iter().all(|line| line.matches("stick").count() == 1), "{lines:?}");
-	// A place that comes during a command goes out right after it, and not after the time of a tap.
-	assert!((50..=160).contains(&lines.len()), "{}", lines.len());
-	assert!(
-		stopped.elapsed() < Duration::from_millis(1000),
-		"{:?}",
-		stopped.elapsed()
-	);
+	// The mouse stops, and nobody says so.
+	let last = mouse(1.0, Instant::now());
+	done.send(()).unwrap();
+	assert_eq!(next(), last);
+	done.send(()).unwrap();
+	assert_eq!(next(), "release right-stick");
+	done.send(()).unwrap();
 	assert!(!controls.holds());
+}
+
+#[test]
+fn a_console_that_is_ready_takes_the_mouse() {
+	let vita = State::new();
+	let ((told, hears), (done, waits)) = (channel(), channel::<()>());
+	let waits = Mutex::new(waits);
+	let console = Console::new(
+		Box::new(move |_| Ok(demo::device(&vita, Link::Usb, |_, reply| reply))),
+		Target::Usb,
+		move |report| {
+			if matches!(report, Report::Port(Port::Ready(_), _)) {
+				let _ = told.send(());
+				let _ = waits.lock().unwrap().recv();
+			}
+		},
+	);
+	hears.recv_timeout(Duration::from_secs(10)).unwrap();
+	// The thread did nothing after its word.
+	console.controls.focus(true, true);
+	console.controls.turn(vec2(300.0, 0.0), Feel::default(), Instant::now());
+	assert!(console.controls.holds());
+	done.send(()).unwrap();
 }
 
 #[test]

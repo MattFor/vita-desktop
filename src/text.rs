@@ -59,7 +59,7 @@ pub fn problem(problem: &Problem) -> Words {
 		),
 		Problem::Silent { video: true } => words(
 			"Picture works. VitaCompanion does not answer.",
-			"Install VitaCompanion 1.13 and turn its USB mode on (see Set-up).",
+			"If it is installed: in VitaShell, create an empty file ur0:tai/vitacompanion_usb.txt, then restart the Vita.",
 		),
 		Problem::Silent { video: false } => words(
 			"VitaCompanion does not answer.",
