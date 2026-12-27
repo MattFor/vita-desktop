@@ -7,7 +7,7 @@ pkgdesc='File explorer, screen and controls for a modded PlayStation Vita'
 arch=(x86_64)
 url='https://github.com/MattFor/vita-desktop'
 license=(MIT)
-depends=(alsa-lib fontconfig gcc-libs glibc hicolor-icon-theme libglvnd libx11 libxcb libxcursor libxi libxkbcommon
+depends=(alsa-lib fontconfig glibc hicolor-icon-theme libgcc libglvnd libx11 libxcb libxcursor libxi libxkbcommon
          libxkbcommon-x11 systemd-libs wayland)
 makedepends=(cargo)
 optdepends=('ffmpeg: recordings'

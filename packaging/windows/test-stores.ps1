@@ -26,8 +26,10 @@ try {
     foreach ($file in Get-ChildItem (Join-Path $packaging 'winget\*.yaml')) {
         Fill $file.FullName 'vita-desktop-windows-setup.exe' (Join-Path $work "winget\$($file.Name)")
     }
-    winget validate --manifest "$work\winget"
-    Check 'winget takes the manifest' ($LASTEXITCODE -eq 0)
+    # Its exit code is not 0 for a warning, and the winget of the CI warns about the header that winget-pkgs asks for.
+    $said = winget validate --manifest "$work\winget" | Out-String
+    Write-Output $said
+    Check 'winget takes the manifest' ($said -match 'Manifest validation succeeded')
     winget settings --enable LocalManifestFiles
     winget install --manifest "$work\winget" --silent --disable-interactivity --accept-package-agreements --accept-source-agreements
     Check 'winget installs' ($LASTEXITCODE -eq 0 -and (Test-Path "$entries\Vita Desktop.lnk"))
