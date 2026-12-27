@@ -12,6 +12,7 @@ use super::*;
 use crate::console::Package;
 use crate::console::tests::{MOUNT, package};
 use crate::demo;
+use crate::state::{Check, Status};
 
 pub struct Window {
 	pub harness: Harness<'static, App>,
@@ -278,6 +279,32 @@ fn every_state_is_on_the_window() {
 	for (state, words) in states {
 		Window::new(state).wait_for(words);
 	}
+}
+
+/// The port of the video plugin opens, nothing reads it, and the try to connect goes on for long.
+#[test]
+fn a_port_that_never_answers_says_what_to_do() {
+	let mut window = Window::with("playing", |backend, _| {
+		backend.connect = Box::new(|_| {
+			thread::sleep(Duration::from_secs(25));
+			Err(vita_link::Error::Disconnected("no answer".into()))
+		});
+	});
+	window.wait_for(text::PICTURE);
+	window.harness.state_mut().facts.since = Instant::now().checked_sub(Duration::from_secs(5));
+	window.wait_for("Picture works. VitaCompanion does not answer.");
+	assert!(window.shows("create an empty file ur0:tai/vitacompanion_usb.txt"));
+	window.press(Modifiers::COMMAND, Key::Num5);
+	window.harness.step();
+	let below = |w: &Window, name: &str| w.harness.get_by_label(name).rect().center().y;
+	let mode = below(&window, text::check(Check::UsbMode));
+	let words = window.harness.query_all_by_label(text::status(&Status::Open));
+	assert!(
+		words
+			.into_iter()
+			.any(|word| (word.rect().center().y - mode).abs() < 2.0),
+		"nothing tells that the USB mode is on"
+	);
 }
 
 #[test]
