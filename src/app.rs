@@ -3,6 +3,7 @@
 mod apps;
 mod files;
 mod glyph;
+mod keys;
 mod kit;
 mod look;
 mod questions;
@@ -69,7 +70,7 @@ pub struct Backend {
 	pub daemon: Daemon,
 	/// The folder for photos and recordings.
 	pub captures: PathBuf,
-	/// The file for what the Files tab remembers. The one for Wi-Fi is beside it.
+	/// The file for what the Files tab remembers. Those for Wi-Fi and for the keys are beside it.
 	pub settings: PathBuf,
 	/// The folder for copies that the system's programs open. Nothing else is in it.
 	pub copies: PathBuf,
@@ -265,6 +266,7 @@ pub struct App {
 	/// The tab that was opened by a shortcut takes the focus.
 	focus_tab: bool,
 	screen: screen::Screen,
+	keys: keys::Table,
 	files: files::Files,
 	open_file: OpenFile,
 	apps: apps::Apps,
@@ -339,6 +341,7 @@ impl App {
 			before: None,
 			focus_tab: false,
 			screen: screen::Screen::default(),
+			keys: keys::Table::new(backend.settings.with_file_name("keys")),
 			files: files::Files::new(backend.settings, backend.copies),
 			open_file: backend.open,
 			apps: apps::Apps::default(),
@@ -687,11 +690,12 @@ impl App {
 				}
 			});
 		}
-		let message = match self.transfers.running() {
-			Some(what) if self.wifi.cable => format!("{} {}", text::buttons_paused(&what), text::CABLE_WAITS),
-			Some(what) => text::buttons_paused(&what),
-			None if self.paused => text::OTHERS_PAUSE.to_owned(),
-			None => self.message.text.clone(),
+		let message = match (self.keys.asks(), self.transfers.running()) {
+			(Some(asks), _) => asks,
+			(_, Some(what)) if self.wifi.cable => format!("{} {}", text::buttons_paused(&what), text::CABLE_WAITS),
+			(_, Some(what)) => text::buttons_paused(&what),
+			(_, None) if self.paused => text::OTHERS_PAUSE.to_owned(),
+			(_, None) => self.message.text.clone(),
 		};
 		let sides = Sides::new().shrink_left().wrap_mode(TextWrapMode::Wrap);
 		sides.show(
@@ -767,12 +771,18 @@ impl eframe::App for App {
 		if ctx.input(|i| i.viewport().visible() == Some(false) || !i.raw.focused) {
 			// Nothing may be drawn, so nothing else would notice that the focus is gone. Wayland tells only the focus.
 			self.let_go();
+			self.keys.cancel();
 		}
 	}
 
 	fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
 		let ctx = ui.ctx().clone();
 		let full = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
+		if self.tab == Tab::Setup && self.questions.is_empty() {
+			self.take_key(&ctx);
+		} else {
+			self.keys.cancel();
+		}
 		if self.questions.is_empty() {
 			self.shortcuts(&ctx, full);
 		}

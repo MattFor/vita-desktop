@@ -659,7 +659,7 @@ fn every_stop_of_the_tab_key_has_a_name() {
 		window.press(Modifiers::COMMAND, key);
 		window.harness.step();
 		let mut stops = Vec::new();
-		for _ in 0..24 {
+		for _ in 0..96 {
 			window.press(Modifiers::NONE, Key::Tab);
 			window.harness.step();
 			let name = window.focus();

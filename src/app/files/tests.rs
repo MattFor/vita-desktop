@@ -107,7 +107,7 @@ impl Window {
 		self.harness.step();
 	}
 
-	fn message(&self) -> &str {
+	pub fn message(&self) -> &str {
 		&self.harness.state().message.text
 	}
 

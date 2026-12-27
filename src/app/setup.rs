@@ -2,13 +2,12 @@
 
 use std::time::Instant;
 
-use eframe::egui::{Align, Button, Frame, Grid, Label, Layout, Margin, RichText, ScrollArea, Ui, pos2, vec2};
+use eframe::egui::{Align, Button, Frame, Label, Layout, Margin, RichText, ScrollArea, Ui, pos2, vec2};
 
 use super::kit::{self, Kind, heading};
 use super::look::board;
 use super::{App, Remedy};
 use crate::console::Job;
-use crate::input::BUTTONS;
 use crate::state::Status;
 use crate::text;
 
@@ -58,7 +57,7 @@ impl App {
 			ui.label(text::LINUX_ACCESS_TEXT);
 			self.code(ui, text::UDEV_RULE);
 		}
-		keys(ui);
+		self.key_table(ui);
 		self.log(ui);
 	}
 
@@ -179,35 +178,4 @@ fn cell(ui: &mut Ui, width: f32, text: RichText) {
 		ui.set_min_width(width);
 		ui.label(text);
 	});
-}
-
-fn keys(ui: &mut Ui) {
-	heading(ui, text::KEYS);
-	ui.label(text::KEYS_TEXT);
-	let mut all: Vec<(&str, String)> = Vec::new();
-	for (key, button) in &BUTTONS {
-		let (name, key) = (text::button(*button), text::key(*key));
-		match all.iter_mut().find(|(other, _)| *other == name) {
-			Some((_, keys)) => *keys = format!("{keys}, {key}"),
-			None => all.push((name, key.to_owned())),
-		}
-	}
-	all.extend(text::STICKS.map(|(name, keys)| (name, keys.to_owned())));
-	// Names and keys, twice side by side if there is room.
-	let halves = if ui.available_width() > 560.0 { 2 } else { 1 };
-	let (left, right) = all.split_at(all.len().div_ceil(halves));
-	let dim = board(ui).silk_dim;
-	Grid::new("keys")
-		.num_columns(2 * halves)
-		.min_row_height(20.0)
-		.spacing([24.0, 2.0])
-		.show(ui, |ui| {
-			for (i, first) in left.iter().enumerate() {
-				for (name, key) in [Some(first), right.get(i)].into_iter().flatten() {
-					ui.label(RichText::new(*name).color(dim));
-					ui.label(key);
-				}
-				ui.end_row();
-			}
-		});
 }
