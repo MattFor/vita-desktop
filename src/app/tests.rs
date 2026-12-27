@@ -38,7 +38,12 @@ impl Window {
 			.with_accessibility_check(true)
 			// The fonts for other scripts come with a real window.
 			.allow_missing_glyphs()
-			.build_eframe(|cc| App::new(cc, backend, Some(Theme::Light)));
+			.build_eframe(|cc| {
+				let mut app = App::new(cc, backend, Some(Theme::Light));
+				// Its first answer moves the transfers down, and a late one does that in the middle of a click.
+				app.transfers.daemon = (app.daemon)();
+				app
+			});
 		Self { harness, vita, dir }
 	}
 
