@@ -49,7 +49,7 @@ function start() {
     };
 }
 
-const root = document.getElementById('window');
+let root;
 const tabs = TABS.map(([id, name, icon]) =>
     h(
         'button',
@@ -543,10 +543,6 @@ function takeOver() {
     plays = false;
 }
 
-for (const kind of ['pointerdown', 'keydown', 'touchstart', 'focusin']) {
-    root.addEventListener(kind, takeOver, { capture: true, passive: true });
-}
-
 async function play() {
     const seen = () =>
         new Promise((resolve) => {
@@ -591,23 +587,34 @@ function reset() {
     showLink();
 }
 
-document.getElementById('reset').addEventListener('click', () => {
-    takeOver();
-    reset();
-});
-document.getElementById('reset').hidden = false;
-for (const go of document.querySelectorAll('[data-section]')) {
-    if (root.contains(go)) continue;
-    go.hidden = false;
-    go.addEventListener('click', () => {
+/** Take the place of the still picture in `place`. */
+export function mount(place) {
+    root = place;
+    const page = place.closest('main');
+    for (const kind of ['pointerdown', 'keydown', 'touchstart', 'focusin']) {
+        root.addEventListener(kind, takeOver, { capture: true, passive: true });
+    }
+    const again = page.querySelector('#reset');
+    again.hidden = false;
+    again.addEventListener('click', () => {
         takeOver();
-        answer?.('no');
-        root.scrollIntoView({ block: 'center' });
-        open(go.dataset.section, true);
+        reset();
     });
+    for (const go of page.querySelectorAll('[data-section]')) {
+        go.hidden = false;
+        go.addEventListener('click', () => {
+            takeOver();
+            answer?.('no');
+            root.scrollIntoView({ block: 'center' });
+            open(go.dataset.section, true);
+        });
+    }
+    page.addEventListener('leave', () => {
+        closeMenu();
+        sections.screen.leave();
+    });
+    reset();
+    root.append(frame);
+    root.classList.add('live');
+    play();
 }
-
-reset();
-root.append(frame);
-root.classList.add('live');
-play();
