@@ -167,8 +167,12 @@ impl Wifi {
 		let choices = self.choices();
 		let chosen = |i: usize| choices.get(i).is_some_and(|(at, _)| self.typed == at.to_string());
 		let mut choose = None;
+		let (mark, mut place) = (kit::Chosen::new(ui, Id::unique("chosen console")), None);
 		for (i, (address, known)) in choices.iter().enumerate() {
-			let row = kit::row(ui, Id::unique(("wifi", address)), ROW, Mark::of(i, chosen), true);
+			let row = kit::row(ui, Id::unique(("wifi", address)), ROW, Mark::alone(chosen(i)), true);
+			if chosen(i) {
+				place = Some((row.id, row.rect));
+			}
 			let name = format!("{address}, {known}");
 			row.widget_info(|| WidgetInfo::selected(Role::ListBoxOption, true, chosen(i), &name));
 			let place = row
@@ -182,6 +186,9 @@ impl Wifi {
 			if row.clicked() {
 				choose = Some((*address, row.double_clicked()));
 			}
+		}
+		if let Some((key, place)) = place {
+			mark.row(ui, key, place);
 		}
 		choose
 	}

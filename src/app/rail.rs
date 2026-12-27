@@ -6,7 +6,7 @@ use eframe::egui::{Align2, Color32, Id, Rect, RectAlign, Role, Sense, Tooltip, U
 
 use super::kit::{self, Flow, Glyph};
 use super::look::{self, board};
-use super::{App, Recording, TABS, Tab};
+use super::{App, Recording, TABS, Tab, motion};
 use crate::state::Problem;
 use crate::text;
 
@@ -39,25 +39,39 @@ impl App {
 		let (board, place) = (board(ui), ui.max_rect());
 		let narrow = place.width() < WIDE;
 		let bus = place.right() - if narrow { 11.0 } else { 26.0 };
-		let middle = |i: usize| pos2(bus, place.top() + 30.0 + STEP * i as f32);
+		let joint = |i: f32| pos2(bus, place.top() + 30.0 + STEP * i);
 		let computer = pos2(bus, place.bottom() - FOOT + 14.0);
 		let live = self.link_kind().is_some();
-		let open = TABS.iter().position(|(tab, _)| *tab == self.tab).unwrap_or_default();
+		let (ctx, id) = (ui.ctx().clone(), Id::unique("rail"));
+		// The joint that the light is at on its way to the open section, and how far it has come from the computer.
+		let time = motion::SOFT + 0.03 * self.way.abs() as f32;
+		let at = motion::go(
+			&ctx,
+			id.with("joint"),
+			self.tab.number() as f32,
+			time.min(motion::TRACE),
+		);
+		let light = motion::go(&ctx, id.with("light"), f32::from(u8::from(live)), motion::TRACE);
 
 		// The trace from the computer to the open section is live as long as there is a console.
 		let painter = ui.painter();
-		kit::trace(painter, vec![middle(0), middle(open)], board.edge);
-		let colour = if live { board.gold } else { board.edge };
-		kit::trace(painter, vec![middle(open), computer], colour);
+		kit::trace(painter, vec![joint(0.0), computer], board.edge);
+		if light > 0.0 {
+			kit::trace(
+				painter,
+				vec![computer + (joint(at) - computer) * light, computer],
+				board.gold,
+			);
+		}
 		// The open section goes on into its sheet.
 		let edge = place.right();
-		let turn = middle(open) + vec2(edge - bus - 8.0, edge - bus - 8.0);
-		kit::trace(painter, vec![middle(open), turn, pos2(edge, turn.y)], board.gold);
+		let turn = joint(at) + vec2(edge - bus - 8.0, edge - bus - 8.0);
+		kit::trace(painter, vec![joint(at), turn, pos2(edge, turn.y)], board.gold);
 		let contact = Rect::from_min_max(pos2(edge - 4.0, turn.y - 11.0), pos2(edge, turn.y + 11.0));
 		painter.rect_filled(contact, 0.0, board.gold);
 
 		for (i, ((tab, _), name)) in TABS.into_iter().zip(text::TABS).enumerate() {
-			let at = middle(i);
+			let (far, at) = (i as f32 - at, joint(i as f32));
 			let row = Rect::from_min_max(pos2(place.left() + 4.0, at.y - 18.0), pos2(bus + 7.0, at.y + 18.0));
 			let response = ui.interact(row, Id::unique(("section", name)), Sense::click());
 			let chosen = tab == self.tab;
@@ -65,23 +79,21 @@ impl App {
 			if chosen && std::mem::take(&mut self.focus_tab) {
 				response.request_focus();
 			}
-			let bright = chosen || response.hovered();
-			let colour = if bright { board.silk } else { board.silk_dim };
+			let bright = motion::lit(&ctx, response.id, chosen || response.hovered());
+			let colour = board.silk_dim.lerp_to_gamma(board.silk, bright);
 			let left = place.left() + if narrow { 9.0 } else { 14.0 };
 			let label = row.with_max_x(bus - 9.0).shrink2(vec2(2.0, 3.0));
 			kit::focus_place(&response, label);
 			let picture = Rect::from_min_size(pos2(left, at.y - 8.0), vec2(16.0, 16.0));
 			glyph(tab).paint(ui.painter(), picture, colour);
-			if live && i > open && !response.hovered() {
+			if live && light == 1.0 && far > 0.5 && !response.hovered() {
 				// The live trace runs through: a joint in its colour, no ring that breaks it.
 				ui.painter().circle_filled(at, 3.5, board.gold);
 			} else {
-				let ring = match (chosen, response.hovered()) {
-					(true, _) => board.gold,
-					(_, true) => board.silk,
-					_ => board.edge,
-				};
-				kit::pad(ui.painter(), at, ring, board.mask);
+				let over = motion::lit(&ctx, response.id.with("ring"), response.hovered() && !chosen);
+				let ring = board.edge.lerp_to_gamma(board.silk, over);
+				let gold = (1.0 - far.abs()).max(0.0);
+				kit::pad(ui.painter(), at, ring.lerp_to_gamma(board.gold, gold), board.mask);
 			}
 			if !narrow {
 				let rest = Rect::from_min_max(pos2(left + 26.0, row.top()), pos2(bus - 14.0, row.bottom()));
@@ -106,11 +118,11 @@ impl App {
 				self.open_tab(tab);
 			}
 		}
-		self.foot(ui, narrow, computer);
+		self.foot(ui, narrow, computer, light);
 	}
 
-	/// The computer, the console, and what is between them.
-	fn foot(&self, ui: &mut Ui, narrow: bool, computer: eframe::egui::Pos2) {
+	/// The computer, the console, and what is between them. `light` is how far the light has come to the console.
+	fn foot(&self, ui: &mut Ui, narrow: bool, computer: eframe::egui::Pos2, light: f32) {
 		let (board, place) = (board(ui), ui.max_rect());
 		let console = pos2(computer.x, place.bottom() - 18.0);
 		let kind = self.link_kind();
@@ -119,10 +131,14 @@ impl App {
 		let flow = match (kind, part) {
 			(None, _) if fault => Flow::Broken,
 			(None, _) => Flow::Open,
-			(_, Some(part)) => Flow::Part(part),
+			(_, Some(part)) => {
+				let part = motion::follow(ui.ctx(), Id::unique("link part"), part);
+				Flow::Part(part.min(light))
+			}
+			_ if light < 1.0 => Flow::Part(light),
 			_ => Flow::Live,
 		};
-		kit::link(ui, [computer, console], flow, board.mask);
+		kit::link(ui, [computer, console], flow, board.mask, light);
 		let all = Rect::from_min_max(pos2(place.left() + 4.0, computer.y - 10.0), console + vec2(7.0, 10.0));
 		let line = self.state_line().to_string();
 		let response = ui.interact(all, Id::unique("link"), Sense::hover());

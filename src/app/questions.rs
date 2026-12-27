@@ -350,8 +350,8 @@ impl App {
 		}
 	}
 
-	/// Show the first question, and do what the answer says.
-	pub fn ask(&mut self, ctx: &Context) {
+	/// Show the first question, of which so much is there, and do what the answer says.
+	pub fn ask(&mut self, ctx: &Context, light: f32) {
 		// Only the one that shows counts, because the console thread has one count at a time.
 		if let Some(Question::Delete(doomed)) = self.questions.front_mut()
 			&& doomed.ticket == 0
@@ -392,7 +392,7 @@ impl App {
 		let tries = address.is_some();
 		// Another text gets an area of its own, or it starts with the size and the scroll position of the last one.
 		let area = WidgetId::unique(("question", shown.since.to_bits()));
-		let modal = kit::question(ctx, area, &words.title, |ui| {
+		let modal = kit::question(ctx, area, light, &words.title, |ui| {
 			for text in &words.text {
 				ui.label(text);
 			}

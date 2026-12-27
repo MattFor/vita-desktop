@@ -27,6 +27,15 @@ impl Window {
 
 	/// The same with another backend.
 	pub fn with(state: &str, change: impl FnOnce(&mut Backend, State)) -> Self {
+		Self::build(state, false, change)
+	}
+
+	/// The same with motion, at 60 pictures a second.
+	pub fn moving(state: &str) -> Self {
+		Self::build(state, true, |_, _| {})
+	}
+
+	fn build(state: &str, moves: bool, change: impl FnOnce(&mut Backend, State)) -> Self {
 		let (vita, dir) = (State::new(), tempfile::tempdir().unwrap());
 		let mut backend = demo::backend(Some(state), vita.clone()).unwrap();
 		backend.captures = dir.path().join("Vita");
@@ -35,10 +44,15 @@ impl Window {
 		change(&mut backend, vita.clone());
 		let harness = Harness::builder()
 			.with_size([980.0, 680.0])
+			.with_step_dt(if moves { 1.0 / 60.0 } else { 0.25 })
 			.with_accessibility_check(true)
 			// The fonts for other scripts come with a real window.
 			.allow_missing_glyphs()
-			.build_eframe(|cc| App::new(cc, backend, Some(Theme::Light)));
+			.build_eframe(|cc| {
+				let mut app = App::new(cc, backend, Some(Theme::Light));
+				app.motion.calm = !moves;
+				app
+			});
 		Self { harness, vita, dir }
 	}
 
@@ -120,6 +134,11 @@ impl Window {
 			.contains(command)
 	}
 
+	/// How long the window waits before it draws again by itself.
+	pub fn rests(&self) -> Duration {
+		self.harness.output().viewport_output[&ViewportId::ROOT].repaint_delay
+	}
+
 	/// The name of what has the focus.
 	pub fn focus(&self) -> Option<String> {
 		let mut nodes = self.harness.root().children_recursive();
@@ -167,6 +186,74 @@ impl DroppedFile for File {
 	fn bytes(&self) -> Result<Vec<u8>, String> {
 		fs::read(&self.0).map_err(|e| e.to_string())
 	}
+}
+
+#[test]
+fn a_click_counts_in_the_middle_of_a_motion() {
+	let mut window = Window::moving("wifi");
+	window.connected();
+	window.press(Modifiers::COMMAND, Key::Num3);
+	window.until("all names", |w| {
+		w.shows("VitaShell, VITASHELL") && w.shows("Terminal, DEMO00008")
+	});
+	// One picture for each click, far less than a motion takes.
+	for (name, tab) in [
+		(text::SET_UP, Tab::Setup),
+		(text::FILES, Tab::Files),
+		(text::TRANSFERS, Tab::Transfers),
+		(text::APPS, Tab::Apps),
+	] {
+		window.harness.get_by_label(name).click();
+		window.harness.step();
+		assert!(window.harness.state().tab == tab, "{name}");
+	}
+	let harbour = "Harbour, DEMO00001, version 01.02";
+	let place = |w: &Window| w.harness.get_by_label(harbour).rect();
+	let first = place(&window);
+	assert!(window.rests() < Duration::from_millis(1));
+	window.harness.get_by_label(harbour).click();
+	window.harness.step();
+	assert_eq!(window.harness.state().apps.chosen().as_deref(), Some("DEMO00001"));
+	for key in [Key::ArrowRight, Key::ArrowRight, Key::ArrowLeft] {
+		window.harness.key_press(key);
+		window.harness.step();
+	}
+	assert_eq!(window.harness.state().apps.chosen().as_deref(), Some("DEMO00007"));
+	window.harness.run_steps(30);
+	assert_eq!(place(&window), first);
+}
+
+#[test]
+fn no_picture_is_drawn_while_nothing_changes() {
+	let long = Duration::from_millis(400);
+	for state in ["wifi", "no-console"] {
+		let mut window = Window::moving(state);
+		for key in [Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num1] {
+			window.press(Modifiers::COMMAND, key);
+			assert!(window.rests() < long);
+			window.until("the window rests", |w| w.rests() >= long);
+			for _ in 0..5 {
+				window.harness.step();
+				assert!(window.rests() >= long, "{state} {key:?}: {:?}", window.rests());
+			}
+		}
+	}
+}
+
+#[test]
+fn the_switch_ends_all_motion() {
+	let mut window = Window::moving("wifi");
+	window.connected();
+	window.press(Modifiers::COMMAND, Key::Num5);
+	window.click(text::ANIMATIONS);
+	assert!(!window.harness.state().motion.on());
+	let file = window.dir.path().join("settings/motion");
+	assert_eq!(fs::read_to_string(file).unwrap(), "animations off\n");
+	window.harness.step();
+	window.press(Modifiers::COMMAND, Key::Num4);
+	// Time for egui to settle, and too little for a motion.
+	window.harness.run_steps(3);
+	assert!(window.rests() > Duration::from_millis(1), "{:?}", window.rests());
 }
 
 #[test]

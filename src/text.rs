@@ -1188,6 +1188,9 @@ pub const PLUGIN_PAGES: [&str; 2] = [
 	"https://github.com/devnoname120/vitacompanion",
 	"https://github.com/devnoname120/vitastream",
 ];
+pub const WINDOW: &str = "Window";
+/// The tick that turns all motion on and off.
+pub const ANIMATIONS: &str = "Animations";
 pub const KEYS: &str = "Keys";
 pub const KEYS_TEXT: &str = "By their place on a US keyboard, while the picture has the focus. Drag with the left mouse \
 	button for the front touch panel, with the right one for the rear.";
