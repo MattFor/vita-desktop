@@ -575,8 +575,9 @@ impl Worker {
 					self.light();
 					(self.report)(Report::Dark(self.is_dark()));
 				}
-				self.tell_port(Port::Ready(info));
-				return self.start_input();
+				// Before the word: a move of the mouse that comes between them is lost.
+				self.start_input();
+				return self.tell_port(Port::Ready(info));
 			}
 			// It takes commands, so the reason is worth more than "not connected".
 			Ok((Err(Error::Disconnected(why)), _)) => Error::Io(io::Error::other(why)),
@@ -680,12 +681,10 @@ impl Worker {
 
 	fn send_input(&mut self) {
 		while let Some(vita) = &mut self.vita {
-			let commands = self.controls.take(Instant::now());
+			let (commands, left) = self.controls.take(Instant::now());
 			if commands.is_empty() {
 				return;
 			}
-			// What comes during the command does not have to wait.
-			let left = self.controls.waiting();
 			if let Err(e) = vita.run(&commands) {
 				return self.input_failed(&e);
 			}
