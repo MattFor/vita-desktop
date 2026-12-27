@@ -6,11 +6,14 @@ use eframe::egui::{self, text::LayoutJob};
 use eframe::egui::{
 	Align, Align2, Button, Checkbox, Color32, Context, FontId, Frame, Galley, Id, Layout, Margin, Mesh, Modal,
 	ModalResponse, Painter, Panel, Pos2, Rect, Response, RichText, Role, Sense, Shape, Slider, Stroke, StrokeKind,
-	TextEdit, TextStyle, TextWrapMode, TextureHandle, Ui, UiBuilder, Vec2, WidgetInfo, WidgetText, pos2, vec2,
+	TextEdit, TextStyle, TextWrapMode, TextureHandle, Ui, UiBuilder, Vec2, WidgetInfo, WidgetText, layers::ShapeIdx,
+	pos2, vec2,
 };
+use eframe::epaint::ClippedShape;
 
 pub use super::glyph::Glyph;
 use super::look::{self, board};
+use super::motion;
 
 /// The cut corner of a sheet and of a tile.
 const SHEET_CUT: f32 = 14.0;
@@ -46,8 +49,9 @@ pub enum Flow {
 	Broken,
 }
 
-/// Two pads and the straight trace between them. `ground` is the colour behind them.
-pub fn link(ui: &Ui, [from, to]: [Pos2; 2], flow: Flow, ground: Color32) {
+/// Two pads and the straight trace between them. `ground` is the colour behind them. `rest` is how much gold an open one
+/// still has.
+pub fn link(ui: &Ui, [from, to]: [Pos2; 2], flow: Flow, ground: Color32, rest: f32) {
 	let (board, painter) = (board(ui), ui.painter());
 	let along = (to - from).normalized();
 	let line = |a: Pos2, b: Pos2, colour| trace(painter, vec![a, b], colour);
@@ -67,6 +71,7 @@ pub fn link(ui: &Ui, [from, to]: [Pos2; 2], flow: Flow, ground: Color32) {
 				Flow::Broken => board.fault,
 				_ => board.edge,
 			};
+			let colour = colour.lerp_to_gamma(board.gold, rest);
 			// The ends at the gap turn away from each other.
 			let (middle, side) = (from + (to - from) / 2.0, along.rot90());
 			for (end, way) in [(from, -1.0), (to, 1.0)] {
@@ -77,7 +82,7 @@ pub fn link(ui: &Ui, [from, to]: [Pos2; 2], flow: Flow, ground: Color32) {
 					colour,
 				);
 			}
-			pads = [board.edge, colour];
+			pads = [board.edge.lerp_to_gamma(board.gold, rest), colour];
 		}
 	}
 	for (at, colour) in [from, to].into_iter().zip(pads) {
@@ -92,7 +97,11 @@ pub fn progress(ui: &mut Ui, width: f32, flow: Flow, name: &str) -> Response {
 		place.left_center() + vec2(6.0, 0.0),
 		place.right_center() - vec2(6.0, 0.0),
 	];
-	link(ui, ends, flow, board(ui).deep);
+	let drawn = match flow {
+		Flow::Part(part) => Flow::Part(motion::follow(ui.ctx(), response.id, part)),
+		flow => flow,
+	};
+	link(ui, ends, drawn, board(ui).deep, 0.0);
 	response.widget_info(|| {
 		let mut info = WidgetInfo::labeled(Role::ProgressIndicator, true, name);
 		if let Flow::Part(part) = flow {
@@ -224,30 +233,45 @@ pub enum Kind {
 	Chosen,
 }
 
+/// Whether the next widget is one that the pointer or the keyboard is on. It was drawn before.
+fn over(ui: &Ui) -> bool {
+	ui.ctx()
+		.read_response(ui.next_auto_id())
+		.is_some_and(|r| r.hovered() || r.is_pointer_button_down_on() || r.has_focus())
+}
+
+/// The colours of a widget on their way to these. A change of the theme is no motion.
+pub fn colours<const N: usize>(ui: &Ui, id: Id, to: [Color32; N], over: bool) -> [Color32; N] {
+	let id = id.with(("colours", ui.visuals().dark_mode));
+	motion::go(ui.ctx(), id, to, if over { motion::QUICK } else { motion::SOFT })
+}
+
 /// A button. `button` can be a text, a glyph and a text, or a `Button` with a shortcut.
 pub fn button<'a>(ui: &mut Ui, kind: Kind, enabled: bool, button: Button<'a>) -> Response {
-	let (board, before) = (board(ui), ui.style().clone());
+	let (board, before, over) = (board(ui), ui.style().clone(), enabled && over(ui));
+	let widgets = &before.visuals.widgets;
+	let widget = if over { &widgets.hovered } else { &widgets.inactive };
+	let (width, to) = match (kind, over) {
+		_ if !enabled => (1.0, [Color32::TRANSPARENT, board.line, board.silk]),
+		(Kind::Plain, _) => (
+			widget.bg_stroke.width,
+			[widget.weak_bg_fill, widget.bg_stroke.color, widget.fg_stroke.color],
+		),
+		(Kind::Gold, false) => (1.0, [board.gold, board.gold, board.on_gold]),
+		(Kind::Gold, true) => (1.0, [board.gold, board.silk, board.on_gold]),
+		(Kind::Danger, false) => (1.0, [board.deep, board.fault, board.fault]),
+		(Kind::Danger, true) => (1.0, [board.fault, board.fault, board.deep]),
+		(Kind::Chosen, false) => (1.0, [board.deep, board.gold, board.gold]),
+		(Kind::Chosen, true) => (1.0, [board.raised, board.gold, board.gold]),
+	};
+	let [fill, outline, text] = colours(ui, ui.next_auto_id(), to, over);
 	let style = ui.style_mut();
 	// egui writes a button in the font of the text.
 	style.text_styles.insert(TextStyle::Body, look::medium(15.0));
 	let widgets = &mut style.visuals.widgets;
-	for (widget, over) in [
-		(&mut widgets.inactive, false),
-		(&mut widgets.hovered, true),
-		(&mut widgets.active, true),
-	] {
-		let (fill, outline, text) = match (kind, over) {
-			_ if !enabled => (Color32::TRANSPARENT, board.line, board.silk),
-			(Kind::Plain, _) => break,
-			(Kind::Gold, false) => (board.gold, board.gold, board.on_gold),
-			(Kind::Gold, true) => (board.gold, board.silk, board.on_gold),
-			(Kind::Danger, false) => (board.deep, board.fault, board.fault),
-			(Kind::Danger, true) => (board.fault, board.fault, board.deep),
-			(Kind::Chosen, false) => (board.deep, board.gold, board.gold),
-			(Kind::Chosen, true) => (board.raised, board.gold, board.gold),
-		};
+	for widget in [&mut widgets.inactive, &mut widgets.hovered, &mut widgets.active] {
 		widget.weak_bg_fill = fill;
-		widget.bg_stroke = Stroke::new(1.0, outline);
+		widget.bg_stroke = Stroke::new(width, outline);
 		widget.fg_stroke.color = text;
 	}
 	let response = ui.add_enabled(enabled, button);
@@ -280,8 +304,15 @@ pub fn tool(ui: &mut Ui, glyph: Glyph, name: &str, enabled: bool, chosen: Option
 
 /// A box to check.
 pub fn check(ui: &mut Ui, checked: &mut bool, name: &str, enabled: bool) -> Response {
-	let (board, before) = (board(ui), ui.style().clone());
-	let on = *checked;
+	let (board, before, over) = (board(ui), ui.style().clone(), over(ui));
+	let widgets = &before.visuals.widgets;
+	let to = match (*checked, enabled, over) {
+		(true, ..) => [board.gold; 2],
+		(false, true, true) => [board.deep, widgets.hovered.bg_stroke.color],
+		(false, true, false) => [board.deep, widgets.inactive.bg_stroke.color],
+		(false, false, _) => [board.deep, widgets.noninteractive.bg_stroke.color],
+	};
+	let [fill, outline] = colours(ui, ui.next_auto_id(), to, over);
 	let widgets = &mut ui.visuals_mut().widgets;
 	for widget in [
 		&mut widgets.noninteractive,
@@ -289,10 +320,8 @@ pub fn check(ui: &mut Ui, checked: &mut bool, name: &str, enabled: bool) -> Resp
 		&mut widgets.hovered,
 		&mut widgets.active,
 	] {
-		widget.bg_fill = if on { board.gold } else { board.deep };
-		if on {
-			widget.bg_stroke.color = board.gold;
-		}
+		widget.bg_fill = fill;
+		widget.bg_stroke.color = outline;
 	}
 	// The tick has the colour of the text, so the name is written beside the box and not in it.
 	let response = ui.add_enabled(enabled, Checkbox::new(checked, name));
@@ -324,6 +353,7 @@ pub fn slider(ui: &mut Ui, value: &mut f32) -> Response {
 pub fn field(ui: &mut Ui, text: &mut String, width: f32, hint: &str, wrong: bool) -> Response {
 	let board = board(ui);
 	let outline = if wrong { board.fault } else { board.edge };
+	let [outline] = colours(ui, ui.next_auto_id(), [outline], wrong);
 	let frame = Frame::new()
 		.fill(board.deep)
 		.stroke(Stroke::new(1.0, outline))
@@ -386,14 +416,16 @@ pub fn path(ui: &mut Ui, segments: &[&str], edit: &str) -> Option<PathClick> {
 		);
 		let response = ui.interact(button, ui.scope_id().with(("path", i)), Sense::click());
 		response.widget_info(|| WidgetInfo::labeled(Role::Button, true, segments[i]));
-		if response.hovered() {
-			ui.painter().rect_filled(button, 0.0, board.raised);
+		let light = motion::lit(ui.ctx(), response.id, response.hovered());
+		if light > 0.0 {
+			ui.painter()
+				.rect_filled(button, 0.0, board.raised.gamma_multiply(light));
 		}
 		let last = i + 1 == segments.len();
-		let colour = if last || response.hovered() {
+		let colour = if last {
 			board.silk
 		} else {
-			board.silk_dim
+			board.silk_dim.lerp_to_gamma(board.silk, light)
 		};
 		let at = pos2(button.left() + PAD, button.center().y - text.size().y / 2.0);
 		ui.painter().galley(at, text, colour);
@@ -413,12 +445,14 @@ pub fn path(ui: &mut Ui, segments: &[&str], edit: &str) -> Option<PathClick> {
 
 // Lists.
 
-/// Whether a row is chosen, and its neighbours are: the trace joins the pads of those.
+/// Whether a row or a tile is chosen, and its neighbours are: the trace joins the pads of those.
 #[derive(Clone, Copy, Default)]
 pub struct Mark {
 	pub chosen: bool,
 	pub above: bool,
 	pub below: bool,
+	/// It is the only one, so [`Chosen`] draws its mark.
+	pub alone: bool,
 }
 
 impl Mark {
@@ -428,8 +462,51 @@ impl Mark {
 			chosen: chosen(row),
 			above: row > 0 && chosen(row - 1),
 			below: chosen(row + 1),
+			alone: false,
 		}
 	}
+
+	pub fn alone(chosen: bool) -> Self {
+		Self {
+			chosen,
+			alone: true,
+			..Self::default()
+		}
+	}
+}
+
+/// The mark of the one thing that is chosen in a list. It goes from the last one to the next.
+pub struct Chosen {
+	id: Id,
+	band: ShapeIdx,
+}
+
+impl Chosen {
+	/// Before the rows, because its band is below what is in them.
+	pub fn new(ui: &Ui, id: Id) -> Self {
+		let band = ui.painter().add(Shape::Noop);
+		Self { id, band }
+	}
+
+	/// After the rows: the one with this key is here.
+	pub fn row(self, ui: &Ui, key: Id, place: Rect) {
+		let (board, painter) = (board(ui), ui.painter());
+		let place = motion::glide(ui.ctx(), self.id, key, place, painter.clip_rect());
+		painter.set(self.band, Shape::rect_filled(place, 0.0, board.raised));
+		pad(painter, pad_place(place), board.gold, board.raised);
+	}
+
+	pub fn tile(self, ui: &Ui, key: Id, place: Rect) {
+		let place = motion::glide(ui.ctx(), self.id, key, place, ui.clip_rect());
+		let outline = Stroke::new(2.0, board(ui).gold);
+		ui.painter()
+			.add(cut_shape(place.shrink(3.0), TILE_CUT, Color32::TRANSPARENT, outline));
+	}
+}
+
+/// The place of the pad in a row.
+fn pad_place(row: Rect) -> Pos2 {
+	pos2(row.left() + GUTTER / 2.0, row.center().y)
 }
 
 /// A row of a list, without what is in it: that starts after `GUTTER`. Like in any list, Tab stops at one row only.
@@ -439,30 +516,47 @@ pub fn row(ui: &mut Ui, id: Id, height: f32, mark: Mark, stop: bool) -> Response
 	if !ui.is_rect_visible(place) {
 		return response;
 	}
-	focus_place(&response, place.shrink(3.0));
+	focus_part(&response, place.shrink(3.0), [ui.scope_id(), id], ui.clip_rect());
 	let (board, painter) = (board(ui), ui.painter());
-	let over = response.hovered();
-	if mark.chosen || over {
-		painter.rect_filled(place, 0.0, board.raised);
+	let [light, over] = lights(ui, &response, mark.chosen && !mark.alone);
+	if light > 0.0 {
+		painter.rect_filled(place, 0.0, board.raised.gamma_multiply(light));
 	}
-	let middle = pos2(place.left() + GUTTER / 2.0, place.center().y);
-	if mark.chosen {
+	let middle = pad_place(place);
+	if mark.chosen && mark.alone {
+		// `Chosen` draws the rest.
+	} else if mark.chosen {
 		let top = if mark.above { place.top() } else { middle.y };
 		let bottom = if mark.below { place.bottom() } else { middle.y };
 		if top < bottom {
 			trace(painter, vec![pos2(middle.x, top), pos2(middle.x, bottom)], board.gold);
 		}
 		pad(painter, middle, board.gold, board.raised);
-	} else if over {
-		pad(painter, middle, board.edge, board.raised);
+	} else if over > 0.0 {
+		let colours = [board.edge, board.raised].map(|colour| colour.gamma_multiply(over));
+		pad(painter, middle, colours[0], colours[1]);
 	}
 	response
+}
+
+/// How much light is on a row or a tile: on its ground, and of the pointer alone.
+fn lights(ui: &Ui, response: &Response, chosen: bool) -> [f32; 2] {
+	let (ctx, id) = (ui.ctx(), response.id);
+	// What scrolls past a pointer that rests would leave a trail.
+	let [comes, goes] = if ui.input(|i| i.pointer.is_still()) {
+		[0.0; 2]
+	} else {
+		[motion::QUICK, motion::SOFT]
+	};
+	let over = motion::fade(ctx, id.with("over"), response.hovered(), comes, goes);
+	[motion::lit(ctx, id.with("chosen"), chosen).max(over), over]
 }
 
 /// What stands for a thing: its picture, or a glyph while there is none.
 #[derive(Clone, Copy)]
 pub enum Thumb<'a> {
-	Picture(&'a TextureHandle),
+	/// With the time when it came.
+	Picture(&'a TextureHandle, f64),
 	Glyph(Glyph),
 }
 
@@ -470,7 +564,8 @@ impl Thumb<'_> {
 	/// Draw it as large as it fits. A picture has the cut corner.
 	pub fn paint(self, ui: &Ui, place: Rect) {
 		match self {
-			Self::Picture(texture) => {
+			Self::Picture(texture, since) => {
+				let light = Color32::WHITE.gamma_multiply(motion::came(ui.ctx(), since));
 				let size = texture.resolution_vec2();
 				let scale = (place.size() / size).min_elem();
 				let place = Align2::CENTER_CENTER.align_size_within_rect(size * scale, place);
@@ -480,7 +575,7 @@ impl Thumb<'_> {
 					mesh.vertices.push(eframe::epaint::Vertex {
 						pos: at,
 						uv: uv.to_pos2(),
-						color: Color32::WHITE,
+						color: light,
 					});
 				}
 				for i in 1..4 {
@@ -520,7 +615,7 @@ pub fn tile(
 	place: Rect,
 	thumb: Thumb<'_>,
 	[name, second]: [&str; 2],
-	chosen: bool,
+	mark: Mark,
 	stop: bool,
 ) -> Response {
 	let response = ui.interact(place, id, if stop { Sense::click() } else { Sense::CLICK });
@@ -529,14 +624,16 @@ pub fn tile(
 	}
 	let board = board(ui);
 	let ground = place.shrink(3.0);
-	focus_place(&response, ground);
-	if chosen || response.hovered() {
-		let outline = if chosen {
-			Stroke::new(2.0, board.gold)
-		} else {
-			Stroke::new(1.0, board.edge)
+	focus_part(&response, ground, [ui.scope_id(), id], ui.clip_rect());
+	let [light, over] = lights(ui, &response, mark.chosen);
+	if light > 0.0 {
+		let outline = match (mark.chosen, mark.alone) {
+			(true, false) => Stroke::new(2.0, board.gold),
+			// The frame of `Chosen` comes over it.
+			_ => Stroke::new(1.0, board.edge.gamma_multiply(over)),
 		};
-		ui.painter().add(cut_shape(ground, TILE_CUT, board.raised, outline));
+		let fill = board.raised.gamma_multiply(light);
+		ui.painter().add(cut_shape(ground, TILE_CUT, fill, outline));
 	}
 	let inside = ground.shrink(9.0);
 	let picture = Rect::from_min_size(inside.min, vec2(inside.width(), 96.0));
@@ -570,16 +667,46 @@ fn hatch(painter: &Painter, place: Rect, colour: Color32) {
 	}
 }
 
-/// A sheet over the window, which waits for an answer. `add` puts the text and the buttons in it.
-pub fn question<R>(ctx: &Context, id: Id, title: &str, add: impl FnOnce(&mut Ui) -> R) -> ModalResponse<R> {
+/// The sheet comes after the hatch and goes before it, so that its text is not seen through the text below.
+fn sheet_light(light: f32) -> f32 {
+	light.powi(3)
+}
+
+/// The last question as it was drawn, to go away.
+#[derive(Clone)]
+struct Leaving(Vec<ClippedShape>);
+
+/// How much is there of a question and of the hatch behind it, from 0 to 1. Once in each pass, before [`question`].
+pub fn asks(ctx: &Context, asks: bool) -> f32 {
+	let id = Id::unique("question");
+	let light = motion::fade(ctx, id, asks, motion::SOFT, motion::QUICK);
+	if light > 0.0 {
+		let mut painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, id));
+		let mask = look::of(&ctx.global_style().visuals).mask;
+		hatch(&painter, ctx.content_rect(), mask.gamma_multiply(light));
+		if let Some(Leaving(shapes)) = ctx.data(|d| d.get_temp(id)).filter(|_| !asks) {
+			painter.set_opacity(sheet_light(light));
+			for shape in shapes {
+				painter.with_clip_rect(shape.clip_rect).add(shape.shape);
+			}
+		}
+	} else {
+		ctx.data_mut(|d| d.remove::<Leaving>(id));
+	}
+	light
+}
+
+/// A sheet over the window, which waits for an answer. `add` puts the text and the buttons in it. `light` is how much of
+/// it is there.
+pub fn question<R>(ctx: &Context, id: Id, light: f32, title: &str, add: impl FnOnce(&mut Ui) -> R) -> ModalResponse<R> {
 	let whole = ctx.content_rect();
-	Modal::new(id)
+	let modal = Modal::new(id)
 		.area(Modal::default_area(id).fade_in(false))
 		.frame(Frame::NONE)
 		.backdrop_color(Color32::TRANSPARENT)
 		.show(ctx, |ui| {
+			ui.multiply_opacity(sheet_light(light));
 			let board = board(ui);
-			hatch(&ui.painter().with_clip_rect(whole), whole, board.mask);
 			let ground = ui.painter().add(Shape::Noop);
 			let inside = Frame::new().inner_margin(18.0).show(ui, |ui| {
 				ui.set_width((whole.width() - 72.0).min(440.0));
@@ -597,7 +724,11 @@ pub fn question<R>(ctx: &Context, id: Id, title: &str, add: impl FnOnce(&mut Ui)
 			);
 			ui.painter().set(ground, shape);
 			inside.inner
-		})
+		});
+	let layer = modal.response.layer_id;
+	let shapes = ctx.graphics(|g| g.get(layer).map(|list| list.all_entries().cloned().collect()));
+	ctx.data_mut(|d| d.insert_temp(Id::unique("question"), Leaving(shapes.unwrap_or_default())));
+	modal
 }
 
 /// The buttons at the end of a question, from the right.
@@ -609,7 +740,8 @@ pub fn answers<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
 /// Say over the whole window what happens to files that are let go on it.
 pub fn drop_here(ctx: &Context, text: &str) {
 	let layer = egui::LayerId::new(egui::Order::Foreground, Id::unique("drop"));
-	let (painter, place) = (ctx.layer_painter(layer), ctx.content_rect());
+	let (mut painter, place) = (ctx.layer_painter(layer), ctx.content_rect());
+	painter.set_opacity(motion::lit(ctx, layer.id, true));
 	let style = ctx.global_style();
 	let board = look::of(&style.visuals);
 	hatch(&painter, place, board.mask);
@@ -625,8 +757,22 @@ pub fn drop_here(ctx: &Context, text: &str) {
 	painter.galley(sheet.center() - text.size() / 2.0, text, board.silk);
 }
 
+/// What the line of `focus` goes around.
+#[derive(Clone, Copy)]
+struct Focus {
+	place: Rect,
+	key: Id,
+	/// From where the line can come to it. Of a list, this is what shows.
+	near: Rect,
+	/// The list that it is a part of, if it is one. The line goes from one part to the next, and starts anew elsewhere.
+	list: Option<Id>,
+	/// The pass that drew it.
+	seen: u64,
+}
+
 /// Mark the control that has the keyboard with a line around it. Once for the whole window, after everything else.
-pub fn focus(ctx: &Context) {
+/// `light` is how much is there of a question.
+pub fn focus(ctx: &Context, light: f32) {
 	let Some(id) = ctx.memory(|m| m.focused()).filter(|_| ctx.input(|i| i.focused)) else {
 		return;
 	};
@@ -643,20 +789,72 @@ pub fn focus(ctx: &Context) {
 	} else {
 		control.interact_rect
 	};
-	let place = ctx.data(|d| d.get_temp(id)).unwrap_or(control.rect);
-	if place == Rect::NOTHING {
+	let seen = ctx.cumulative_pass_nr();
+	let focus = ctx.data(|d| d.get_temp(id)).unwrap_or(Focus {
+		place: control.rect,
+		key: id,
+		near: near(control.rect),
+		list: None,
+		seen,
+	});
+	if focus.place == Rect::NOTHING || focus.seen != seen {
 		return;
 	}
-	let painter = ctx.layer_painter(control.layer_id).with_clip_rect(clip);
+	let clip = focus.list.map_or(clip, |_| clip.intersect(focus.near));
+	let place = if focus.near == Rect::NOTHING {
+		focus.place
+	} else {
+		let line = Id::unique(("focus", layer, focus.list));
+		motion::glide(ctx, line, focus.key, focus.place, focus.near)
+	};
+	let mut painter = ctx.layer_painter(layer).with_clip_rect(clip);
+	if layer.order != egui::Order::Background {
+		painter.set_opacity(light);
+	}
 	let around = place.expand(3.0).intersect(clip);
+	if !around.is_positive() {
+		return;
+	}
 	let gold = look::of(&ctx.global_style().visuals).gold;
 	painter.rect_stroke(around, 0.0, Stroke::new(2.0, gold), StrokeKind::Inside);
 }
 
+/// From how far the line of `focus` comes to a control at this place. It does not fly over the window, nor become as
+/// large as a list or the picture.
+fn near(place: Rect) -> Rect {
+	if place.height() < 200.0 {
+		place.expand(200.0)
+	} else {
+		Rect::NOTHING
+	}
+}
+
 /// The line of `focus` goes around this place, and not around the whole control. `Rect::NOTHING`: there is no line.
 pub fn focus_place(control: &Response, place: Rect) {
+	put_focus(control, place, control.id, near(place), None);
+}
+
+/// The same for the part of this list with this key. `view` is what shows of the list.
+pub fn focus_part(control: &Response, place: Rect, [list, key]: [Id; 2], view: Rect) {
+	put_focus(control, place, key, view, Some(list));
+}
+
+fn put_focus(control: &Response, place: Rect, key: Id, near: Rect, list: Option<Id>) {
+	let focus = Focus {
+		place,
+		key,
+		near,
+		list,
+		seen: control.ctx.cumulative_pass_nr(),
+	};
 	// Without the focus too: it can come later in the same picture.
-	control.ctx.data_mut(|d| d.insert_temp(control.id, place));
+	control.ctx.data_mut(|d| d.insert_temp(control.id, focus));
+}
+
+/// The part of this list that has the focus, as far as it shows.
+pub fn focused(ctx: &Context, list: Id) -> Option<Rect> {
+	let focus = ctx.data(|d| d.get_temp::<Focus>(list))?;
+	focus.list.map(|_| focus.place.intersect(focus.near))
 }
 
 #[cfg(test)]
@@ -688,7 +886,7 @@ mod tests {
 			let list = ui.interact(ui.max_rect(), Id::unique("list"), Sense::click());
 			focus_place(&list, place);
 			list.request_focus();
-			focus(ui.ctx());
+			focus(ui.ctx(), 1.0);
 		});
 		assert_eq!(line, Some(place.expand(3.0)));
 	}
@@ -699,10 +897,10 @@ mod tests {
 		look::apply(&ctx);
 		let draw = || {
 			line(&ctx, |ui| {
-				question(ui.ctx(), Id::unique("question"), "Delete it?", |ui| {
+				question(ui.ctx(), Id::unique("question"), 1.0, "Delete it?", |ui| {
 					plain(ui, true, "Cancel").request_focus();
 				});
-				focus(ui.ctx());
+				focus(ui.ctx(), 1.0);
 			})
 		};
 		assert_eq!(draw(), None);

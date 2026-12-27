@@ -1195,14 +1195,17 @@ pub const PLUGIN_PAGES: [&str; 2] = [
 	"https://github.com/devnoname120/vitacompanion",
 	"https://github.com/devnoname120/vitastream",
 ];
+pub const WINDOW: &str = "Window";
+/// The tick that turns all motion on and off.
+pub const ANIMATIONS: &str = "Animations";
 pub const KEYS: &str = "Keys";
 pub const KEYS_TEXT: &str = "By their place on a US keyboard, while the picture has the focus. Drag with the left mouse \
 	button for the front touch panel, with the right one for the rear.";
 pub const KEYS_CHANGE: &str = "To change a key, click it. A button has up to two.";
 pub const KEYS_USUAL: &str = "Normal";
-pub const FPS_TEXT: &str = "In FPS mode the mouse is the right stick, and its buttons are keys. F4 on the Screen section \
-	starts and ends it.";
-pub const FPS_CHANGE: &str = "To change a key, click it. Then press a key, or press a mouse button on the same place. A \
+pub const FPS_TEXT: &str = "In FPS mode the mouse is the right stick, and its buttons are keys. F4 on Screen starts and \
+	ends it.";
+pub const FPS_CHANGE: &str = "To change a key, click it. Then press a key, or a mouse button on the same place. A \
 	button has up to two.";
 pub const SENSITIVITY: &str = "Sensitivity";
 pub const DEAD_ZONE: &str = "Dead zone";

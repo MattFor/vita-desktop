@@ -214,7 +214,7 @@ pub fn fonts() -> FontDefinitions {
 
 /// Follow the system's choice of light or dark. The window library does it, except on Linux.
 #[cfg(not(target_os = "linux"))]
-pub fn follow_system(_tell: &Tell) {}
+pub fn follow_system(_tell: &Tell, _theme: bool) {}
 
 /// Light or dark, as the settings portal says it. 0 is no preference, which desktops show as light.
 #[cfg(target_os = "linux")]
@@ -231,16 +231,33 @@ fn scheme(value: &zbus::zvariant::Value<'_>) -> Option<eframe::egui::Theme> {
 	}
 }
 
-/// Follow the desktop's choice of light or dark, as its settings portal tells it. Without a portal it stays dark.
+/// Whether the desktop asks for less motion: the portal says it with a number, and GNOME with a switch for animations.
 #[cfg(target_os = "linux")]
-pub fn follow_system(tell: &Tell) {
+fn calm(value: &zbus::zvariant::Value<'_>) -> Option<bool> {
+	use zbus::zvariant::Value;
+
+	match value {
+		Value::Value(inner) => calm(inner),
+		Value::U32(reduced) => Some(*reduced == 1),
+		Value::Bool(animations) => Some(!animations),
+		_ => None,
+	}
+}
+
+/// Follow the desktop's choice of less motion and, if `theme`, of light or dark, as its settings portal tells it. Without
+/// a portal it stays dark.
+#[cfg(target_os = "linux")]
+pub fn follow_system(tell: &Tell, theme: bool) {
 	use zbus::blocking::{Connection, Proxy};
 	use zbus::zvariant::{OwnedValue, Value};
 
 	use super::Event;
 
-	const SPACE: &str = "org.freedesktop.appearance";
-	const KEY: &str = "color-scheme";
+	const SCHEME: (&str, &str) = ("org.freedesktop.appearance", "color-scheme");
+	const CALM: [(&str, &str); 2] = [
+		("org.freedesktop.appearance", "reduced-motion"),
+		("org.gnome.desktop.interface", "enable-animations"),
+	];
 	let tell = tell.clone();
 	let follow = move || -> zbus::Result<()> {
 		let bus = Connection::session()?;
@@ -251,17 +268,33 @@ pub fn follow_system(tell: &Tell) {
 			"org.freedesktop.portal.Settings",
 		)?;
 		let changes = portal.receive_signal("SettingChanged")?;
-		let now: OwnedValue = portal.call("Read", &(SPACE, KEY))?;
-		if let Some(theme) = scheme(&now) {
-			tell.send(Event::Theme(theme));
+		let mut asks = [false; 2];
+		let mut follow = |setting: (&str, &str), value: &Value<'_>| {
+			if theme
+				&& setting == SCHEME
+				&& let Some(theme) = scheme(value)
+			{
+				return tell.send(Event::Theme(theme));
+			}
+			let at = CALM.iter().position(|calm| *calm == setting);
+			match at.zip(calm(value)) {
+				Some((at, calm)) if asks[at] != calm => {
+					asks[at] = calm;
+					tell.send(Event::Calm(asks.contains(&true)))
+				}
+				_ => true,
+			}
+		};
+		for setting in [SCHEME].into_iter().chain(CALM) {
+			// Not every desktop has them all.
+			if let Ok(value) = portal.call::<_, _, OwnedValue>("Read", &setting) {
+				follow(setting, &value);
+			}
 		}
 		for change in changes {
 			let body = change.body();
 			let (space, key, value): (&str, &str, Value<'_>) = body.deserialize()?;
-			if (space, key) == (SPACE, KEY)
-				&& let Some(theme) = scheme(&value)
-				&& !tell.send(Event::Theme(theme))
-			{
+			if !follow((space, key), &value) {
 				break;
 			}
 		}
@@ -344,5 +377,24 @@ mod tests {
 			assert_eq!(scheme(&Value::Value(Box::new(Value::U32(value)))), Some(theme));
 		}
 		assert_eq!(scheme(&Value::Bool(true)), None);
+	}
+
+	#[cfg(target_os = "linux")]
+	#[test]
+	fn the_desktop_can_ask_for_less_motion() {
+		use zbus::zvariant::Value;
+
+		use super::calm;
+
+		for (value, asks) in [
+			(Value::U32(0), Some(false)),
+			(Value::U32(1), Some(true)),
+			(Value::Bool(true), Some(false)),
+			(Value::Bool(false), Some(true)),
+			(Value::Value(Box::new(Value::U32(1))), Some(true)),
+			(Value::from("reduce"), None),
+		] {
+			assert_eq!(calm(&value), asks, "{value:?}");
+		}
 	}
 }

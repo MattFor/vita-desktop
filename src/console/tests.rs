@@ -433,12 +433,14 @@ fn a_slow_console_is_not_behind_the_mouse() {
 	let controls = &bench.console.controls;
 	controls.focus(true, true);
 	let start = Instant::now();
-	let mut x = 0.0;
+	let mut before = start;
 	while start.elapsed() < Duration::from_millis(1500) {
-		x = 40.0 - x;
-		let feel = crate::input::mouse::Feel::default();
-		controls.turn(eframe::egui::vec2(20.0 + x, 0.0), feel, Instant::now());
 		thread::sleep(Duration::from_millis(2));
+		// Always faster, so that each move is another place of the stick.
+		let (now, feel) = (Instant::now(), crate::input::mouse::Feel::default());
+		let speed = 1500.0 * (now - start).as_secs_f32();
+		controls.turn(eframe::egui::vec2(speed * (now - before).as_secs_f32(), 0.0), feel, now);
+		before = now;
 	}
 	let stopped = Instant::now();
 	while !bench.commands().ends_with("release right-stick") {

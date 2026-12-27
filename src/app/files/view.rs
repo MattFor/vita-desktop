@@ -15,8 +15,8 @@ use super::super::kit::{self, GUTTER, Glyph, Mark, PathClick, Thumb};
 use super::super::look::{self, board};
 use super::super::questions::findings;
 use super::super::transfers::can_drop;
-use super::super::{App, apps::Apps};
-use super::{Do, Files, PATIENCE, Typed, glyph, want};
+use super::super::{App, apps::Apps, motion};
+use super::{Do, Files, PATIENCE, Seen, Typed, glyph, want};
 use crate::console::NotListed;
 use crate::console::files::amount;
 use crate::files::{Area, Column, Folder, Item, Kind, Pick, Want, within};
@@ -101,9 +101,13 @@ fn title<'a>(apps: &'a Apps, item: &Item) -> Option<&'a str> {
 fn thumb<'a>(apps: &'a Apps, item: &Item) -> Thumb<'a> {
 	let app = item.id.as_ref().and_then(|id| apps.known(id));
 	match app {
-		Some((_, picture @ Thumb::Picture(_))) => picture,
+		Some((_, picture @ Thumb::Picture(..))) => picture,
 		_ => Thumb::Glyph(glyph(item.kind)),
 	}
+}
+
+fn picture(seen: &Seen) -> Option<Thumb<'_>> {
+	Some(Thumb::Picture(seen.picture.as_ref()?, seen.came))
 }
 
 fn entry_name(apps: &Apps, item: &Item) -> String {
@@ -306,21 +310,23 @@ impl Files {
 		ui.spacing_mut().item_spacing.y = 0.0;
 		ui.add_space(6.0);
 		let mut moved = None;
+		let (mark, mut open) = (kit::Chosen::new(ui, Id::unique("open place")), None);
 		for (i, (glyph, name, path)) in places.iter().enumerate() {
 			let drive = |i: usize| places.get(i).is_some_and(|(glyph, ..)| *glyph == Glyph::Drive);
 			if i > 0 && drive(i) && !drive(i - 1) {
 				ui.add_space(12.0);
 			}
 			let chosen = current == Some(i);
-			let response = kit::row(ui, id(i), ROW, Mark::of(i, |i| current == Some(i)), stop == i);
+			let response = kit::row(ui, id(i), ROW, Mark::alone(chosen), stop == i);
 			response.widget_info(|| WidgetInfo::selected(Role::Button, true, chosen, name));
 			let row = response.rect;
+			if chosen {
+				// By its path, because the console tells the places one after the other.
+				open = Some((Id::unique(("open place", path.as_str())), row));
+			}
 			let picture = Rect::from_center_size(pos2(row.left() + GUTTER + 10.0, row.center().y), Vec2::splat(16.0));
-			let colour = if chosen || response.hovered() {
-				board(ui).silk
-			} else {
-				board(ui).silk_dim
-			};
+			let light = motion::lit(ui.ctx(), id(i).with("glyph"), chosen || response.hovered());
+			let colour = board(ui).silk_dim.lerp_to_gamma(board(ui).silk, light);
 			glyph.paint(ui.painter(), picture, colour);
 			let rest = Rect::from_min_max(pos2(picture.right() + 8.0, row.top()), row.max - vec2(4.0, 0.0));
 			kit::write(ui, rest, Align2::LEFT_CENTER, name, look::medium(15.0), board(ui).silk);
@@ -349,6 +355,9 @@ impl Files {
 					}
 				});
 			}
+		}
+		if let Some((key, row)) = open {
+			mark.row(ui, key, row);
 		}
 		if let Some(next) = moved {
 			self.place = Some(next);
@@ -423,11 +432,18 @@ impl App {
 			what = what.or(preview.inner);
 		}
 		let entries = CentralPanel::no_frame().show(ui, |ui| {
-			if self.files.folder.is_some() {
-				self.entries(ui, &mut wants)
-			} else {
-				self.no_entries(ui)
-			}
+			let files = &self.files;
+			let path = files.folder.as_ref().map(|folder| folder.path.as_str());
+			let shows = Id::unique((path, files.failed.is_some(), files.tiles()));
+			let light = motion::fresh(ui.ctx(), Id::unique("entries"), shows);
+			let aside = vec2(files.turn * motion::ASIDE * (1.0 - light), 0.0);
+			motion::drawn(ui, aside, light, |ui| {
+				if self.files.folder.is_some() {
+					self.entries(ui, &mut wants)
+				} else {
+					self.no_entries(ui)
+				}
+			})
 		});
 		what = what.or(entries.inner).or(self.files.menu(ui));
 		wants.retain(|want| !self.files.seen.has(want));
@@ -466,6 +482,7 @@ impl App {
 			if kit::tool(ui, glyph, name, true, Some(tiles == as_tiles)).clicked() && tiles != as_tiles {
 				files.settings.set_tiles(area, as_tiles);
 				files.scroll = true;
+				files.turn = 0.0;
 				save = true;
 			}
 		}
@@ -701,11 +718,10 @@ impl App {
 		let mut columns = 1;
 		let mut unnamed = Vec::new();
 		let salt = ("files", folder.path.as_str(), tiles);
-		let area = ScrollArea::vertical()
-			.id_salt(salt)
-			.animated(false)
-			.auto_shrink(false)
-			.show_viewport(ui, |ui, view| {
+		let area = ScrollArea::vertical().id_salt(salt).animated(false).auto_shrink(false);
+		let shown = Id::unique(salt);
+		let area = motion::scroll(ui, shown, area, |ui, area| {
+			area.show_viewport(ui, |ui, view| {
 				let width = ui.available_width();
 				if tiles {
 					columns = kit::tiles(width - 2.0 * INSET);
@@ -752,9 +768,14 @@ impl App {
 				if !list.dragged() {
 					files.band = None;
 				}
+				let id = |i: usize| Id::unique(("file", &folder.items[folder.shown[i]].name));
 				if let Some(at) = position {
-					kit::focus_place(&list, place(at).intersect(ground).shrink(3.0));
+					kit::focus_part(&list, place(at).shrink(3.0), [shown, id(at)], ground);
 					if scroll {
+						// The field for a name has to be there for the next letter.
+						if files.rename.is_none() {
+							motion::reveal(ui.ctx());
+						}
 						ui.scroll_to_rect(place(at), None);
 					}
 				} else {
@@ -768,9 +789,12 @@ impl App {
 				if !scroll && files.rename.as_ref().is_some_and(|rename| !shows(&rename.from)) {
 					files.rename = None;
 				}
+				let mut chosen = (0..count).filter(|i| folder.items[folder.shown[*i]].chosen);
+				let alone = chosen.next().filter(|_| chosen.next().is_none());
+				let frame = kit::Chosen::new(ui, shown.with("chosen"));
 				for i in first..last {
 					let (number, item) = (folder.shown[i], &folder.items[folder.shown[i]]);
-					let (id, rect) = (Id::unique(("file", &item.name)), place(i));
+					let (id, rect) = (id(i), place(i));
 					let columns = Columns::of(rect, folder, title(apps, item).is_some());
 					let app = item.id.as_ref();
 					unnamed.extend(
@@ -778,11 +802,15 @@ impl App {
 							.cloned(),
 					);
 					let renames = files.rename.as_mut().filter(|rename| rename.from == item.name);
+					let mark = match alone {
+						Some(alone) => Mark::alone(alone == i),
+						None => Mark::of(i, |i| folder.shown.get(i).is_some_and(|i| folder.items[*i].chosen)),
+					};
 					let response = if tiles {
 						let picture = want(item, false);
 						let seen = picture.as_ref().and_then(|want| files.seen.get(want));
 						let small = match seen {
-							Some(seen) => seen.picture.as_ref().map(Thumb::Picture),
+							Some(seen) => self::picture(seen),
 							None => {
 								wants.extend(picture);
 								None
@@ -793,9 +821,8 @@ impl App {
 							None => [item.label.as_str(), ""],
 						};
 						let small = small.unwrap_or_else(|| thumb(apps, item));
-						kit::tile(ui, id, rect, small, texts, item.chosen, false)
+						kit::tile(ui, id, rect, small, texts, mark, false)
 					} else {
-						let mark = Mark::of(i, |i| folder.shown.get(i).is_some_and(|i| folder.items[*i].chosen));
 						let mut line = ui.new_child(UiBuilder::new().max_rect(rect));
 						let response = kit::row(&mut line, id, ROW, mark, false);
 						draw(ui, apps, item, &columns, renames.is_some());
@@ -860,12 +887,17 @@ impl App {
 						}
 					}
 				}
+				if let Some(alone) = alone {
+					let show = if tiles { kit::Chosen::tile } else { kit::Chosen::row };
+					show(frame, ui, id(alone), place(alone));
+				}
 				if let Some(band) = band {
 					let gold = Stroke::new(1.0, board(ui).gold);
 					ui.painter().rect_stroke(band, 0.0, gold, StrokeKind::Inside);
 				}
 				(list, ground.height())
-			});
+			})
+		});
 		let (list, page) = area.inner;
 		if files.unnamed != unnamed {
 			files.unnamed.clone_from(&unnamed);
@@ -950,11 +982,8 @@ impl App {
 				let name = text::sorts(name, current.then_some(sort.down));
 				WidgetInfo::labeled(Role::Button, true, name)
 			});
-			let colour = if current || response.hovered() {
-				board(ui).silk
-			} else {
-				board(ui).silk_dim
-			};
+			let light = motion::lit(ui.ctx(), response.id, current || response.hovered());
+			let colour = board(ui).silk_dim.lerp_to_gamma(board(ui).silk, light);
 			let font = look::medium(14.0);
 			let label = kit::line(ui, name, font, place.width() - 14.0);
 			let room = place.shrink2(vec2(
@@ -1064,7 +1093,7 @@ impl App {
 				Press::Clear if writes => self.filter(String::new()),
 				Press::Clear => folder.none(),
 				Press::Menu => {
-					let place = ui.data(|d| d.get_temp::<Rect>(list.id)).unwrap_or(list.rect);
+					let place = kit::focused(ui.ctx(), list.id).unwrap_or(list.rect);
 					let at = place.left_bottom() + vec2(GUTTER, 0.0);
 					self.files.open_menu(ui.ctx(), at, list.id);
 				}
@@ -1279,11 +1308,10 @@ fn preview_of(ui: &mut Ui, files: &mut Files, apps: &Apps, item: &Item) -> Optio
 	let mut what = None;
 	let want = want(item, true);
 	let seen = want.as_ref().and_then(|want| files.seen.get(want));
-	let picture = seen.and_then(|seen| seen.picture.as_ref());
-	let thumb = picture.map_or_else(|| thumb(apps, item), Thumb::Picture);
+	let thumb = seen.and_then(picture).unwrap_or_else(|| thumb(apps, item));
 	let width = ui.available_width();
 	let size = match thumb {
-		Thumb::Picture(texture) => {
+		Thumb::Picture(texture, _) => {
 			let size = texture.resolution_vec2();
 			size * (vec2(width, HEIGHT) / size).min_elem().min(1.0)
 		}

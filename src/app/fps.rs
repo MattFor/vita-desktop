@@ -1,4 +1,4 @@
-//! FPS mode: the mouse is the right stick, and its buttons are keys, until Esc.
+//! FPS mode: the mouse is the right stick, and its buttons are keys, until F4 or Esc.
 
 use std::path::PathBuf;
 use std::time::Instant;
@@ -98,7 +98,11 @@ impl App {
 		ctx.with_plugin(|grab: &mut Grab| *grab = Grab { on, events: Vec::new() });
 		if on {
 			self.screen.take_focus();
-			self.say(text::FPS_ON);
+			// Not in the log: a game with a menu for touch starts the mode many times.
+			self.message = super::Message {
+				text: text::FPS_ON.to_owned(),
+				..super::Message::default()
+			};
 			ctx.send_viewport_cmd(ViewportCommand::CursorPosition(ctx.content_rect().center()));
 			// X11 knows only the first, macOS only the second. On the others the last one counts.
 			ctx.send_viewport_cmd(ViewportCommand::CursorGrab(CursorGrab::Confined));

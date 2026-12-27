@@ -38,6 +38,7 @@ A wrong name prints the list.
 | `src/app/`                   | the window, a file for each section of the rail                         |
 | `src/app/look.rs`            | the colours of both themes and the fonts                                |
 | `src/app/kit.rs`, `glyph.rs` | the parts that every section is made of                                 |
+| `src/app/motion.rs`          | all motion: its times, its curve and the switch                         |
 | `src/demo.rs`                | `--demo`, which the tests of the window use too                         |
 
 ## Rules
@@ -59,7 +60,10 @@ The window looks like a circuit board, because the app is the wire between a com
 - Gold means one thing: live or chosen. A gold button is the one next step. Red is for errors and for what deletes.
 - Lines are straight or turn at 45 degrees. Sheets, tiles and pictures have one cut corner at the top right; all other
   corners are square. A pad is a disc with a hole.
-- No shadow, no gradient, no transparency and no decoration. Only progress moves.
+- No shadow, no gradient, no transparency at rest and no decoration.
+- Motion shows what changed, in 90 to 260 ms and without a bounce. It comes from `motion.rs`, and nothing waits for it:
+  a click counts at the final place from the first frame. The picture of the console does not move. At rest the app draws
+  no frames.
 - Names of sections, headings and buttons are in Barlow Semi Condensed. Everything that comes from the console, and
   everything to read, is in the system's font. No text is smaller than 13 px, no control lower than 28 px.
 - A glyph is a few lines on a grid of 16 in `glyph.rs`. A button with only a glyph has a tooltip and a name.

@@ -2,14 +2,14 @@
 
 use eframe::egui::{
 	Align2, Button, Context, EventFilter, Id, Key, Modifiers, Rect, Response, Role, ScrollArea, Sense, TextureHandle,
-	TextureOptions, Ui, WidgetInfo, pos2, vec2,
+	TextureOptions, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
 use vita_link::{TitleId, VitaPath};
 
 use super::kit::{self, Glyph, Kind, Mark, Thumb};
 use super::look::{self, board};
 use super::transfers::Pick;
-use super::{App, questions::Question};
+use super::{App, motion, questions::Question};
 use crate::console::{Installed, Job, removable};
 use crate::text;
 
@@ -23,12 +23,16 @@ struct Row {
 	id: TitleId,
 	name: String,
 	version: String,
-	icon: Option<TextureHandle>,
+	/// With the time when it came.
+	icon: Option<(TextureHandle, f64)>,
 }
 
 impl Row {
 	fn thumb(&self) -> Thumb<'_> {
-		self.icon.as_ref().map_or(Thumb::Glyph(Glyph::App), Thumb::Picture)
+		match &self.icon {
+			Some((icon, came)) => Thumb::Picture(icon, *came),
+			None => Thumb::Glyph(Glyph::App),
+		}
 	}
 
 	fn name(&self) -> &str {
@@ -78,9 +82,10 @@ impl Apps {
 	pub fn read(&mut self, ctx: &Context, app: Installed) {
 		let mut rows = self.rows.iter_mut().flatten();
 		if let Some(row) = rows.find(|row| row.id == app.id) {
+			let came = row.icon.as_ref().map_or_else(|| motion::now(ctx), |(_, came)| *came);
 			row.icon = app
 				.icon
-				.map(|icon| ctx.load_texture(app.id.as_str(), icon, TextureOptions::LINEAR));
+				.map(|icon| (ctx.load_texture(app.id.as_str(), icon, TextureOptions::LINEAR), came));
 			(row.name, row.version) = (app.name, app.version);
 			self.sort();
 		}
@@ -128,7 +133,10 @@ impl App {
 				|ui| drop(ui.horizontal_wrapped(|ui| self.wifi_buttons(ui))),
 			)),
 			Some(rows) if rows.is_empty() => drop(kit::empty(ui, Glyph::App, text::NO_APPS, "", |_| {})),
-			Some(_) => self.app_list(ui),
+			Some(_) => {
+				let light = motion::fresh(ui.ctx(), Id::unique("app list"), Id::unique(self.apps.list));
+				motion::drawn(ui, Vec2::ZERO, light, |ui| self.app_list(ui));
+			}
 		}
 	}
 
@@ -188,23 +196,25 @@ impl App {
 		let Some(rows) = &self.apps.rows else { return };
 		let current = rows.iter().position(|row| Some(&row.id) == self.apps.selected.as_ref());
 		let (mut choose, mut launch) = (None, false);
-		let area = ScrollArea::vertical()
-			.animated(false)
-			.auto_shrink(false)
-			.show(ui, |ui| {
+		let key = |i: usize| Id::unique(("app", rows[i].id.as_str()));
+		let salt = ("apps", list);
+		let area = ScrollArea::vertical().id_salt(salt).animated(false).auto_shrink(false);
+		let area = motion::scroll(ui, Id::unique(salt), area, |ui, area| {
+			area.show(ui, |ui| {
 				ui.spacing_mut().item_spacing.y = 0.0;
 				let width = ui.available_width() - 2.0 * MARGIN;
 				let columns = if list { 1 } else { kit::tiles(width) };
 				if !list {
 					ui.add_space(4.0);
 				}
-				let mut line = Rect::NOTHING;
+				let (mut line, mut places) = (Rect::NOTHING, Vec::new());
+				let mark = kit::Chosen::new(ui, Id::unique("chosen app"));
 				for (i, row) in rows.iter().enumerate() {
 					// Like in any list, Tab goes to one row and the arrows go on from there.
 					let stop = current.unwrap_or(0) == i;
-					let (id, selected) = (Id::unique(("app", row.id.as_str())), current == Some(i));
+					let (id, selected) = (key(i), current == Some(i));
 					let response = if list {
-						let response = kit::row(ui, id, ROW, Mark::of(i, |i| current == Some(i)), stop);
+						let response = kit::row(ui, id, ROW, Mark::alone(selected), stop);
 						draw(ui, row, response.rect);
 						response
 					} else {
@@ -215,8 +225,9 @@ impl App {
 						let corner = line.min + vec2(MARGIN + kit::tile_left(width, column), 0.0);
 						let place = Rect::from_min_size(corner, kit::TILE);
 						let texts = [row.name(), if row.name.is_empty() { "" } else { row.id.as_str() }];
-						kit::tile(ui, id, place, row.thumb(), texts, selected, stop)
+						kit::tile(ui, id, place, row.thumb(), texts, Mark::alone(selected), stop)
 					};
+					places.push(response.rect);
 					response.widget_info(|| {
 						let name = text::app(&row.name, row.id.as_str(), &row.version);
 						WidgetInfo::selected(Role::ListBoxOption, true, selected, name)
@@ -232,11 +243,17 @@ impl App {
 							let next = if selected { next } else { i };
 							choose = Some(next);
 							let step = vec2(0.0, (next / columns) as f32 - (i / columns) as f32);
+							motion::reveal(ui.ctx());
 							ui.scroll_to_rect(response.rect.translate(step * response.rect.height()), None);
 						}
 					}
 				}
-			});
+				if let Some(i) = choose.or(current) {
+					let show = if list { kit::Chosen::row } else { kit::Chosen::tile };
+					show(mark, ui, key(i), places[i]);
+				}
+			})
+		});
 		if let Some(head) = head {
 			// Now it is known whether the list has a scroll bar.
 			let head = head.with_max_x(area.inner_rect.right());
@@ -257,7 +274,7 @@ impl App {
 		if let Some(row) = choose {
 			let id = &rows[row].id;
 			// After all rows: laying out one that Tab does not reach takes the focus from it.
-			ui.memory_mut(|m| m.request_focus(Id::unique(("app", id.as_str()))));
+			ui.memory_mut(|m| m.request_focus(key(row)));
 			self.apps.selected = Some(id.clone());
 		}
 		if let Some(id) = self.apps.selected.clone().filter(|_| launch) {

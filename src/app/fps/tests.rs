@@ -16,6 +16,9 @@ use crate::state::{Camera, Port};
 const NONE: Modifiers = Modifiers::NONE;
 const LEFT: PointerButton = PointerButton::Primary;
 
+/// Something that ends the mode, with its name.
+type Way<'a> = (&'a str, &'a dyn Fn(&mut Window));
+
 impl Window {
 	/// The picture plays, and buttons work.
 	fn plays() -> Self {
@@ -138,7 +141,7 @@ fn every_way_out_lets_everything_go() {
 		window.harness.state().tell.send(news);
 		window.harness.step();
 	};
-	let ways: [(&str, &dyn Fn(&mut Window)); 11] = [
+	let ways: [Way<'_>; 11] = [
 		("Esc", &|w| w.tap(Key::Escape, true)),
 		("F4", &|w| w.tap(Key::F4, true)),
 		("another section", &|w| {

@@ -16,6 +16,9 @@ The two points at the foot of the rail are the computer and the Vita. The line b
 with their progress. The pointer on it shows the rest: the size of the picture, the pictures a second, the time of a
 recording.
 
+`Animations` in Set-up switches the motion of the window off and on. Before it is used, the app follows the animation
+setting of a Linux desktop.
+
 ## Connecting over Wi-Fi
 
 Files and applications also work over Wi-Fi. The picture and the sound need the cable.

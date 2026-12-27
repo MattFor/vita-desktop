@@ -9,7 +9,7 @@ use eframe::egui::{
 
 use super::kit::{self, Kind, heading};
 use super::look::board;
-use super::{App, Message};
+use super::{App, Message, motion};
 use crate::input::keys::{Act, Keys, MOST, Press, is_reserved};
 use crate::text;
 
@@ -284,6 +284,7 @@ impl App {
 /// Scroll to what the keyboard went to.
 fn follow_focus(control: &Response) {
 	if control.gained_focus() {
+		motion::reveal(&control.ctx);
 		control.scroll_to_me(None);
 	}
 }
