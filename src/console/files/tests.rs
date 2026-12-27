@@ -382,6 +382,23 @@ fn only_what_was_copied_is_named() {
 	want.answer = Answer::new(&found, false);
 	let done = vec!["a.txt".to_owned(), "b.txt".to_owned()];
 	assert_eq!(get(&mut calm(&state), &want).unwrap(), Step::Done(done, String::new()));
+
+	// A part of the folder is done, also when its other file comes in every run.
+	let dir = tempfile::tempdir().unwrap();
+	let (late, mut runs) = (dir.path().join("tree/b.txt"), 0);
+	let mut vita = moody(&state, move |what, path| {
+		if what == "get" && path.ends_with("b.txt") {
+			runs += 1;
+			fs::write(&late, "x".repeat(runs)).unwrap();
+		}
+		Ok(())
+	});
+	let mut want = download(&["ux0:data/tree"], dir.path());
+	for _ in 0..2 {
+		let found = asks(get(&mut vita, &want).unwrap());
+		assert_eq!((found.came, &found.done[..]), (true, &["tree".to_owned()][..]));
+		want.answer = Answer::new(&found, false);
+	}
 }
 
 #[test]

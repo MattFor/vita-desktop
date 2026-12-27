@@ -1017,6 +1017,7 @@ fn files_that_exist_can_be_left() {
 	window.says(&text::kept(1));
 	let said = format!("{} {}", text::copied("scores.bin", 1, &to), text::kept(1));
 	assert_eq!(window.message(), said);
+	window.harness.state_mut().message.text.clear();
 	assert_eq!(fs::read(&mine).unwrap(), b"mine");
 	assert!(to.join("scores.bin").exists());
 	// The row names both files, so it says too which one it is.

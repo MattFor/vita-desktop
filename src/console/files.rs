@@ -278,7 +278,6 @@ pub fn fetch(
 				// Then each file in it has a name that is too long for this computer too.
 				Err(e) if e.kind() == io::ErrorKind::InvalidFilename => {
 					why.get_or_insert(at(local)(e).to_string());
-					continue;
 				}
 				result => result.map_err(at(local))?,
 			}
