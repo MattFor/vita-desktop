@@ -1,7 +1,49 @@
-// The page is complete without this file. It adds buttons that copy commands, and lights each part of the page as the
-// line reaches it.
+// The pages are complete without this file. It lights the trace and the parts it has reached, changes pages without a
+// new load, adds the buttons that copy commands, and starts the window and the game of the start page.
 
-for (const block of document.querySelectorAll('.copy')) {
+const root = document.documentElement;
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+const ease = 'cubic-bezier(0.2, 0, 0.2, 1)';
+
+// The trace.
+
+let marks = [];
+let fills = [];
+let rest;
+let asked = false;
+
+/** The line has reached 60 % of the height of the window. On the last stretch it runs down to the edge of the board. */
+function light() {
+    asked = false;
+    const high = innerHeight;
+    const left = root.scrollHeight - high - scrollY;
+    const below = Math.round(high * Math.max(0, Math.min(0.4, left / high / 2)));
+    if (below !== rest) for (const fill of fills) fill.style.transform = `translateY(${-below}px)`;
+    rest = below;
+    const tops = marks.map((mark) => mark.getBoundingClientRect().top);
+    marks.forEach((mark, i) => mark.closest('.steps > li, .node').classList.toggle('on', tops[i] <= high - rest));
+    root.classList.toggle('traced', !calm.matches);
+}
+
+function ask() {
+    if (!asked) requestAnimationFrame(light);
+    asked = true;
+}
+
+function look() {
+    marks = [...document.querySelectorAll('.node > .pad, .node > .contact, .steps > li')];
+    fills = [...document.querySelectorAll('.run > i')];
+    rest = null;
+    light();
+}
+
+addEventListener('scroll', ask, { passive: true });
+new ResizeObserver(ask).observe(document.body);
+calm.addEventListener('change', ask);
+
+// What a page needs, once for each page.
+
+function addCopy(block) {
     const button = document.createElement('button');
     button.type = 'button';
     button.textContent = 'Copy';
@@ -18,17 +60,126 @@ for (const block of document.querySelectorAll('.copy')) {
     block.append(button);
 }
 
-const calm = matchMedia('(prefers-reduced-motion: reduce)');
+async function prepare(main) {
+    main.querySelectorAll('.copy').forEach(addCopy);
+    const parts = [
+        ['#window', '/window/window.js'],
+        ['#route', '/route.js']
+    ];
+    for (const [name, file] of parts) {
+        const part = main.querySelector(name);
+        if (part) (await import(file)).mount(part);
+    }
+}
 
-// Everything above the front of the line counts as seen: the same 40 % as --front in site.css.
-const watch = new IntersectionObserver(
-    (entries) => {
-        for (const { target, isIntersecting } of entries)
-            target.closest('.node').classList.toggle('on', isIntersecting);
-        // After the first look, so that nothing is lit twice at the start.
-        document.documentElement.classList.toggle('traced', !calm.matches);
-    },
-    { rootMargin: '1000000px 0px -40% 0px' }
-);
-for (const mark of document.querySelectorAll('.node > .pad, .node > .contact')) watch.observe(mark);
-calm.addEventListener('change', () => document.documentElement.classList.toggle('traced', !calm.matches));
+// Pages. Each one stays as it was left, so the window and the game go on where they were.
+
+const links = [...document.querySelectorAll('.top nav a')];
+const first = { title: document.title, main: document.querySelector('main') };
+const pages = new Map([[location.pathname, Promise.resolve(first)]]);
+const places = new Map();
+let here = history.state?.id ?? Date.now();
+let turns = 0;
+
+function load(path) {
+    if (!pages.has(path)) {
+        const page = read(path);
+        pages.set(path, page);
+        page.catch(() => pages.delete(path));
+    }
+    return pages.get(path);
+}
+
+async function read(path) {
+    const answer = await fetch(path);
+    if (!answer.ok) throw new Error(`${path}: ${answer.status}`);
+    const next = new DOMParser().parseFromString(await answer.text(), 'text/html');
+    const main = document.adoptNode(next.querySelector('main'));
+    for (const link of next.querySelectorAll('link[rel=stylesheet]')) {
+        const href = link.getAttribute('href');
+        if (document.querySelector(`link[rel=stylesheet][href="${href}"]`)) continue;
+        const sheet = Object.assign(document.createElement('link'), { rel: 'stylesheet', href });
+        await new Promise((resolve, reject) => {
+            Object.assign(sheet, { onload: resolve, onerror: reject });
+            document.head.append(sheet);
+        });
+    }
+    await prepare(main);
+    return { title: next.title, main };
+}
+
+/** The gold pad goes along the line to the pad of the new page. */
+function travel(path) {
+    const from = links.find((link) => link.hasAttribute('aria-current'));
+    const to = links.find((link) => link.pathname === path);
+    if (from === to) return;
+    from?.removeAttribute('aria-current');
+    to?.setAttribute('aria-current', 'page');
+    if (!from || !to || calm.matches) return;
+    const middle = (link) => link.getBoundingClientRect().left + link.offsetWidth / 2;
+    const frames = [{ transform: `translateX(${middle(from) - middle(to)}px)` }, { transform: 'none' }];
+    to.animate(frames, { duration: 350, easing: ease, pseudoElement: '::after' });
+}
+
+async function show(path, id, push) {
+    const turn = (turns += 1);
+    travel(path);
+    let page;
+    try {
+        page = await load(path);
+    } catch {
+        return push ? location.assign(path) : location.reload();
+    }
+    if (turn !== turns) return;
+    places.set(here, scrollY);
+    if (push) history.pushState({ id }, '', path);
+    here = id;
+    const old = document.querySelector('main');
+    if (old !== page.main) {
+        old.dispatchEvent(new Event('leave'));
+        old.replaceWith(page.main);
+        document.title = page.title;
+        if (!calm.matches) page.main.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: ease });
+        const name = page.main.querySelector('h1');
+        name.tabIndex = -1;
+        name.focus({ preventScroll: true });
+    }
+    scrollTo({ top: places.get(id) ?? 0, behavior: 'instant' });
+    look();
+}
+
+/** The page that a link opens, if this file can show it. */
+function pageOf(event) {
+    const link = event.target.closest?.('a[href]');
+    if (!link || link.origin !== location.origin || link.hash || link.target) return null;
+    return links.some(({ pathname }) => pathname === link.pathname) ? link.pathname : null;
+}
+
+document.addEventListener('click', (event) => {
+    if (event.defaultPrevented || event.button) return;
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    const path = pageOf(event);
+    if (!path) return;
+    event.preventDefault();
+    if (path === location.pathname) scrollTo({ top: 0 });
+    else show(path, Date.now(), true);
+});
+for (const kind of ['pointerover', 'focusin']) {
+    document.addEventListener(kind, (event) => {
+        const path = pageOf(event);
+        if (path) load(path).catch(() => {});
+    });
+}
+addEventListener('popstate', ({ state }) => {
+    // The link to the content is a place in the page, which the browser finds by itself.
+    if (state || !location.hash) show(location.pathname, state?.id ?? 0, false);
+});
+
+// After a reload, or on the way back from another site, the browser finds the place by itself.
+history.replaceState({ id: here }, '');
+history.scrollRestoration = 'manual';
+addEventListener('pagehide', () => (history.scrollRestoration = 'auto'));
+addEventListener('pageshow', () => (history.scrollRestoration = 'manual'));
+
+look();
+prepare(document.querySelector('main'));

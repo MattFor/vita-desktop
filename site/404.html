@@ -3,6 +3,8 @@
     <head>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <meta name="color-scheme" content="light dark" />
+        <meta name="darkreader-lock" />
         <meta name="robots" content="noindex" />
         <title>Page not found: vita.mattfor.com</title>
         <link rel="icon" href="/favicon.ico" sizes="48x48" />
@@ -11,7 +13,7 @@
         <link rel="preload" href="/fonts/barlow-semi-condensed-semibold.woff2" as="font" type="font/woff2" crossorigin />
         <link rel="preload" href="/fonts/barlow-semi-condensed-medium.woff2" as="font" type="font/woff2" crossorigin />
         <link rel="stylesheet" href="/site.css" />
-        <script src="/site.js" defer></script>
+        <script src="/site.js" type="module"></script>
     </head>
     <body>
         <a class="skip" href="#main">To the content</a>
@@ -25,13 +27,30 @@
                     <li><a href="/ai-agents/">AI agents</a></li>
                 </ul>
             </nav>
-            <a href="https://github.com/MattFor/vita-desktop">GitHub</a>
+            <div class="out">
+                <a href="https://mattfor.com/"
+                    ><svg viewBox="0 0 64 64" width="20" height="20" aria-hidden="true"><path d="M9 55V11h13l10 17 10-17h13v44H43V33l-8 12h-6l-8-12v22z" /></svg><span>mattfor.com</span></a
+                >
+                <a href="https://github.com/MattFor/vita-desktop"
+                    ><svg class="solid" viewBox="0 0 16 16" width="20" height="20" aria-hidden="true">
+                        <path
+                            d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8 8 0 0 0 16 8c0-4.42-3.58-8-8-8Z"
+                        /></svg
+                    ><span>GitHub</span></a
+                >
+                <a class="tip" href="https://ko-fi.com/mattfor"
+                    ><svg viewBox="0 0 16 16" width="20" height="20" aria-hidden="true"><path d="M1.5 5.5H11.5V11.5L9 14H4L1.5 11.5ZM11.5 7H13L14.5 8.5V9.5L13 11H11.5M4.5 1V3.5M8.5 1V3.5" /></svg
+                    ><span>Ko-fi</span>
+                    <strong
+                        >Support Me!<svg viewBox="0 0 34 26" width="34" height="26" aria-hidden="true"><path d="M2 18H14L24 8V2M19 7L24 2L29 7" /></svg></strong
+                ></a>
+            </div>
         </header>
 
         <main id="main">
             <h1>Page not found</h1>
             <div class="board">
-                <div class="spine"><i></i></div>
+                <div class="spine run"><i></i></div>
                 <section class="stop last">
                     <div class="sign node">
                         <i class="pad"></i><i class="stub"></i>
@@ -48,14 +67,51 @@
         </main>
 
         <footer>
-            <p>
-                By <a href="https://mattfor.com/">MattFor</a>. The programs are free, and <a href="https://ko-fi.com/mattfor"><span class="keep">Ko-fi</span></a> pays for their upkeep. The programs
-                and this site are under the <a href="https://github.com/MattFor/vita-desktop/blob/master/LICENSE">MIT licence</a>.
+            <div class="fan" aria-hidden="true">
+                <i class="run"><i></i></i><i class="run"><i></i></i><i class="run"><i></i></i><i class="run"><i></i></i>
+            </div>
+            <div class="groups">
+                <div class="node">
+                    <i class="pad"></i>
+                    <h2>Programs</h2>
+                    <ul>
+                        <li><a href="https://github.com/MattFor/vita-desktop">Vita Desktop</a></li>
+                        <li><a href="https://github.com/MattFor/vita-driver">Vita Driver</a></li>
+                        <li><a href="https://github.com/MattFor/vita-mcp">Vita MCP</a></li>
+                    </ul>
+                </div>
+                <div class="node">
+                    <i class="pad"></i>
+                    <h2>MattFor</h2>
+                    <ul>
+                        <li><a href="https://mattfor.com/">mattfor.com</a></li>
+                        <li><a href="https://github.com/MattFor">GitHub</a></li>
+                        <li><a href="https://codeberg.org/MattFor">Codeberg</a></li>
+                    </ul>
+                </div>
+                <div class="node">
+                    <i class="pad"></i>
+                    <h2>Ko-fi</h2>
+                    <ul>
+                        <li>The programs are free.</li>
+                        <li>
+                            <a href="https://ko-fi.com/mattfor"><span class="keep">Ko-fi</span></a> pays for their upkeep.
+                        </li>
+                    </ul>
+                </div>
+                <div class="node">
+                    <i class="pad"></i>
+                    <h2>Licences</h2>
+                    <ul>
+                        <li>Programs and site: <a href="https://github.com/MattFor/vita-desktop/blob/master/LICENSE">MIT</a></li>
+                        <li>Barlow Semi Condensed, the font of the headings: <a href="/fonts/OFL.txt">SIL Open Font License</a></li>
+                    </ul>
+                </div>
+            </div>
+            <p class="marks">
+                PlayStation and PS Vita are trademarks of <a href="https://sonyinteractive.com/en/">Sony Interactive Entertainment Inc.</a> This project is not affiliated with or endorsed by Sony.
             </p>
-            <p>
-                PlayStation and PS Vita are trademarks of Sony Interactive Entertainment Inc. This project is not affiliated with or endorsed by Sony. The font of the headings is Barlow Semi
-                Condensed, under the <a href="/fonts/OFL.txt">SIL Open Font License</a>.
-            </p>
+            <div class="contacts run" aria-hidden="true"><i></i></div>
         </footer>
     </body>
 </html>

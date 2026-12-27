@@ -156,6 +156,16 @@
     border-color: var(--gold);
 }
 
+/* On the live part of the trace a section is a joint, not a ring. */
+.frame:not(.cut) [aria-selected='true'] ~ [role='tab']:not(:hover)::after {
+    left: calc(var(--bus) - 7.5px);
+    top: 14.5px;
+    width: 7px;
+    height: 7px;
+    border: 0;
+    background: var(--gold);
+}
+
 /* From the open section to the computer the trace is live. */
 .wire {
     position: absolute;
@@ -207,6 +217,7 @@
     left: 0;
     bottom: 0;
     width: var(--bus);
+    z-index: 1;
     height: 104px;
     padding: 4px 14px 0 0;
     color: var(--dim);
@@ -231,6 +242,10 @@
 .flow {
     position: relative;
     background: var(--edge);
+}
+
+.flow::before {
+    z-index: 1;
 }
 
 .flow i {
@@ -1101,13 +1116,13 @@
     display: grid;
     place-items: center;
     margin: 10px 14px 4px;
-    container-type: size;
+    container: picture / size;
 }
 
 .picture canvas {
-    width: min(100cqw, 100cqh * 240 / 136);
-    height: auto;
-    aspect-ratio: 240 / 136;
+    display: block;
+    width: 100%;
+    height: 100%;
     image-rendering: pixelated;
     cursor: pointer;
 }
@@ -1171,37 +1186,185 @@
     font: 500 15px/1 var(--barlow);
 }
 
-.buttons {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 4px;
+/* The buttons as line art. The first drawing is the whole console, the second one has less room. */
+.console {
+    position: relative;
+    user-select: none;
 }
 
-.win .buttons button {
-    min-width: 30px;
-    height: 28px;
-    padding: 0 7px;
-    border: 1px solid var(--edge);
-    font: 500 15px/1 var(--barlow);
-    text-align: center;
+.picture .console {
+    width: min(100cqw, 100cqh * 880 / 430);
+    aspect-ratio: 880 / 430;
+}
+
+.console svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    fill: none;
+    stroke: var(--edge);
+    stroke-width: 1.5;
+}
+
+.console svg ~ svg {
+    display: none;
+}
+
+.console .body {
+    fill: var(--mask);
+}
+
+.console .glass-edge {
+    fill: var(--deep);
+}
+
+.console .shape {
+    fill: var(--raised);
+    transition: fill 200ms var(--ease);
+}
+
+.console [data-of]:is([data-of='up'], [data-of='right'], [data-of='down'], [data-of='left']) .shape {
+    stroke: none;
+}
+
+.console .line {
+    opacity: 0.7;
+}
+
+.console .lit {
+    stroke: var(--gold);
+    stroke-width: 2.5;
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+}
+
+.console :is(.sign, .knob) {
+    stroke: var(--silk);
+}
+
+.console .knob {
+    fill: var(--mask);
+}
+
+.console text {
+    fill: var(--silk);
+    stroke: none;
+    font: 600 14px var(--barlow);
+    text-anchor: middle;
+    dominant-baseline: central;
+}
+
+.console .key-name {
+    fill: var(--dim);
+    font-weight: 500;
+    font-size: 13px;
+}
+
+.console .near .shape {
+    fill: var(--line);
+}
+
+.console .held .shape {
+    fill: var(--gold);
+    transition: none;
+}
+
+.console .held .lit {
+    stroke-dashoffset: 0;
+}
+
+.console .held .sign {
+    stroke: var(--on-gold);
+}
+
+.console .held text {
+    fill: var(--on-gold);
+}
+
+/* These two have their keys below them. */
+.console .held:is([data-of='select'], [data-of='start'], [data-of='ps']) .key-name {
+    fill: var(--gold);
+}
+
+.console button {
+    position: absolute;
+    left: var(--x0);
+    top: var(--y0);
+    display: var(--d0, block);
+    width: var(--w0);
+    height: var(--h0);
+    padding: 0;
+    border: 0;
+    background: none;
+    cursor: pointer;
     touch-action: none;
 }
 
-.win .buttons button:hover {
-    border-color: var(--silk);
+.glass {
+    position: absolute;
+    left: calc(180% / 8.8);
+    top: calc(73.6% / 4.3);
+    display: grid;
+    place-items: center;
+    width: calc(520% / 8.8);
+    height: calc(294.7% / 4.3);
 }
 
-.win .buttons button.held {
-    border-color: var(--gold);
-    background: var(--gold);
-    color: var(--on-gold);
+.glass canvas {
+    grid-area: 1 / 1;
 }
 
-.buttons .dim {
-    min-width: 64px;
-    margin-left: 6px;
-    font: 500 15px/1 var(--barlow);
+.glass .pauses {
+    position: static;
+    grid-area: 1 / 1;
+    z-index: 1;
+}
+
+@container picture (max-width: 700px) {
+    .picture .console {
+        width: min(100cqw, 100cqh * 300 / 404);
+        aspect-ratio: 300 / 404;
+    }
+
+    .console svg {
+        display: none;
+    }
+
+    .console svg ~ svg {
+        display: block;
+    }
+
+    .console button {
+        left: var(--x1);
+        top: var(--y1);
+        display: var(--d1, block);
+        width: var(--w1);
+        height: var(--h1);
+    }
+
+    /* Nor is there room for the keys below them. */
+    .console :is([data-of='select'], [data-of='start'], [data-of='ps']) .key-name {
+        display: none;
+    }
+
+    .glass {
+        left: calc(8% / 3);
+        top: calc(2% / 4.04);
+        width: calc(284% / 3);
+        height: calc(161% / 4.04);
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .console .lit {
+        transition: stroke-dashoffset 120ms linear;
+    }
+
+    .console .knob {
+        transition: transform 100ms var(--ease);
+    }
 }
 
 /* Below the leaf: what the app says. */
@@ -1411,6 +1574,15 @@
     .searches .path,
     .way:not(.searches) > input {
         display: none;
+    }
+
+    .path button {
+        padding: 0 5px;
+        font-size: 14px;
+    }
+
+    .path .rest {
+        padding: 0;
     }
 
     .searches .steps {
