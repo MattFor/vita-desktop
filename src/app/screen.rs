@@ -128,7 +128,7 @@ impl App {
 		self.console.controls.focus(true, true);
 		ui.input(|i| {
 			for event in &i.events {
-				if let Some(held) = self.screen.board.event(event, drawn, over) {
+				if let Some(held) = self.screen.board.event(event, &self.keys.now, drawn, over) {
 					self.console.controls.board(held);
 				}
 			}

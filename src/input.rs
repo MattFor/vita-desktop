@@ -1,8 +1,9 @@
 //! Keys, mouse and pads as one state of the console's inputs. Only what changes is sent.
 
+pub mod keys;
 pub mod pads;
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
@@ -10,37 +11,10 @@ use eframe::egui::{Event, Key, PointerButton, Pos2, Rect};
 use vita_link::Command;
 use vita_link::command::{Button, Input, Panel, Side};
 
+use keys::{Act, Keys};
+
 /// An input that is let go at once is held for this long, so that a game sees it in at least one of its pictures.
 pub const HOLD: Duration = Duration::from_millis(35);
-
-/// The keys of the buttons, by their place on a US keyboard.
-pub const BUTTONS: [(Key, Button); 22] = [
-	(Key::ArrowUp, Button::Up),
-	(Key::ArrowDown, Button::Down),
-	(Key::ArrowLeft, Button::Left),
-	(Key::ArrowRight, Button::Right),
-	(Key::W, Button::Up),
-	(Key::S, Button::Down),
-	(Key::A, Button::Left),
-	(Key::D, Button::Right),
-	(Key::X, Button::Cross),
-	(Key::Space, Button::Cross),
-	(Key::C, Button::Circle),
-	(Key::Z, Button::Square),
-	(Key::V, Button::Triangle),
-	(Key::Q, Button::L1),
-	(Key::E, Button::R1),
-	(Key::Num1, Button::L2),
-	(Key::Num3, Button::R2),
-	(Key::Num2, Button::L3),
-	(Key::Num4, Button::R3),
-	(Key::Enter, Button::Start),
-	(Key::Backspace, Button::Select),
-	(Key::P, Button::Ps),
-];
-
-/// The keys of the sticks: up, left, down, right.
-const STICKS: [[Key; 4]; 2] = [[Key::T, Key::F, Key::G, Key::H], [Key::I, Key::J, Key::K, Key::L]];
 
 const SIDES: [Side; 2] = [Side::Left, Side::Right];
 const PANELS: [Panel; 2] = [Panel::Front, Panel::Rear];
@@ -106,16 +80,14 @@ fn changes(old: Held, new: Held) -> impl Iterator<Item = Command> {
 #[derive(Debug, Default)]
 pub struct Board {
 	held: Held,
-	/// The keys of [`BUTTONS`] that are down: two of them can hold one button.
-	keys: [bool; BUTTONS.len()],
-	/// The keys of [`STICKS`] that are down.
-	sticks: [[bool; 4]; 2],
+	/// Whether a key is down, for each that was pressed or let go since the picture has the focus.
+	keys: HashMap<Key, bool>,
 }
 
 impl Board {
 	/// Take one event and return what is held after it, if that may have changed. `drawn` is the rectangle of the
 	/// picture; `over` tells whether the pointer is on the picture and nothing covers it there.
-	pub fn event(&mut self, event: &Event, drawn: Rect, over: bool) -> Option<Held> {
+	pub fn event(&mut self, event: &Event, keys: &Keys, drawn: Rect, over: bool) -> Option<Held> {
 		match event {
 			Event::Key {
 				key,
@@ -124,15 +96,19 @@ impl Board {
 				repeat,
 				modifiers,
 			} => {
-				// The press that it repeats may have been for something else, such as a question.
-				if *repeat {
+				let key = physical_key.unwrap_or(*key);
+				// The press that it repeats may have been for something else, such as a question. After the key was let go
+				// it is a new one: egui goes by the sign, which Shift changes.
+				if *repeat && self.keys.get(&key) != Some(&false) {
 					return None;
 				}
 				// A shortcut of the app is no button, but a key that is let go is let go.
 				if *pressed && (modifiers.ctrl || modifiers.alt || modifiers.command) {
 					return None;
 				}
-				self.key(physical_key.unwrap_or(*key), *pressed)?;
+				keys.act(key)?;
+				self.keys.insert(key, *pressed);
+				self.hold(keys);
 			}
 			Event::PointerButton {
 				pos, button, pressed, ..
@@ -157,28 +133,26 @@ impl Board {
 		Some(self.held)
 	}
 
-	fn key(&mut self, key: Key, down: bool) -> Option<()> {
-		if let Some(i) = BUTTONS.iter().position(|(k, _)| *k == key) {
-			self.keys[i] = down;
-			let button = BUTTONS[i].1;
-			let held = BUTTONS.iter().zip(self.keys).any(|((_, b), down)| down && *b == button);
-			self.held.set(button, held);
-			return Some(());
+	/// Hold what the keys that are down stand for.
+	fn hold(&mut self, keys: &Keys) {
+		self.held.buttons = 0;
+		let mut sticks = [[false; 4]; 2];
+		for (key, _) in self.keys.iter().filter(|(_, down)| **down) {
+			match keys.act(*key) {
+				Some(Act::Button(button)) => self.held.set(button, true),
+				Some(Act::Stick(side, way)) => sticks[side][way] = true,
+				None => {}
+			}
 		}
-		let (side, way) = STICKS
-			.iter()
-			.enumerate()
-			.find_map(|(side, keys)| Some((side, keys.iter().position(|k| *k == key)?)))?;
-		self.sticks[side][way] = down;
-		let [up, left, below, right] = self.sticks[side];
 		let axis = |low: bool, high: bool| match (low, high) {
 			(true, false) => 0,
 			(false, true) => 255,
 			_ => 128,
 		};
-		let place = [axis(left, right), axis(up, below)];
-		self.held.sticks[side] = (place != [128, 128]).then_some(place);
-		Some(())
+		self.held.sticks = sticks.map(|[up, left, down, right]| {
+			let place = [axis(left, right), axis(up, down)];
+			(place != [128, 128]).then_some(place)
+		});
 	}
 }
 
@@ -366,6 +340,11 @@ mod tests {
 		}
 	}
 
+	/// An event for a board that has the first keys.
+	fn event(board: &mut Board, event: &Event, over: bool) -> Option<Held> {
+		board.event(event, &Keys::default(), DRAWN, over)
+	}
+
 	fn mouse(button: PointerButton, x: f32, y: f32, pressed: bool) -> Event {
 		Event::PointerButton {
 			pos: pos2(x, y),
@@ -400,9 +379,9 @@ mod tests {
 			repeat: false,
 			modifiers: Modifiers::NONE,
 		};
-		let held = board.event(&french, DRAWN, true).unwrap();
+		let held = event(&mut board, &french, true).unwrap();
 		assert_eq!(changes(Held::default(), held).next().unwrap().to_string(), "press l1");
-		assert!(board.event(&key(Key::F2, true), DRAWN, true).is_none());
+		assert!(event(&mut board, &key(Key::F2, true), true).is_none());
 		let shortcut = Event::Key {
 			key: Key::Num1,
 			physical_key: None,
@@ -410,7 +389,7 @@ mod tests {
 			repeat: false,
 			modifiers: Modifiers::CTRL,
 		};
-		assert!(board.event(&shortcut, DRAWN, true).is_none());
+		assert!(event(&mut board, &shortcut, true).is_none());
 	}
 
 	#[test]
@@ -419,23 +398,55 @@ mod tests {
 		if let Event::Key { repeat, .. } = &mut repeated {
 			*repeat = true;
 		}
-		assert!(Board::default().event(&repeated, DRAWN, true).is_none());
+		assert!(event(&mut Board::default(), &repeated, true).is_none());
+	}
+
+	/// egui knows a repeat by what the key writes, and with Shift the 1 writes another sign than without it.
+	#[test]
+	fn a_press_after_shift_is_no_repeat() {
+		let mut board = Board::default();
+		let mut one = |key, pressed, repeat| {
+			let event = Event::Key {
+				key,
+				physical_key: Some(Key::Num1),
+				pressed,
+				repeat,
+				modifiers: Modifiers::SHIFT,
+			};
+			self::event(&mut board, &event, true).map(|held| held.buttons != 0)
+		};
+		assert_eq!(one(Key::Exclamationmark, true, false), Some(true));
+		assert_eq!(one(Key::Exclamationmark, true, true), None);
+		assert_eq!(one(Key::Num1, false, false), Some(false));
+		assert_eq!(one(Key::Exclamationmark, true, true), Some(true));
 	}
 
 	#[test]
-	fn every_button_has_a_key_and_every_key_one_job() {
-		let mut keys: Vec<Key> = BUTTONS.iter().map(|(key, _)| *key).chain(STICKS.concat()).collect();
-		assert!(Button::ALL.iter().all(|b| BUTTONS.iter().any(|(_, other)| other == b)));
-		let count = keys.len();
-		keys.sort();
-		keys.dedup();
-		assert_eq!(keys.len(), count);
+	fn a_key_that_changes_while_it_is_held() {
+		let mut keys = Keys::default();
+		let mut board = Board::default();
+		let mut now = |keys: &Keys, k, down| {
+			let held = board.event(&key(k, down), keys, DRAWN, true);
+			held.map(|held| {
+				changes(Held::default(), held)
+					.map(|c| c.to_string())
+					.collect::<Vec<_>>()
+			})
+		};
+		keys.set(Act::Button(Button::Circle), 1, Key::X);
+		assert_eq!(now(&keys, Key::X, true).unwrap(), ["press circle"]);
+		keys.set(Act::Stick(0, 0), 0, Key::X);
+		assert_eq!(
+			now(&keys, Key::C, true).unwrap(),
+			["press circle", "press left-stick 128 0"]
+		);
+		assert_eq!(now(&keys, Key::X, false).unwrap(), ["press circle"]);
 	}
 
 	#[test]
 	fn a_button_with_two_keys_is_held_until_both_are_up() {
 		let mut board = Board::default();
-		let mut buttons = |k, down| board.event(&key(k, down), DRAWN, true).unwrap().buttons;
+		let mut buttons = |k, down| event(&mut board, &key(k, down), true).unwrap().buttons;
 		let up = buttons(Key::W, true);
 		assert_ne!(up, 0);
 		assert_eq!(buttons(Key::ArrowUp, true), up);
@@ -446,7 +457,7 @@ mod tests {
 	#[test]
 	fn sticks_from_keys() {
 		let mut board = Board::default();
-		let mut stick = |k, down| board.event(&key(k, down), DRAWN, true).unwrap().sticks;
+		let mut stick = |k, down| event(&mut board, &key(k, down), true).unwrap().sticks;
 		assert_eq!(stick(Key::T, true), [Some([128, 0]), None]);
 		assert_eq!(stick(Key::H, true), [Some([255, 0]), None]);
 		assert_eq!(stick(Key::F, true), [Some([128, 0]), None]);
@@ -460,32 +471,20 @@ mod tests {
 	fn the_mouse_is_a_finger_on_the_drawn_picture() {
 		let mut board = Board::default();
 		// On the black beside the picture, or on a menu over it.
-		assert!(
-			board
-				.event(&mouse(PointerButton::Primary, 90.0, 60.0, true), DRAWN, true)
-				.is_none()
-		);
-		assert!(
-			board
-				.event(&mouse(PointerButton::Primary, 340.0, 186.0, true), DRAWN, false)
-				.is_none()
-		);
-		let held = board
-			.event(&mouse(PointerButton::Primary, 340.0, 186.0, true), DRAWN, true)
-			.unwrap();
+		let beside = mouse(PointerButton::Primary, 90.0, 60.0, true);
+		assert!(event(&mut board, &beside, true).is_none());
+		let middle = mouse(PointerButton::Primary, 340.0, 186.0, true);
+		assert!(event(&mut board, &middle, false).is_none());
+		let held = event(&mut board, &middle, true).unwrap();
 		assert_eq!(held.touch, [Some([960, 544]), None]);
-		let held = board
-			.event(&mouse(PointerButton::Secondary, 100.0, 50.0, true), DRAWN, true)
-			.unwrap();
+		let corner = mouse(PointerButton::Secondary, 100.0, 50.0, true);
+		let held = event(&mut board, &corner, true).unwrap();
 		assert_eq!(held.touch, [Some([960, 544]), Some([0, 0])]);
 		// A drag that leaves the picture stays at its edge.
-		let held = board
-			.event(&Event::PointerMoved(pos2(2000.0, 2000.0)), DRAWN, true)
-			.unwrap();
+		let held = event(&mut board, &Event::PointerMoved(pos2(2000.0, 2000.0)), true).unwrap();
 		assert_eq!(held.touch, [Some([1919, 1087]); 2]);
-		let held = board
-			.event(&mouse(PointerButton::Primary, 2000.0, 2000.0, false), DRAWN, false)
-			.unwrap();
+		let up = mouse(PointerButton::Primary, 2000.0, 2000.0, false);
+		let held = event(&mut board, &up, false).unwrap();
 		assert_eq!(held.touch, [None, Some([1919, 1087])]);
 		assert_eq!(
 			touch_at(pos2(5.0, 5.0), Rect::from_min_size(pos2(5.0, 5.0), vec2(0.0, 0.0))),

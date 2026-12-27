@@ -15,6 +15,7 @@ use vita_link::{Error, Info, Link, VitaPath};
 use crate::capture::Size;
 use crate::console::files::{Found, Stamp};
 use crate::files::{Area, Kind, Tally};
+use crate::input::keys::Act;
 use crate::state::{Check, Problem, Status};
 
 /// A problem in words.
@@ -1190,10 +1191,9 @@ pub const PLUGIN_PAGES: [&str; 2] = [
 pub const KEYS: &str = "Keys";
 pub const KEYS_TEXT: &str = "By their place on a US keyboard, while the picture has the focus. Drag with the left mouse \
 	button for the front touch panel, with the right one for the rear.";
-pub const STICKS: [(&str, &str); 2] = [
-	("Left stick", "T, F, G, H: up, left, down, right"),
-	("Right stick", "I, J, K, L: up, left, down, right"),
-];
+pub const KEYS_CHANGE: &str = "To change a key, click it. A button has up to two.";
+pub const PRESS_KEY: &str = "Press a key";
+pub const RESET_KEYS: &str = "Reset keys";
 pub const LOG: &str = "Log";
 
 /// The first line of the log, for reports.
@@ -1214,14 +1214,64 @@ pub fn companion(info: &Info) -> String {
 }
 
 /// A key as it is written on the keyboard.
-pub fn key(key: Key) -> &'static str {
+pub fn key(key: Key) -> String {
 	match key {
-		Key::ArrowUp => "Arrow up",
-		Key::ArrowDown => "Arrow down",
-		Key::ArrowLeft => "Arrow left",
-		Key::ArrowRight => "Arrow right",
-		key => key.name(),
+		Key::ArrowUp => "Arrow up".to_owned(),
+		Key::ArrowDown => "Arrow down".to_owned(),
+		Key::ArrowLeft => "Arrow left".to_owned(),
+		Key::ArrowRight => "Arrow right".to_owned(),
+		Key::Quote => "'".to_owned(),
+		// "PageUp" is "Page up".
+		key => key
+			.symbol_or_name()
+			.chars()
+			.enumerate()
+			.fold(String::new(), |name, (i, c)| {
+				if i > 0 && c.is_ascii_uppercase() {
+					name + " " + &c.to_ascii_lowercase().to_string()
+				} else {
+					name + &c.to_string()
+				}
+			}),
 	}
+}
+
+/// A button, or a stick in one of its directions.
+pub fn act(act: Act) -> String {
+	match act {
+		Act::Button(button) => self::button(button).to_owned(),
+		Act::Stick(side, way) => {
+			let (side, way) = (["Left", "Right"][side], ["up", "left", "down", "right"][way]);
+			format!("{side} stick {way}")
+		}
+	}
+}
+
+/// What a screen reader says for a place in the table of keys. An empty one is free.
+pub fn key_of(act: Act, shown: &str) -> String {
+	format!(
+		"{}: {}",
+		self::act(act),
+		if shown.is_empty() { "no key" } else { shown }
+	)
+}
+
+/// What to do while a button waits for its key. `old` goes away with it.
+pub fn press_key(act: Act, old: Option<Key>) -> String {
+	let delete = old.map(|old| format!("Delete takes {} away, ", key(old)));
+	format!(
+		"Press a key for {}. {}Esc cancels.",
+		self::act(act),
+		delete.unwrap_or_default()
+	)
+}
+
+pub fn key_refused(key: Key) -> String {
+	format!("{} is a key of the app. Press another one, or Esc.", self::key(key))
+}
+
+pub fn key_moved(key: Key, before: Act) -> String {
+	format!("{} was {}.", self::key(key), act(before))
 }
 
 pub fn button(button: Button) -> &'static str {
@@ -1249,6 +1299,21 @@ pub fn button(button: Button) -> &'static str {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn keys_have_the_names_of_the_keyboard() {
+		let names = [
+			Key::ArrowUp,
+			Key::X,
+			Key::PageDown,
+			Key::ShiftLeft,
+			Key::F12,
+			Key::OpenBracket,
+			Key::Num1,
+		]
+		.map(key);
+		assert_eq!(names, ["Arrow up", "X", "Page down", "Shift left", "F12", "[", "1"]);
+	}
 
 	/// The console tells UTC, and a file of this computer beside it has the same zone.
 	#[test]

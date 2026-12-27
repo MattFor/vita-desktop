@@ -384,7 +384,8 @@ fn buttons_are_let_go_for_a_transfer_and_at_the_end() {
 		repeat: false,
 		modifiers: Default::default(),
 	};
-	let held = crate::input::Board::default().event(&press, eframe::egui::Rect::NOTHING, false);
+	let keys = crate::input::keys::Keys::default();
+	let held = crate::input::Board::default().event(&press, &keys, eframe::egui::Rect::NOTHING, false);
 	bench.console.controls.focus(true, true);
 	bench.console.controls.board(held.unwrap());
 	while !bench.commands().contains("press cross") {

@@ -60,7 +60,7 @@ On macOS, use Command in the place of Ctrl, and Control+Command+F in the place o
 Keys go to the Vita while the picture has the focus, which its border shows. Click the picture to give it the focus. Tab
 or Esc takes it back.
 
-The keys count by their place on a US keyboard, so they are in the same places on every layout.
+The keys count by their place on a US keyboard, so they are in the same places on every layout. These are the defaults:
 
 | Vita                | Keys                              |
 |---------------------|-----------------------------------|
@@ -78,6 +78,14 @@ The keys count by their place on a US keyboard, so they are in the same places o
 | L3 and R3           | 2 and 4                           |
 
 L2, R2, L3 and R3 are not on the Vita itself, only on the controller of a PS TV.
+
+To change a key, open Set-up and go to `Keys`:
+
+1. Click a key, or a free place. Each button and each direction of a stick has up to two keys.
+2. Press the new key. Delete only takes the old one away, and Esc changes nothing.
+
+A key has one use: the button that had it before loses it. Esc, Tab, Delete, Ctrl, Alt, Cmd and the F keys belong to the
+app. `Reset keys` brings the defaults back.
 
 ### Gamepad
 
