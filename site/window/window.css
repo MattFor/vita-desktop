@@ -1461,3 +1461,10 @@
         aspect-ratio: 6 / 7;
     }
 }
+
+@media (prefers-reduced-motion: reduce) {
+    .wire i,
+    .branch {
+        transition: none;
+    }
+}
