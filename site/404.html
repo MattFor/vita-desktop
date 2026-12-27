@@ -9,6 +9,7 @@
         <link rel="icon" href="/icon.svg" type="image/svg+xml" />
         <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
         <link rel="preload" href="/fonts/barlow-semi-condensed-semibold.woff2" as="font" type="font/woff2" crossorigin />
+        <link rel="preload" href="/fonts/barlow-semi-condensed-medium.woff2" as="font" type="font/woff2" crossorigin />
         <link rel="stylesheet" href="/site.css" />
         <script src="/site.js" defer></script>
     </head>
@@ -24,34 +25,37 @@
                     <li><a href="/ai-agents/">AI agents</a></li>
                 </ul>
             </nav>
+            <a href="https://github.com/MattFor/vita-desktop">GitHub</a>
         </header>
 
         <main id="main">
-            <div class="intro plain">
-                <div>
-                    <h1>Page not found</h1>
-                    <p class="lead">There is no page at this address.</p>
-                </div>
+            <h1>Page not found</h1>
+            <div class="board">
+                <div class="spine"><i></i></div>
+                <section class="stop last">
+                    <div class="sign node">
+                        <i class="pad"></i><i class="stub"></i>
+                        <h2>There is no page at this address</h2>
+                        <ul class="lead">
+                            <li><a href="/">Overview</a></li>
+                            <li><a href="/set-up/">Set up the Vita</a></li>
+                            <li><a href="/command-line/">Drive and command line</a></li>
+                            <li><a href="/ai-agents/">For AI agents</a></li>
+                        </ul>
+                    </div>
+                </section>
             </div>
-            <section class="stop first last">
-                <h2>Pages</h2>
-                <div>
-                    <ul>
-                        <li><a href="/">Overview</a></li>
-                        <li><a href="/set-up/">Set up the Vita</a></li>
-                        <li><a href="/command-line/">Drive and command line</a></li>
-                        <li><a href="/ai-agents/">For AI agents</a></li>
-                    </ul>
-                </div>
-            </section>
         </main>
 
         <footer>
             <p>
-                By <a href="https://mattfor.com/">MattFor</a>. The programs and this site are under the <a href="https://github.com/MattFor/vita-desktop/blob/master/LICENSE">MIT licence</a>. The font
-                of the headings is Barlow Semi Condensed, under the <a href="/fonts/OFL.txt">SIL Open Font License</a>.
+                By <a href="https://mattfor.com/">MattFor</a>. The programs are free, and <a href="https://ko-fi.com/mattfor"><span class="keep">Ko-fi</span></a> pays for their upkeep. The programs
+                and this site are under the <a href="https://github.com/MattFor/vita-desktop/blob/master/LICENSE">MIT licence</a>.
             </p>
-            <p>PlayStation and PS Vita are trademarks of Sony Interactive Entertainment Inc. This project is not affiliated with or endorsed by Sony.</p>
+            <p>
+                PlayStation and PS Vita are trademarks of Sony Interactive Entertainment Inc. This project is not affiliated with or endorsed by Sony. The font of the headings is Barlow Semi
+                Condensed, under the <a href="/fonts/OFL.txt">SIL Open Font License</a>.
+            </p>
         </footer>
     </body>
 </html>
