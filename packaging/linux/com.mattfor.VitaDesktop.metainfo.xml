@@ -29,8 +29,7 @@
   <url type="vcs-browser">https://github.com/MattFor/vita-desktop</url>
   <url type="bugtracker">https://github.com/MattFor/vita-desktop/issues</url>
   <categories>
-    <category>AudioVideo</category>
-    <category>Video</category>
+    <category>Game</category>
   </categories>
   <provides>
     <binary>vita-desktop</binary>
