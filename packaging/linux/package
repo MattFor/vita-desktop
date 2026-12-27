@@ -45,8 +45,11 @@ fetch nfpm.tar.gz 494554fc9105c0bcea5c5e8e6cb9b4ac155ff5b22f27501c9e9e8d8803ca1c
     goreleaser/nfpm/releases/download/v2.49.2/nfpm_2.49.2_Linux_x86_64.tar.gz
 tar -C "$work" -xzf "$work/nfpm.tar.gz" nfpm
 cp packaging/linux/nfpm.yaml packaging/linux/postinstall "$work"
-# Debian wants one file with all licences, and a changelog of its own form.
-cat "$licences/LICENSE" "$licences/LICENSE-VITA-PC" "$licences/THIRD-PARTY.txt" >"$work/copyright"
+# Debian wants the licences in a file of this name, and a changelog of its own form.
+{
+    cat "$licences/LICENSE" "$licences/LICENSE-VITA-PC"
+    printf '\nThe licences of all other parts are in /usr/share/doc/vita-desktop/THIRD-PARTY.txt.\n'
+} >"$work/copyright"
 printf 'vita-desktop (%s-1) stable; urgency=medium\n\n  * The changes: %s\n\n -- MattFor <mattfor@relaxy.xyz>  %s\n' \
     "$VERSION" "https://github.com/MattFor/vita-desktop/releases/tag/v$VERSION" "$(LC_ALL=C date -uR)" \
     | gzip -9n >"$work/changelog.Debian.gz"

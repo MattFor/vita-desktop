@@ -38,22 +38,15 @@ try {
         $range | Set-ItemProperty -Name ':Range' -Value '127.0.0.1'
         $range | Set-ItemProperty -Name 'http' -Value 2
     }
-    $install = Start-Process winget -PassThru -ArgumentList "install --manifest `"$work\winget`" --silent --disable-interactivity --accept-package-agreements --accept-source-agreements"
-    if (-not $install.WaitForExit(120000)) {
-        Add-Type -AssemblyName System.Drawing, System.Windows.Forms
-        $image = New-Object System.Drawing.Bitmap 1024, 768
-        [System.Drawing.Graphics]::FromImage($image).CopyFromScreen(0, 0, 0, 0, $image.Size)
-        $image.Save("$env:RUNNER_TEMP\winget.png")
-        throw 'failed: winget waits for something'
-    }
-    Check 'winget installs' ($install.ExitCode -eq 0 -and (Test-Path "$entries\Vita Desktop.lnk"))
+    winget install --manifest "$work\winget" --silent --disable-interactivity --accept-package-agreements --accept-source-agreements
+    Check 'winget installs' ($LASTEXITCODE -eq 0 -and (Test-Path "$entries\Vita Desktop.lnk"))
     winget uninstall --name 'Vita Desktop' --exact --silent --disable-interactivity --accept-source-agreements
     Check 'winget uninstalls' ($LASTEXITCODE -eq 0)
     for ($i = 0; $i -lt 60 -and (Test-Path "$entries\Vita Desktop.lnk"); $i++) { Start-Sleep -Milliseconds 500 }
     Check 'winget leaves nothing' (-not (Test-Path "$entries\Vita Desktop.lnk") -and -not (Test-Path "$env:LOCALAPPDATA\Programs\Vita Desktop"))
 
     Fill (Join-Path $packaging 'scoop\vita-desktop.json') 'vita-desktop-windows-x86_64.exe' "$work\vita-desktop.json"
-    Invoke-RestMethod https://get.scoop.sh -OutFile "$work\scoop.ps1"
+    Invoke-WebRequest https://raw.githubusercontent.com/ScoopInstaller/Install/master/install.ps1 -OutFile "$work\scoop.ps1" -MaximumRetryCount 5 -RetryIntervalSec 5
     & "$work\scoop.ps1" -RunAsAdmin
     $env:PATH = "$HOME\scoop\shims;$env:PATH"
     scoop install "$work\vita-desktop.json"

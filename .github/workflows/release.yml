@@ -160,12 +160,6 @@ jobs:
         shell: pwsh
         run: packaging/windows/test-stores.ps1 dist
 
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: failure() && runner.os == 'Windows'
-        with:
-          name: pictures-winget
-          path: ${{ runner.temp }}/winget.png
-
       - name: Install with Homebrew
         if: runner.os == 'macOS'
         env:
