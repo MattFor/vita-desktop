@@ -606,7 +606,7 @@ pub fn stamp(stamp: &Stamp, here: bool) -> String {
 	}
 }
 
-pub const OWN_CLOCK: &str = "Each time is by the clock of that device.";
+pub const OWN_CLOCK: &str = "Each device has its own clock.";
 
 /// Files that stay as they are.
 pub fn kept(files: usize) -> String {

@@ -987,6 +987,11 @@ fn one_answer_is_for_all_transfers_that_ask() {
 	window.wait_for("Replace 2 files?");
 	assert!(window.shows("The folder marbles exists on the Vita already and is not empty. This adds 1 file"));
 	assert!(window.shows("marbles/settings.ini") && window.shows("game.srm"));
+	// It has its place at once: nothing moves away under the pointer.
+	let place = |window: &Window| window.harness.get_by_label(text::SKIP).rect();
+	let first = place(&window);
+	window.harness.step();
+	assert_eq!(place(&window), first);
 	window.click(text::SKIP);
 	window.idle();
 	assert_eq!(window.read_file("ux0:data/marbles/new.bin").unwrap(), b"from here");

@@ -698,7 +698,7 @@ fn row(ui: &mut Ui, transfer: &Transfer) -> Option<Act> {
 					Some(Step::Exists(found)) => {
 						let here = is_here(&transfer.work);
 						ui.label(text::exists(found, here));
-						clashes(ui, &found.files, here, SHOWN);
+						clashes(ui, found, here, SHOWN);
 					}
 					Some(Step::Recount(_)) => drop(ui.label(text::RECOUNT)),
 					Some(Step::Unsafe(_)) => drop(ui.label(text::unsafe_programs(name))),

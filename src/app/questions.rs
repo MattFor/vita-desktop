@@ -3,7 +3,7 @@
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
-use eframe::egui::{Button, Context, Grid, Id as WidgetId, Key, RichText, ScrollArea, Ui};
+use eframe::egui::{Button, Context, Id as WidgetId, Key, RichText, ScrollArea, Ui};
 use vita_formats::{Finding, Level};
 use vita_link::{TitleId, VitaPath};
 
@@ -11,7 +11,7 @@ use super::App;
 use super::kit::{self, Glyph, Kind};
 use super::look::board;
 use super::transfers::Work;
-use crate::console::files::{Clash, Found, Removal};
+use crate::console::files::{Found, Removal};
 use crate::console::{FINDINGS, Id, Job, Package, Step};
 use crate::files::Tally;
 use crate::state::Wifi;
@@ -120,8 +120,8 @@ struct Words<'a> {
 	title: String,
 	text: Vec<String>,
 	findings: &'a [Finding],
-	/// The files that exist, and whether that is on this computer.
-	clashes: (&'a [Clash], bool),
+	/// What exists, and whether that is on this computer.
+	found: Option<(&'a Found, bool)>,
 	yes: Option<&'static str>,
 	/// It can be answered with [`Choice::Skip`] too.
 	skip: bool,
@@ -135,7 +135,7 @@ impl Default for Words<'_> {
 			title: String::new(),
 			text: Vec::new(),
 			findings: &[],
-			clashes: (&[], false),
+			found: None,
 			yes: None,
 			skip: false,
 			no: text::CANCEL,
@@ -180,7 +180,7 @@ impl Question {
 				Words {
 					title: text::replace_title(found),
 					text: vec![text::exists(found, *here)],
-					clashes: (&found.files, *here),
+					found: Some((found, *here)),
 					yes: Some(if adds { text::ADD_NOW } else { text::REPLACE_NOW }),
 					skip: found.can_skip(),
 					no: if found.came { text::SKIP } else { text::CANCEL },
@@ -227,25 +227,17 @@ fn package_words(package: &Package) -> Words<'_> {
 }
 
 /// Write both versions of the files that exist, and how many more there are.
-pub fn clashes(ui: &mut Ui, files: &[Clash], here: bool, most: usize) {
-	for (i, clash) in files.iter().take(most).enumerate() {
-		ui.add_space(2.0);
-		if files.len() > 1 {
+pub fn clashes(ui: &mut Ui, found: &Found, here: bool, most: usize) {
+	let files = &found.files;
+	for clash in files.iter().take(most) {
+		if files.len() > 1 || !found.folders.is_empty() {
+			ui.add_space(4.0);
 			ui.label(RichText::new(text::name(&clash.name)).strong());
 		}
 		let versions = [(clash.old, here), (clash.new, !here)];
-		ui.push_id(i, |ui| {
-			Grid::new("versions")
-				.num_columns(2)
-				.spacing([12.0, 2.0])
-				.show(ui, |ui| {
-					for (side, (stamp, here)) in text::sides(here).into_iter().zip(versions) {
-						ui.label(RichText::new(side).color(board(ui).silk_dim));
-						ui.label(text::stamp(&stamp, here));
-						ui.end_row();
-					}
-				});
-		});
+		for (side, (stamp, here)) in text::sides(here).into_iter().zip(versions) {
+			ui.label(RichText::new(format!("{side}: {}", text::stamp(&stamp, here))).color(board(ui).silk_dim));
+		}
 	}
 	if files.len() > most {
 		ui.label(text::more(files.len() - most));
@@ -394,7 +386,9 @@ impl App {
 			_ => None,
 		};
 		let tries = address.is_some();
-		let modal = kit::question(ctx, WidgetId::unique("question"), &words.title, |ui| {
+		// Another text gets an area of its own, or it starts with the size and the scroll position of the last one.
+		let area = WidgetId::unique(("question", shown.since.to_bits()));
+		let modal = kit::question(ctx, area, &words.title, |ui| {
 			for text in &words.text {
 				ui.label(text);
 			}
@@ -405,13 +399,13 @@ impl App {
 					.max_height(height)
 					.show(ui, |ui| findings(ui, words.findings));
 			}
-			let (files, here) = words.clashes;
-			if !files.is_empty() {
+			if let Some((found, here)) = words.found.filter(|(found, _)| !found.files.is_empty()) {
 				let height = (ctx.content_rect().height() - 300.0).max(60.0);
 				ScrollArea::vertical()
 					.animated(false)
+					.auto_shrink([false, true])
 					.max_height(height)
-					.show(ui, |ui| clashes(ui, files, here, FINDINGS));
+					.show(ui, |ui| clashes(ui, found, here, FINDINGS));
 			}
 			let go = wifi && self.wifi.form(ui, address, first);
 			kit::answers(ui, |ui| {

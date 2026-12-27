@@ -574,6 +574,7 @@ fn hatch(painter: &Painter, place: Rect, colour: Color32) {
 pub fn question<R>(ctx: &Context, id: Id, title: &str, add: impl FnOnce(&mut Ui) -> R) -> ModalResponse<R> {
 	let whole = ctx.content_rect();
 	Modal::new(id)
+		.area(Modal::default_area(id).fade_in(false))
 		.frame(Frame::NONE)
 		.backdrop_color(Color32::TRANSPARENT)
 		.show(ctx, |ui| {
