@@ -20,6 +20,8 @@ const VIDEO_START: Duration = Duration::from_secs(25);
 
 /// VitaCompanion got three requests in this time, and an answer takes a moment.
 const ANSWER: Duration = Duration::from_secs(5);
+/// VitaCompanion comes to the port of the video plugin 15 s after the home screen, and the camera can be there before.
+const ATTACH: Duration = Duration::from_secs(30);
 
 /// The camera.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -131,6 +133,8 @@ pub enum Problem {
 	VideoRefused,
 	/// The video plugin offers no serial port.
 	NoSerial,
+	/// VitaCompanion does not answer yet, as after each start of the console.
+	Awaited,
 	/// VitaCompanion does not answer; whether the picture works all the same.
 	Silent {
 		/// The video plugin runs.
@@ -181,6 +185,7 @@ impl Problem {
 				| Self::CompanionOnly
 				| Self::NoSerial
 				| Self::NetworkOnly
+				| Self::Awaited
 				| Self::Connecting(_)
 		)
 	}
@@ -262,13 +267,13 @@ impl Facts {
 	pub fn waits(&self, now: Instant) -> bool {
 		matches!(self.camera, Camera::Waiting(_) | Camera::Playing(_))
 			|| matches!(self.video, VideoStart::Asked(_))
-			|| self.port == Port::Unknown && self.usb.is_some_and(Usb::has_port) && !self.overdue(now)
+			|| self.port == Port::Unknown && self.usb.is_some_and(Usb::has_port) && self.waited(now) < ATTACH
 	}
 
-	/// Whether VitaCompanion had its time to answer. The try to connect can go on for much longer.
-	fn overdue(&self, now: Instant) -> bool {
+	/// How long VitaCompanion had to answer. One try to connect can take 25 s of it.
+	fn waited(&self, now: Instant) -> Duration {
 		self.since
-			.is_some_and(|since| now.saturating_duration_since(since) >= ANSWER)
+			.map_or(Duration::ZERO, |since| now.saturating_duration_since(since))
 	}
 
 	/// Whether pictures arrive now.
@@ -373,9 +378,10 @@ impl Facts {
 			_ => return Open,
 		};
 		match &self.port {
-			Port::Unknown if self.overdue(now) => Bad(Problem::Silent { video }),
-			Port::Silent => Bad(Problem::Silent { video }),
-			Port::Unknown | Port::Ready(_) => Open,
+			Port::Unknown if self.waited(now) < ANSWER => Open,
+			Port::Unknown if video && self.waited(now) < ATTACH => Bad(Problem::Awaited),
+			Port::Unknown | Port::Silent => Bad(Problem::Silent { video }),
+			Port::Ready(_) => Open,
 			Port::Denied(port) => Bad(Problem::PortDenied(port.clone())),
 			Port::Busy => Bad(Problem::PortBusy),
 			Port::Failed(why) => Bad(Problem::PortFailed(why.clone())),
@@ -551,6 +557,15 @@ mod tests {
 				0,
 				"Picture works. VitaCompanion does not answer.",
 				"If it is installed: in VitaShell, create an empty file ur0:tai/vitacompanion_usb.txt, then restart the Vita.",
+			),
+			(
+				Facts {
+					since: Some(start),
+					..facts(VIDEO, Camera::Waiting(start), Port::Unknown)
+				},
+				5,
+				"Waiting for VitaCompanion.",
+				"It can take half a minute after a start of the Vita.",
 			),
 			(
 				Facts {
@@ -755,18 +770,22 @@ mod tests {
 			(facts.checks(now)[number].1.clone(), facts.waits(now))
 		};
 		const MODE: usize = 1;
-		const COMPANION: usize = 3;
-		assert_eq!(check(&facts, 4, COMPANION), (Open, true));
-		assert_eq!(
-			check(&facts, 5, COMPANION),
-			(Bad(Problem::Silent { video: true }), false)
-		);
+		const LINE: usize = 3;
+		assert_eq!(check(&facts, 4, LINE), (Open, true));
+		assert_eq!(check(&facts, 5, LINE), (Bad(Problem::Awaited), true));
+		assert_eq!(check(&facts, 29, LINE), (Bad(Problem::Awaited), true));
+		let silent = |video| Bad(Problem::Silent { video });
+		assert_eq!(check(&facts, 30, LINE), (silent(true), false));
+		facts.usb = COMPANION;
+		assert_eq!(check(&facts, 4, LINE).0, Open);
+		assert_eq!(check(&facts, 5, LINE).0, silent(false));
+		facts.usb = VIDEO;
 		// The port is the one of the video plugin.
 		assert_eq!(check(&facts, 5, MODE).0, Open);
 		facts.port = Port::Ready(info(Link::Net));
 		assert_eq!(check(&facts, 5, MODE).0, Open);
 		facts.port = Port::Ready(info(Link::Usb));
-		assert_eq!((check(&facts, 5, MODE).0, check(&facts, 5, COMPANION).0), (Good, Good));
+		assert_eq!((check(&facts, 5, MODE).0, check(&facts, 5, LINE).0), (Good, Good));
 	}
 
 	#[test]
@@ -778,6 +797,7 @@ mod tests {
 			P::CompanionOnly,
 			P::NoSerial,
 			P::NetworkOnly,
+			P::Awaited,
 			P::Connecting(HERE),
 		];
 		assert!(!states.iter().any(P::is_fault));

@@ -57,6 +57,10 @@ pub fn problem(problem: &Problem) -> Words {
 			"Picture and sound only. Buttons and files are not available.",
 			"In ur0:tai/vitastream.cfg, set serial=on, or update vitastream to 2.5. Restart the Vita.",
 		),
+		Problem::Awaited => words(
+			"Waiting for VitaCompanion.",
+			"It can take half a minute after a start of the Vita.",
+		),
 		Problem::Silent { video: true } => words(
 			"Picture works. VitaCompanion does not answer.",
 			"If it is installed: in VitaShell, create an empty file ur0:tai/vitacompanion_usb.txt, then restart the Vita.",
@@ -167,7 +171,7 @@ pub fn check(check: Check) -> &'static str {
 pub fn status(status: &Status) -> &'static str {
 	match status {
 		Status::Good => "OK",
-		Status::Open => "Not checked",
+		Status::Open | Status::Bad(Problem::Awaited) => "Not checked",
 		Status::Bad(problem) if problem.is_fault() => "Problem",
 		Status::Bad(_) => "To do",
 	}

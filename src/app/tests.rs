@@ -309,7 +309,13 @@ fn a_port_that_never_answers_says_what_to_do() {
 		});
 	});
 	window.wait_for(text::PICTURE);
-	window.harness.state_mut().facts.since = Instant::now().checked_sub(Duration::from_secs(5));
+	let ago = |window: &mut Window, seconds| {
+		window.harness.state_mut().facts.since = Instant::now().checked_sub(Duration::from_secs(seconds));
+	};
+	ago(&mut window, 5);
+	window.wait_for("Waiting for VitaCompanion.");
+	assert!(!window.shows("vitacompanion_usb.txt"));
+	ago(&mut window, 30);
 	window.wait_for("Picture works. VitaCompanion does not answer.");
 	assert!(window.shows("create an empty file ur0:tai/vitacompanion_usb.txt"));
 	window.press(Modifiers::COMMAND, Key::Num5);
