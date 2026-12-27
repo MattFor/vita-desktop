@@ -694,6 +694,9 @@ impl App {
 					self.remedy_button(ui, &problem);
 				}
 			});
+		} else {
+			// The buttons below keep their ids when a problem comes, or a click at that moment is lost.
+			ui.skip_ahead_auto_ids(1);
 		}
 		let message = match (self.keys.asks(), self.transfers.running()) {
 			(Some(asks), _) => asks,
