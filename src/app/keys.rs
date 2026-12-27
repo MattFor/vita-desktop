@@ -1,15 +1,16 @@
 //! The keys of the buttons and the sticks on the Set-up tab, where they can be changed.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use eframe::egui::{
-	Button, Context, Event, FocusDirection, Grid, Id, Key, Response, RichText, Role, Ui, UiBuilder, WidgetInfo, vec2,
+	Button, Context, Event, FocusDirection, Grid, Id, Key, PointerButton, Rect, Response, RichText, Role, Ui,
+	UiBuilder, WidgetInfo, vec2,
 };
 
 use super::kit::{self, Kind, heading};
 use super::look::board;
 use super::{App, Message, motion};
-use crate::input::keys::{Act, Keys, MOST, is_reserved};
+use crate::input::keys::{Act, Keys, MOST, Press, is_reserved};
 use crate::text;
 
 /// The width of a key.
@@ -27,22 +28,37 @@ struct Wait {
 }
 
 pub struct Table {
-	/// The keys that count.
-	pub now: Keys,
-	file: PathBuf,
+	/// The keys that count, and those of FPS mode, each with its file.
+	sets: [(Keys, PathBuf); 2],
+	/// The table shows the keys of FPS mode.
+	fps: bool,
 	waits: Option<Wait>,
 	/// The last press that was taken, and the place that waited for it.
-	taken: Option<(Key, Id)>,
+	taken: Option<(Press, Id)>,
 }
 
 impl Table {
-	pub fn new(file: PathBuf) -> Self {
+	/// The files are beside this one.
+	pub fn new(settings: &Path) -> Self {
+		let set = |(name, fps)| {
+			let file = settings.with_file_name(name);
+			(Keys::load(&file, fps), file)
+		};
 		Self {
-			now: Keys::load(&file),
-			file,
+			sets: [("keys", false), ("keys-fps", true)].map(set),
+			fps: false,
 			waits: None,
 			taken: None,
 		}
+	}
+
+	/// The keys that count in FPS mode, or without it.
+	pub fn of(&self, fps: bool) -> &Keys {
+		&self.sets[usize::from(fps)].0
+	}
+
+	fn shown(&mut self) -> &mut Keys {
+		&mut self.sets[usize::from(self.fps)].0
 	}
 
 	/// No place waits any more.
@@ -50,8 +66,8 @@ impl Table {
 		self.waits = None;
 	}
 
-	fn key(&self, act: Act, number: usize) -> Option<Key> {
-		let (_, keys) = self.now.all().iter().find(|(other, _)| *other == act)?;
+	fn key(&self, act: Act, number: usize) -> Option<Press> {
+		let (_, keys) = self.of(self.fps).all().iter().find(|(other, _)| *other == act)?;
 		keys.get(number).copied()
 	}
 
@@ -67,14 +83,31 @@ impl Table {
 impl App {
 	/// Give the next press to the place that waits. Nothing else sees it, nor its repeats.
 	pub fn take_key(&mut self, ctx: &Context) {
-		let Table { waits, taken, .. } = &mut self.keys;
+		let Table { waits, taken, fps, .. } = &mut self.keys;
 		let Some(id) = waits.map(|wait| wait.id).or(taken.map(|(_, id)| id)) else {
 			return;
 		};
+		let place = ctx.read_response(id).map_or(Rect::NOTHING, |place| place.rect);
 		let mut pressed = None;
 		let seen = ctx.input_mut(|i| {
 			let count = i.events.len();
 			i.events.retain(|event| {
+				if let Event::PointerButton {
+					pos,
+					button,
+					pressed: true,
+					..
+				} = event
+				{
+					// The click that ends with this press asks for no other key.
+					let take = *fps && waits.is_some() && pressed.is_none() && place.contains(*pos);
+					let button = Press::Mouse(*button);
+					if take {
+						pressed = Some(button);
+					}
+					*taken = take.then_some((button, id));
+					return !take;
+				}
 				let Event::Key {
 					key,
 					physical_key,
@@ -85,7 +118,7 @@ impl App {
 				else {
 					return true;
 				};
-				let place = physical_key.unwrap_or(*key);
+				let place = Press::Key(physical_key.unwrap_or(*key));
 				if *repeat {
 					return taken.is_none_or(|(key, _)| key != place);
 				}
@@ -93,7 +126,7 @@ impl App {
 				let take = waits.is_some() && pressed.is_none() && !shortcut;
 				if take {
 					// The app's own keys go by what they write.
-					pressed = Some(if is_reserved(*key) { *key } else { place });
+					pressed = Some(if is_reserved(*key) { Press::Key(*key) } else { place });
 				}
 				*taken = take.then_some((place, id));
 				!take
@@ -114,21 +147,21 @@ impl App {
 			return;
 		};
 		match key {
-			Key::Escape => {}
-			Key::Delete => {
+			Press::Key(Key::Escape) => {}
+			Press::Key(Key::Delete) => {
 				if let Some(old) = self.keys.key(wait.act, wait.number) {
-					self.keys.now.remove(old);
+					self.keys.shown().remove(old);
 					self.keys_changed(None);
 				}
 			}
-			key if is_reserved(key) => {
+			Press::Key(key) if is_reserved(key) => {
 				self.keys.waits = Some(Wait {
 					refused: Some(key),
 					..wait
 				});
 			}
 			key => {
-				let before = self.keys.now.set(wait.act, wait.number, key);
+				let before = self.keys.shown().set(wait.act, wait.number, key);
 				self.keys_changed(before.map(|before| text::key_moved(key, before)));
 			}
 		}
@@ -140,16 +173,36 @@ impl App {
 		if let Some(moved) = moved {
 			self.say(moved);
 		}
-		if let Err(e) = self.keys.now.save(&self.keys.file) {
+		let (keys, file) = &self.keys.sets[usize::from(self.keys.fps)];
+		if let Err(e) = keys.save(file) {
 			self.say(text::not_saved(&e.to_string()));
 		}
 	}
 
 	pub fn key_table(&mut self, ui: &mut Ui) {
 		heading(ui, text::KEYS);
-		ui.label(text::KEYS_TEXT);
-		ui.label(text::KEYS_CHANGE);
-		let all = self.keys.now.all().to_vec();
+		ui.horizontal(|ui| {
+			for (fps, name) in [(false, text::KEYS_USUAL), (true, text::FPS)] {
+				let chosen = self.keys.fps == fps;
+				let kind = if chosen { Kind::Chosen } else { Kind::Plain };
+				let button = kit::button(ui, kind, true, Button::new(name));
+				button.widget_info(|| WidgetInfo::selected(Role::Button, true, chosen, name));
+				follow_focus(&button);
+				if button.clicked() {
+					self.keys.fps = fps;
+					self.keys.cancel();
+				}
+			}
+		});
+		if self.keys.fps {
+			ui.label(text::FPS_TEXT);
+			self.feel(ui);
+			ui.label(text::FPS_CHANGE);
+		} else {
+			ui.label(text::KEYS_TEXT);
+			ui.label(text::KEYS_CHANGE);
+		}
+		let all = self.keys.shown().all().to_vec();
 		// Side by side if there is room.
 		let wide = ui.available_width() > 640.0;
 		let (left, right) = all.split_at(if wide { all.len() / 2 } else { all.len() });
@@ -169,13 +222,14 @@ impl App {
 				});
 			}
 		});
-		if self.keys.now == Keys::default() {
+		let first = Keys::first(self.keys.fps);
+		if *self.keys.shown() == first {
 			return;
 		}
 		let reset = kit::plain(ui, true, text::RESET_KEYS);
 		follow_focus(&reset);
 		if reset.clicked() {
-			self.keys.now = Keys::default();
+			*self.keys.shown() = first;
 			self.keys_changed(None);
 			// The button goes away, but the focus stays near.
 			if let Some(last) = last.filter(|_| reset.has_focus()) {
@@ -194,7 +248,7 @@ impl App {
 		let (kind, name) = if waits {
 			(Kind::Chosen, text::PRESS_KEY.to_owned())
 		} else {
-			(Kind::Plain, key.map(text::key).unwrap_or_default())
+			(Kind::Plain, key.map(text::press).unwrap_or_default())
 		};
 		let mut button = Button::new(&*name).truncate().min_size(vec2(KEY, 0.0));
 		if name.is_empty() {
@@ -209,7 +263,8 @@ impl App {
 		let response = response.inner;
 		response.widget_info(|| WidgetInfo::labeled(Role::Button, true, text::key_of(act, &name)));
 		follow_focus(&response);
-		if response.clicked() {
+		let was_taken = self.keys.taken == Some((Press::Mouse(PointerButton::Primary), response.id));
+		if response.clicked() && !was_taken {
 			response.request_focus();
 			self.keys.waits = Some(Wait {
 				act,
@@ -217,6 +272,8 @@ impl App {
 				id: response.id,
 				refused: None,
 			});
+		} else if response.clicked() {
+			self.keys.taken = None;
 		} else if waits && !response.has_focus() {
 			self.keys.cancel();
 		}

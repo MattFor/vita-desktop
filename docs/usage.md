@@ -45,16 +45,17 @@ same files. Questions close, and what waits stops. `Try again` under Transfers a
 
 On macOS, use Command in the place of Ctrl, and Control+Command+F in the place of F11, which shows the desktop there.
 
-| Key               | Does                                      |
-|-------------------|-------------------------------------------|
-| Ctrl+1 to Ctrl+5  | opens a section                           |
-| F2                | takes a photo; in Files, it renames       |
-| F3                | starts and stops a recording              |
-| F11               | turns full screen on and off              |
-| Esc               | leaves full screen, or leaves the picture |
-| Ctrl+O            | chooses files to send                     |
-| Ctrl+Q            | quits                                     |
-| Tab and Shift+Tab | go to the next and the previous control   |
+| Key               | Does                                                          |
+|-------------------|---------------------------------------------------------------|
+| Ctrl+1 to Ctrl+5  | opens a section                                               |
+| F2                | takes a photo; in Files, it renames                           |
+| F3                | starts and stops a recording                                  |
+| F4                | starts and ends FPS mode in Screen                            |
+| F11               | turns full screen on and off                                  |
+| Esc               | ends FPS mode, then leaves full screen, or leaves the picture |
+| Ctrl+O            | chooses files to send                                         |
+| Ctrl+Q            | quits                                                         |
+| Tab and Shift+Tab | go to the next and the previous control                       |
 
 ## Screen
 
@@ -98,6 +99,37 @@ buttons are L and R, and the triggers are L2 and R2.
 ### Touch
 
 Drag on the picture with the left mouse button for the front touch panel, and with the right one for the rear.
+
+### FPS mode
+
+This mode is for games in the first person, such as Killzone: Mercenary. The mouse is the right stick, so it turns the
+view. It needs the picture and the buttons.
+
+1. Click `FPS mode` under the picture, or press F4. The pointer disappears, and the mouse belongs to the game.
+2. To get the pointer back, press F4 again, or Esc. Another window, another section, a question or a lost Vita also ends
+   the mode. Every key and stick is let go then.
+
+| Vita                | In FPS mode                                     |
+|---------------------|-------------------------------------------------|
+| Right stick         | the mouse, or I, J, K, L                        |
+| Left stick          | W, A, S, D                                      |
+| R and L             | the left and the right mouse button, or E and Q |
+| Directional buttons | arrow keys                                      |
+
+The other keys are the same as without the mode. The mode has keys of its own: choose `FPS mode` at `Keys` in Set-up. To
+give a mouse button to a button of the Vita, click its place, then press the mouse button on the same place.
+
+Two settings are above these keys:
+
+- `Sensitivity`: how far the view turns for a move of the mouse. 20 more is twice as far.
+- `Dead zone`: the part of the stick that the game ignores. If a slow mouse does not turn the view, raise it. If the
+  view jumps with the smallest move, lower it.
+
+A stick turns the view no faster than the game allows. After a very fast move, the view goes on for at most a tenth of a
+second, and the rest is lost. A higher sensitivity in the game itself makes the view follow faster.
+
+The mouse does not touch the panels in this mode. Some menus react only to a touch, such as those of Killzone: Mercenary.
+Press F4, click in the menu, then press F4 again. This also works in full screen.
 
 ### Picture size
 

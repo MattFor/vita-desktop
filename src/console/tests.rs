@@ -417,6 +417,51 @@ fn buttons_are_let_go_for_a_transfer_and_at_the_end() {
 }
 
 #[test]
+fn a_slow_console_is_not_behind_the_mouse() {
+	let vita = State::new();
+	let backend = vita.clone();
+	let connect: Connect = Box::new(move |_| {
+		Ok(demo::device(&backend, Link::Usb, |line, reply| {
+			if line.contains("stick") {
+				thread::sleep(Duration::from_millis(10));
+			}
+			reply
+		}))
+	});
+	let bench = Bench::with(vita, connect);
+	bench.ready();
+	let controls = &bench.console.controls;
+	controls.focus(true, true);
+	let start = Instant::now();
+	let mut before = start;
+	while start.elapsed() < Duration::from_millis(1500) {
+		thread::sleep(Duration::from_millis(2));
+		// Always faster, so that each move is another place of the stick.
+		let (now, feel) = (Instant::now(), crate::input::mouse::Feel::default());
+		let speed = 1500.0 * (now - start).as_secs_f32();
+		controls.turn(eframe::egui::vec2(speed * (now - before).as_secs_f32(), 0.0), feel, now);
+		before = now;
+	}
+	let stopped = Instant::now();
+	while !bench.commands().ends_with("release right-stick") {
+		assert!(stopped.elapsed() < Duration::from_secs(5), "the stick stays");
+		thread::sleep(Duration::from_millis(1));
+	}
+	let lines = bench.commands();
+	let lines: Vec<_> = lines.lines().filter(|line| line.contains("stick")).collect();
+	// One place in each, and none that waited.
+	assert!(lines.iter().all(|line| line.matches("stick").count() == 1), "{lines:?}");
+	// A place that comes during a command goes out right after it, and not after the time of a tap.
+	assert!((50..=160).contains(&lines.len()), "{}", lines.len());
+	assert!(
+		stopped.elapsed() < Duration::from_millis(1000),
+		"{:?}",
+		stopped.elapsed()
+	);
+	assert!(!controls.holds());
+}
+
+#[test]
 fn lists_applications_with_name_and_icon() {
 	let bench = Bench::new();
 	bench.console.send(Job::Apps);
