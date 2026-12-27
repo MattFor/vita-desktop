@@ -463,7 +463,7 @@
     border-bottom: 1px solid var(--line);
 }
 
-.steps {
+.win .steps {
     flex: 1;
     min-width: 0;
     display: flex;
