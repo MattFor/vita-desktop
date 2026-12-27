@@ -17,7 +17,7 @@ use vita_link::{TitleId, VitaPath};
 
 use super::kit::{self, Glyph};
 use super::transfers::{After, Pick, Work};
-use super::{App, Event, Tab};
+use super::{App, Event, Tab, motion};
 use crate::console::files::{Download, Look, amount};
 use crate::console::{Job, NotListed};
 use crate::files::{Area, Cache, Copies, Folder, History, Item, Kind, Settings, Sort, Tally, Want, within};
@@ -36,6 +36,7 @@ const DROP: Duration = Duration::from_millis(300);
 struct Seen {
 	picture: Option<TextureHandle>,
 	look: Look,
+	came: f64,
 }
 
 /// Entries that were counted because the user asked.
@@ -133,6 +134,8 @@ pub struct Files {
 	scroll: bool,
 	/// Where a rectangle around tiles starts, in the list.
 	band: Option<Pos2>,
+	/// The last way went into a folder (1), out of one (-1) or elsewhere (0).
+	turn: f32,
 }
 
 impl Files {
@@ -168,6 +171,7 @@ impl Files {
 			focus: false,
 			scroll: false,
 			band: None,
+			turn: 0.0,
 		}
 	}
 
@@ -475,6 +479,10 @@ impl App {
 	fn arrive(&mut self) {
 		self.stop_count();
 		let files = &mut self.files;
+		if let Some(Folder { path: old, .. }) = &files.folder {
+			let new = files.history.path();
+			files.turn = f32::from(within(new, old)) - f32::from(within(old, new));
+		}
 		files.close();
 		files.typed = None;
 		files.filter.clear();
@@ -603,7 +611,8 @@ impl App {
 			let name = want.path.as_str().to_owned();
 			self.tell.ctx.load_texture(name, picture, TextureOptions::LINEAR)
 		});
-		self.files.seen.put(want, Seen { picture, look }, bytes);
+		let came = motion::now(&self.tell.ctx);
+		self.files.seen.put(want, Seen { picture, look, came }, bytes);
 	}
 
 	/// Tell the console thread what is on the window, when that changed.

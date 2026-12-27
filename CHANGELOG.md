@@ -28,4 +28,5 @@ the drawing of the picture.
   the files that do not exist yet.
 - Checks of the cable, the plugins, the picture and the sound, each with what to do when it fails.
 - A connection over Wi-Fi for files and applications, with a search for the console. `--vita ADDRESS` starts with it.
+- Short animations. `Animations` in Set-up switches them off.
 - `--demo`, the app with a simulated console.

@@ -8,8 +8,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use eframe::egui::{
-	Button, Context, Frame, Key, KeyboardShortcut, Margin, Modifiers, RichText, ScrollArea, Sense, Sides, Stroke,
-	TextWrapMode, Ui, Vec2,
+	Button, Context, Frame, Id as WidgetId, Key, KeyboardShortcut, Margin, Modifiers, RichText, ScrollArea, Sense,
+	Sides, Stroke, TextWrapMode, Ui, Vec2,
 };
 use vita_formats::Level;
 use vita_link::VitaPath;
@@ -17,7 +17,7 @@ use vita_link::VitaPath;
 use super::kit::{self, Flow, Glyph, Kind};
 use super::look::{self, board};
 use super::questions::{Choice, Doomed, Question, clashes};
-use super::{App, Event, Tab, open};
+use super::{App, Event, Tab, motion, open};
 use crate::console::files::{Answer, Download, Ended, Removal};
 use crate::console::{Id, Job, Package, Step, Upload};
 use crate::files::{Copies, Tally};
@@ -68,6 +68,8 @@ impl Work {
 
 struct Transfer {
 	id: Id,
+	/// The number of its first start, which its row keeps.
+	row: Id,
 	name: String,
 	glyph: Glyph,
 	work: Work,
@@ -344,6 +346,7 @@ impl App {
 		let id = self.transfers.last;
 		self.transfers.rows.push(Transfer {
 			id,
+			row: id,
 			name,
 			glyph,
 			work,
@@ -588,17 +591,27 @@ impl App {
 				.auto_shrink(false)
 				.show(ui, |ui| {
 					self.failed_saves(ui);
-					if self.transfers.rows.is_empty() {
-						let how = if can_drop() { text::DROP_HERE } else { "" };
-						kit::empty(ui, Glyph::Transfers, text::NOTHING_SENT, how, |_| {});
-					}
-					// The newest is on top.
-					for transfer in self.transfers.rows.iter().rev() {
-						// A new row on top must not give the focus or a click of this one to another.
-						if let Some(a) = ui.push_id(transfer.id, |ui| row(ui, transfer)).inner {
-							act = Some((transfer.id, a));
+					let transfers = &self.transfers.rows;
+					let shows = WidgetId::unique(transfers.is_empty());
+					let light = motion::fresh(ui.ctx(), WidgetId::unique("transfers"), shows);
+					motion::drawn(ui, Vec2::ZERO, light, |ui| {
+						if transfers.is_empty() {
+							let how = if can_drop() { text::DROP_HERE } else { "" };
+							kit::empty(ui, Glyph::Transfers, text::NOTHING_SENT, how, |_| {});
 						}
-					}
+						// The newest is on top.
+						let ids = transfers
+							.iter()
+							.rev()
+							.map(|transfer| WidgetId::unique(("transfer", transfer.row)));
+						motion::rows(ui, ids, |ui, i| {
+							let transfer = &transfers[transfers.len() - 1 - i];
+							// A new row on top must not give the focus or a click of this one to another.
+							if let Some(a) = ui.push_id(transfer.id, |ui| row(ui, transfer)).inner {
+								act = Some((transfer.id, a));
+							}
+						});
+					});
 				});
 		});
 		let Some((id, act)) = act else { return };

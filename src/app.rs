@@ -6,6 +6,7 @@ mod glyph;
 mod keys;
 mod kit;
 mod look;
+mod motion;
 mod questions;
 mod rail;
 mod screen;
@@ -24,7 +25,7 @@ use std::time::{Duration, Instant};
 
 use eframe::egui::{
 	Button, CentralPanel, Context, Event as Input, Frame as Room, Id, Key, KeyboardShortcut, Margin, Modifiers, Panel,
-	RichText, Sides, TextWrapMode, Theme, Ui, ViewportCommand, accesskit,
+	RawInput, RichText, Sides, TextWrapMode, Theme, Ui, Vec2, ViewportCommand, accesskit, vec2,
 };
 use eframe::{CreationContext, egui_wgpu, wgpu};
 use vita_link::{Link, VitaPath};
@@ -70,7 +71,7 @@ pub struct Backend {
 	pub daemon: Daemon,
 	/// The folder for photos and recordings.
 	pub captures: PathBuf,
-	/// The file for what the Files tab remembers. Those for Wi-Fi and for the keys are beside it.
+	/// The file for what the Files tab remembers. Those for Wi-Fi, for the keys and for the motion are beside it.
 	pub settings: PathBuf,
 	/// The folder for copies that the system's programs open. Nothing else is in it.
 	pub copies: PathBuf,
@@ -86,6 +87,9 @@ enum Event {
 	/// The desktop changed to light or dark. The window library tells it on other systems.
 	#[cfg(target_os = "linux")]
 	Theme(Theme),
+	/// The desktop asks for less motion, or no longer.
+	#[cfg(target_os = "linux")]
+	Calm(bool),
 	Ffmpeg(bool),
 	/// The recording began.
 	Started(Result<(), RecordError>),
@@ -168,6 +172,9 @@ enum Tab {
 	Setup,
 }
 
+/// A little longer than from one picture of the console to the next.
+const PICTURE: Duration = Duration::from_millis(34);
+
 /// F11 shows the desktop on macOS and never comes here.
 const FULL_SCREEN: KeyboardShortcut = if cfg!(target_os = "macos") {
 	KeyboardShortcut::new(Modifiers::CTRL.plus(Modifiers::MAC_CMD), Key::F)
@@ -182,6 +189,13 @@ const TABS: [(Tab, Key); 5] = [
 	(Tab::Transfers, Key::Num4),
 	(Tab::Setup, Key::Num5),
 ];
+
+impl Tab {
+	/// Its place on the rail.
+	fn number(self) -> usize {
+		TABS.iter().position(|(tab, _)| *tab == self).unwrap_or_default()
+	}
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Recording {
@@ -254,6 +268,9 @@ pub struct App {
 	paused: bool,
 	rate: Rate,
 	tab: Tab,
+	/// How many places down the rail the last change of the tab went.
+	way: isize,
+	motion: motion::Switch,
 	message: Message,
 	log: Vec<String>,
 	/// The Set-up tab opens at the log.
@@ -290,9 +307,11 @@ impl App {
 			events,
 			ctx: ctx.clone(),
 		};
-		match theme {
-			Some(theme) => ctx.set_theme(theme),
-			None => look::follow_system(&tell),
+		if let Some(theme) = theme {
+			ctx.set_theme(theme);
+		}
+		if !cfg!(test) {
+			look::follow_system(&tell, theme.is_none());
 		}
 		if let Some(render) = &cc.wgpu_render_state {
 			let painter = Painter::new(&render.device, render.target_format);
@@ -338,6 +357,8 @@ impl App {
 			paused: false,
 			rate: Rate::new(0),
 			tab: Tab::Screen,
+			way: 0,
+			motion: motion::Switch::new(backend.settings.with_file_name("motion")),
 			message: Message::default(),
 			log: Vec::new(),
 			show_log: false,
@@ -432,6 +453,8 @@ impl App {
 			Event::Sound(sound) => self.facts.sound = sound,
 			#[cfg(target_os = "linux")]
 			Event::Theme(theme) => self.tell.ctx.set_theme(theme),
+			#[cfg(target_os = "linux")]
+			Event::Calm(calm) => self.motion.calm = calm,
 			Event::Ffmpeg(found) => self.facts.ffmpeg = Some(found),
 			Event::Started(Ok(())) => {
 				self.facts.ffmpeg = Some(true);
@@ -644,6 +667,9 @@ impl App {
 	}
 
 	fn open_tab(&mut self, tab: Tab) {
+		if tab != self.tab {
+			self.way = tab.number().cast_signed() - self.tab.number().cast_signed();
+		}
 		self.tab = tab;
 		self.screen.take_focus();
 		self.files.take_focus();
@@ -703,10 +729,11 @@ impl App {
 			(_, None) => self.message.text.clone(),
 		};
 		let sides = Sides::new().shrink_left().wrap_mode(TextWrapMode::Wrap);
+		let light = motion::fresh(ui.ctx(), Id::unique("message"), Id::unique(&message));
 		sides.show(
 			ui,
 			|ui| {
-				let message = ui.label(message);
+				let message = motion::drawn(ui, Vec2::ZERO, light, |ui| ui.label(message));
 				live(ui, &message);
 			},
 			|ui| {
@@ -761,6 +788,11 @@ impl App {
 }
 
 impl eframe::App for App {
+	fn raw_input_hook(&mut self, ctx: &Context, input: &mut RawInput) {
+		let line = ctx.options(|o| o.input_options.line_scroll_speed);
+		motion::wheel(input, line, self.motion.on());
+	}
+
 	fn logic(&mut self, ctx: &Context, frame: &mut eframe::Frame) {
 		if let Some(present_mode) = self.present.take() {
 			frame.set_wgpu_surface_config(egui_wgpu::SurfaceConfig {
@@ -768,6 +800,10 @@ impl eframe::App for App {
 				..egui_wgpu::SurfaceConfig::LOW_LATENCY
 			});
 		}
+		// While the picture plays, a motion goes with its frames, and draws its own only when they stay away.
+		let plays = self.tab == Tab::Screen && self.facts.playing(Instant::now());
+		let every = if plays { PICTURE } else { Duration::ZERO };
+		motion::begin(ctx, self.motion.on().then_some(every));
 		while let Ok(event) = self.inbox.try_recv() {
 			self.event(event);
 		}
@@ -828,18 +864,26 @@ impl eframe::App for App {
 			CentralPanel::no_frame()
 				.frame(mask.inner_margin(margin))
 				.show(ui, |ui| {
-					kit::sheet(ui, |ui| match self.tab {
+					let mut light = motion::fresh(&ctx, Id::unique("section"), Id::unique(self.tab.number()));
+					if self.tab == Tab::Screen {
+						// The picture is there at once.
+						light = 1.0;
+					}
+					let aside = vec2(0.0, self.way.signum() as f32 * motion::ASIDE * (1.0 - light));
+					let show = |ui: &mut Ui| match self.tab {
 						Tab::Screen => self.screen_tab(ui, full, window),
 						Tab::Files => self.files_tab(ui),
 						Tab::Apps => self.apps_tab(ui),
 						Tab::Transfers => self.transfers_tab(ui),
 						Tab::Setup => self.setup_tab(ui),
-					});
+					};
+					kit::sheet(ui, |ui| motion::drawn(ui, aside, light, show));
 				});
 		}
-		self.ask(&ctx);
+		let light = kit::asks(&ctx, !self.questions.is_empty());
+		self.ask(&ctx, light);
 		self.drops(&ctx);
-		kit::focus(&ctx);
+		kit::focus(&ctx, light);
 		self.choose_files(frame);
 	}
 

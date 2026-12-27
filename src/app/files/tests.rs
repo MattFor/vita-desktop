@@ -321,6 +321,21 @@ fn the_list_sorts_filters_and_takes_many() {
 }
 
 #[test]
+fn a_name_can_be_typed_while_the_list_still_moves() {
+	let mut window = Window::moving("playing");
+	window.open("ux0:data/levels");
+	window.key(Key::End);
+	assert_eq!(window.chosen(), ["level 5000.bin"]);
+	assert!(!window.shows("level 5000.bin, File"));
+	window.key(Key::F2);
+	window.write("last");
+	assert_eq!(window.files().rename.as_ref().unwrap().to.text, "last.bin");
+	window.key(Key::Escape);
+	window.harness.run_steps(12);
+	assert!(window.shows("level 5000.bin, File"));
+}
+
+#[test]
 fn a_large_folder_lays_out_only_what_shows() {
 	let mut window = Window::at("playing", "ux0:data/levels");
 	assert_eq!(window.shown().len(), MANY);
