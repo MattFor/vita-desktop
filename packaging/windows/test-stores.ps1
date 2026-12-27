@@ -31,8 +31,22 @@ try {
     Write-Output $said
     Check 'winget takes the manifest' ($said -match 'Manifest validation succeeded')
     winget settings --enable LocalManifestFiles
-    winget install --manifest "$work\winget" --silent --disable-interactivity --accept-package-agreements --accept-source-agreements
-    Check 'winget installs' ($LASTEXITCODE -eq 0 -and (Test-Path "$entries\Vita Desktop.lnk"))
+    # winget trusts the files of its own source, but marks those of a manifest from a folder as downloaded. Windows then
+    # asks before it starts a program without a signature, and nobody answers. So this computer counts as a trusted site.
+    foreach ($map in 'Ranges', 'EscRanges') {
+        $range = New-Item -Force "HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings\ZoneMap\$map\Range1"
+        $range | Set-ItemProperty -Name ':Range' -Value '127.0.0.1'
+        $range | Set-ItemProperty -Name 'http' -Value 2
+    }
+    $install = Start-Process winget -PassThru -ArgumentList "install --manifest `"$work\winget`" --silent --disable-interactivity --accept-package-agreements --accept-source-agreements"
+    if (-not $install.WaitForExit(120000)) {
+        Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+        $image = New-Object System.Drawing.Bitmap 1024, 768
+        [System.Drawing.Graphics]::FromImage($image).CopyFromScreen(0, 0, 0, 0, $image.Size)
+        $image.Save("$env:RUNNER_TEMP\winget.png")
+        throw 'failed: winget waits for something'
+    }
+    Check 'winget installs' ($install.ExitCode -eq 0 -and (Test-Path "$entries\Vita Desktop.lnk"))
     winget uninstall --name 'Vita Desktop' --exact --silent --disable-interactivity --accept-source-agreements
     Check 'winget uninstalls' ($LASTEXITCODE -eq 0)
     for ($i = 0; $i -lt 60 -and (Test-Path "$entries\Vita Desktop.lnk"); $i++) { Start-Sleep -Milliseconds 500 }

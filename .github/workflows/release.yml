@@ -71,9 +71,7 @@ jobs:
       - name: Test the Windows installer
         if: runner.os == 'Windows'
         shell: pwsh
-        run: |
-          New-Item -ItemType Directory pictures | Out-Null
-          packaging/windows/test.ps1 dist/vita-desktop-windows-setup.exe target/release/vita-desktop.exe pictures/windows.png
+        run: packaging/windows/test.ps1 dist/vita-desktop-windows-setup.exe target/release/vita-desktop.exe pictures
 
       - name: macOS
         if: runner.os == 'macOS'
@@ -106,31 +104,6 @@ jobs:
           name: pictures-windows
           path: pictures/*
 
-      # The stores get their files after a release (packages.yml), so only a rehearsal can find a fault before one.
-      - name: Rehearse winget and Scoop
-        if: runner.os == 'Windows' && github.event_name == 'workflow_dispatch'
-        shell: pwsh
-        run: packaging/windows/test-stores.ps1 dist
-
-      - name: Rehearse Homebrew
-        if: runner.os == 'macOS' && github.event_name == 'workflow_dispatch'
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: '1'
-        run: |
-          version=$(sed -n '/^\[package\]/,/^\[d/ s/^version *= *"\(.*\)"/\1/p' Cargo.toml)
-          sum=$(shasum -a 256 dist/vita-desktop-macos.dmg | cut -d' ' -f1)
-          brew tap-new --no-git mattfor/rehearsal
-          cask=$(brew --repository mattfor/rehearsal)/Casks/vita-desktop.rb
-          mkdir -p "$(dirname "$cask")"
-          sed -e 1d -e "s/@VERSION@/$version/" -e "s/@SHA256@/$sum/" packaging/homebrew/vita-desktop.rb >"$cask"
-          brew style "$cask"
-          # The disk image from this run in place of a release's.
-          sed -i '' -e "s|https://github.com/.*/|file://$PWD/dist/|" -e 's/dmg",$/dmg"/' -e '/verified:/d' "$cask"
-          brew install --cask mattfor/rehearsal/vita-desktop
-          test -x "/Applications/Vita Desktop.app/Contents/MacOS/vita-desktop"
-          brew uninstall --cask --zap mattfor/rehearsal/vita-desktop
-          [ ! -e "/Applications/Vita Desktop.app" ]
-
   linux:
     name: Test the packages on ${{ matrix.name }}
     needs: build
@@ -160,6 +133,57 @@ jobs:
         with:
           name: pictures-${{ matrix.name }}
           path: ${{ matrix.name }}.png
+
+  # The stores get their files after a release (packages.yml), so only a rehearsal can find a fault before one.
+  stores:
+    name: Rehearse ${{ matrix.stores }}
+    needs: build
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { stores: winget and Scoop, system: Windows, runner: windows-2025 }
+          - { stores: Homebrew, system: macOS, runner: macos-15 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist-${{ matrix.system }}
+          path: dist
+
+      - name: Install with winget and Scoop
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: packaging/windows/test-stores.ps1 dist
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure() && runner.os == 'Windows'
+        with:
+          name: pictures-winget
+          path: ${{ runner.temp }}/winget.png
+
+      - name: Install with Homebrew
+        if: runner.os == 'macOS'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+        run: |
+          version=$(sed -n '/^\[package\]/,/^\[d/ s/^version *= *"\(.*\)"/\1/p' Cargo.toml)
+          sum=$(shasum -a 256 dist/vita-desktop-macos.dmg | cut -d' ' -f1)
+          brew tap-new --no-git mattfor/rehearsal
+          cask=$(brew --repository mattfor/rehearsal)/Casks/vita-desktop.rb
+          mkdir -p "$(dirname "$cask")"
+          sed -e 1d -e "s/@VERSION@/$version/" -e "s/@SHA256@/$sum/" packaging/homebrew/vita-desktop.rb >"$cask"
+          brew style "$cask"
+          # The disk image from this run in place of a release's.
+          sed -i '' -e "s|https://github.com/.*/|file://$PWD/dist/|" -e 's/dmg",$/dmg"/' -e '/verified:/d' "$cask"
+          brew install --cask mattfor/rehearsal/vita-desktop
+          test -x "/Applications/Vita Desktop.app/Contents/MacOS/vita-desktop"
+          brew uninstall --cask --zap mattfor/rehearsal/vita-desktop
+          [ ! -e "/Applications/Vita Desktop.app" ]
 
   aur:
     name: Rehearse the AUR recipe
