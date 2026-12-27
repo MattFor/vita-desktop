@@ -3,7 +3,7 @@
 use std::fs;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use eframe::egui::{DroppedFile, PointerButton, RawInput, ViewportEvent, ViewportId};
+use eframe::egui::{DroppedFile, PointerButton, Pos2, RawInput, ViewportEvent, ViewportId};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use vita_link::sim::State;
@@ -96,9 +96,24 @@ impl Window {
 	}
 
 	pub fn click(&mut self, name: &str) {
+		// What the last step changed shows in the next one: a button that can be used now, or a question that is gone.
+		self.harness.step();
 		self.wait_for(name);
 		self.read();
-		self.harness.get_by_label(name).click();
+		let place = self.harness.get_by_label(name).rect().center();
+		self.click_at(place);
+	}
+
+	/// All of a click in one step. The harness takes three, and what a thread tells the app meanwhile can move the button.
+	pub fn click_at(&mut self, pos: Pos2) {
+		let events = &mut self.harness.input_mut().events;
+		events.push(Input::PointerMoved(pos));
+		events.extend([true, false].map(|pressed| Input::PointerButton {
+			pos,
+			button: PointerButton::Primary,
+			pressed,
+			modifiers: Modifiers::NONE,
+		}));
 		self.harness.step();
 	}
 
@@ -245,6 +260,9 @@ fn no_picture_is_drawn_while_nothing_changes() {
 fn the_switch_ends_all_motion() {
 	let mut window = Window::moving("wifi");
 	window.connected();
+	// The first answer of the daemon asks for a picture too, so it has to be there before.
+	window.press(Modifiers::COMMAND, Key::Num4);
+	window.wait_for("ux0:data/notes/list.txt");
 	window.press(Modifiers::COMMAND, Key::Num5);
 	window.click(text::ANIMATIONS);
 	assert!(!window.harness.state().motion.on());
@@ -525,8 +543,14 @@ fn a_cancelled_transfer_can_start_again_at_once() {
 	window.until("three rows", |w| {
 		w.harness.query_all_by_label(text::CANCEL).count() == 3
 	});
-	window.harness.get_all_by_label(text::CANCEL).nth(1).unwrap().click();
-	window.harness.step();
+	let place = window
+		.harness
+		.get_all_by_label(text::CANCEL)
+		.nth(1)
+		.unwrap()
+		.rect()
+		.center();
+	window.click_at(place);
 	window.click(text::TRY_AGAIN);
 	window.until("the third one runs", |w| {
 		w.harness.state().transfers.running() == Some(text::is_sent("three.bin"))
@@ -625,6 +649,39 @@ fn the_focus_goes_where_the_user_is() {
 	assert_eq!(window.focus().as_deref(), Some(text::REMOVE));
 	window.press(Modifiers::COMMAND, Key::Num1);
 	window.until("the picture is back", |w| w.focus().as_deref() == Some(text::PICTURE));
+}
+
+#[test]
+fn a_button_keeps_its_click_and_its_focus_when_something_appears_above_it() {
+	let mut window = Window::new("playing");
+	window.wait_for(text::PICTURE);
+	window.connected();
+	window.press(Modifiers::COMMAND, Key::Num4);
+	let place = window.harness.get_by_label(text::DETAILS).rect().center();
+	window.harness.hover_at(place);
+	window.harness.drag_at(place);
+	window.harness.step();
+	window.harness.state_mut().facts.port = Port::Denied("COM3".into());
+	window.harness.step();
+	assert!(window.shows("No permission to open the Vita's port."));
+	// The new line must not push it out of the window either, not for one picture.
+	assert!(window.harness.get_by_label(text::DETAILS).rect().bottom() < 680.0);
+	window.harness.drop_at(place);
+	window.harness.step();
+	assert!(window.harness.state().tab == Tab::Setup);
+
+	let mut window = Window::new("no-console");
+	window.press(Modifiers::COMMAND, Key::Num4);
+	window.drop_file("one.bin", b"1");
+	window.wait_for(text::TRY_AGAIN);
+	window.harness.get_by_label(text::TRY_AGAIN).focus();
+	window.harness.step();
+	window.drop_file("two.bin", b"2");
+	window.until("two rows", |w| {
+		w.harness.query_all_by_label(text::TRY_AGAIN).count() == 2
+	});
+	window.harness.step();
+	assert_eq!(window.focus().as_deref(), Some(text::TRY_AGAIN));
 }
 
 /// Wayland gives no frames to a window on another workspace, so only `logic` runs there.

@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use eframe::egui::{
 	Button, Context, Frame, Id as WidgetId, Key, KeyboardShortcut, Margin, Modifiers, RichText, ScrollArea, Sense,
-	Sides, Stroke, TextWrapMode, Ui, Vec2,
+	Sides, Stroke, TextWrapMode, Ui, UiBuilder, Vec2,
 };
 use vita_formats::Level;
 use vita_link::VitaPath;
@@ -606,8 +606,9 @@ impl App {
 							.map(|transfer| WidgetId::unique(("transfer", transfer.row)));
 						motion::rows(ui, ids, |ui, i| {
 							let transfer = &transfers[transfers.len() - 1 - i];
-							// A new row on top must not give the focus or a click of this one to another.
-							if let Some(a) = ui.push_id(transfer.id, |ui| row(ui, transfer)).inner {
+							// A new row on top must not take the focus or a click of this one, or give it to another.
+							let place = UiBuilder::new().scope_id(WidgetId::unique(("transfer", transfer.id)));
+							if let Some(a) = ui.scope_builder(place, |ui| row(ui, transfer)).inner {
 								act = Some((transfer.id, a));
 							}
 						});
