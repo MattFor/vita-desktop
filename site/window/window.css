@@ -293,8 +293,9 @@
     isolation: isolate;
     display: flex;
     flex-direction: column;
-    background: var(--line);
-    clip-path: polygon(0 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% 100%, 0 100%);
+    border: 1px solid var(--line);
+    background: var(--deep);
+    --rim: var(--line);
 }
 
 .leaf:focus,
@@ -302,15 +303,24 @@
     outline: none;
 }
 
-.leaf::before,
-.asked-for::before {
-    --cut: 13.4px;
+/* The cut corner, as at the sheets of the page. */
+.leaf::after,
+.asked-for::after {
     content: '';
     position: absolute;
-    inset: 1px;
-    z-index: -1;
-    background: var(--deep);
-    clip-path: polygon(0 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% 100%, 0 100%);
+    z-index: 1;
+    top: -1px;
+    right: -1px;
+    width: var(--cut);
+    height: var(--cut);
+    background: linear-gradient(
+        45deg,
+        transparent calc(50% - 1px),
+        var(--rim) calc(50% - 0.4px),
+        var(--rim) calc(50% + 0.4px),
+        var(--mask) calc(50% + 1px)
+    );
+    pointer-events: none;
 }
 
 .away > :not(.head, .empty:last-child),
@@ -348,6 +358,7 @@
 }
 
 .win .key {
+    position: relative;
     flex: none;
     display: inline-flex;
     align-items: center;
@@ -370,30 +381,16 @@
     font-size: inherit;
 }
 
-.win .key:hover {
-    border-color: var(--silk);
-    background: var(--line);
-}
-
 .win .key.gold {
     border-color: var(--gold);
     background: var(--gold);
     color: var(--on-gold);
 }
 
-.win .key.gold:hover {
-    border-color: var(--silk);
-}
-
 .win .key.danger {
     border-color: var(--fault);
     background: var(--deep);
     color: var(--fault);
-}
-
-.win .key.danger:hover {
-    background: var(--fault);
-    color: var(--deep);
 }
 
 .win .key[aria-pressed='true'] {
@@ -1127,9 +1124,9 @@
     cursor: pointer;
 }
 
-.picture canvas:focus {
+/* Gold while the keys go to the console. */
+.picture :is(canvas:focus, .hears canvas) {
     outline: 2px solid var(--gold);
-    outline-offset: 2px;
 }
 
 .picture canvas:fullscreen {
@@ -1179,6 +1176,13 @@
     padding: 4px 14px 10px;
 }
 
+/* A rule about keys, where there are no keys. */
+@media (hover: none) {
+    .tools p {
+        display: none;
+    }
+}
+
 .tools label {
     display: flex;
     align-items: center;
@@ -1193,8 +1197,8 @@
 }
 
 .picture .console {
-    width: min(100cqw, 100cqh * 880 / 430);
-    aspect-ratio: 880 / 430;
+    width: min(100cqw, 100cqh * 796 / 366);
+    aspect-ratio: 796 / 366;
 }
 
 .console svg {
@@ -1214,6 +1218,15 @@
 
 .console .body {
     fill: var(--mask);
+    stroke-width: 2.5;
+}
+
+.console :is(.dish, .holes) {
+    stroke: var(--line);
+}
+
+.console .dish {
+    fill: var(--deep);
 }
 
 .console .glass-edge {
@@ -1223,10 +1236,6 @@
 .console .shape {
     fill: var(--raised);
     transition: fill 200ms var(--ease);
-}
-
-.console [data-of]:is([data-of='up'], [data-of='right'], [data-of='down'], [data-of='left']) .shape {
-    stroke: none;
 }
 
 .console .line {
@@ -1240,18 +1249,22 @@
     stroke-dashoffset: 1;
 }
 
-.console :is(.sign, .knob) {
+.console .sign {
     stroke: var(--silk);
 }
 
 .console .knob {
+    fill: var(--raised);
+}
+
+.console [data-of^='stick'] .shape {
     fill: var(--mask);
 }
 
 .console text {
     fill: var(--silk);
     stroke: none;
-    font: 600 14px var(--barlow);
+    font: 600 11.5px var(--barlow);
     text-anchor: middle;
     dominant-baseline: central;
 }
@@ -1259,14 +1272,13 @@
 .console .key-name {
     fill: var(--dim);
     font-weight: 500;
-    font-size: 13px;
 }
 
-.console .near .shape {
+.console [data-of].near :is(.shape, .knob) {
     fill: var(--line);
 }
 
-.console .held .shape {
+.console [data-of].held .shape {
     fill: var(--gold);
     transition: none;
 }
@@ -1283,9 +1295,22 @@
     fill: var(--on-gold);
 }
 
-/* These two have their keys below them. */
-.console .held:is([data-of='select'], [data-of='start'], [data-of='ps']) .key-name {
+/* These have their keys beside them, and the sticks have them on the knob. */
+.console
+    .held:is(
+        [data-of='select'],
+        [data-of='start'],
+        [data-of='triangle'],
+        [data-of='circle'],
+        [data-of='cross'],
+        [data-of='square']
+    )
+    .key-name {
     fill: var(--gold);
+}
+
+.console .held .knob .key-name {
+    fill: var(--silk);
 }
 
 .console button {
@@ -1304,12 +1329,12 @@
 
 .glass {
     position: absolute;
-    left: calc(180% / 8.8);
-    top: calc(73.6% / 4.3);
+    left: calc(158% / 7.96);
+    top: calc(32% / 3.66);
     display: grid;
     place-items: center;
-    width: calc(520% / 8.8);
-    height: calc(294.7% / 4.3);
+    width: calc(480% / 7.96);
+    height: calc(272% / 3.66);
 }
 
 .glass canvas {
@@ -1324,8 +1349,8 @@
 
 @container picture (max-width: 700px) {
     .picture .console {
-        width: min(100cqw, 100cqh * 300 / 404);
-        aspect-ratio: 300 / 404;
+        width: min(100cqw, 100cqh * 300 / 384);
+        aspect-ratio: 300 / 384;
     }
 
     .console svg {
@@ -1344,16 +1369,11 @@
         height: var(--h1);
     }
 
-    /* Nor is there room for the keys below them. */
-    .console :is([data-of='select'], [data-of='start'], [data-of='ps']) .key-name {
-        display: none;
-    }
-
     .glass {
-        left: calc(8% / 3);
-        top: calc(2% / 4.04);
-        width: calc(284% / 3);
-        height: calc(161% / 4.04);
+        left: calc(4% / 3);
+        top: 0;
+        width: calc(292% / 3);
+        height: calc(165% / 3.84);
     }
 }
 
@@ -1398,6 +1418,8 @@
 }
 
 .cover.gone {
+    opacity: 0;
+    transition: opacity 150ms var(--ease);
     pointer-events: none;
 }
 
@@ -1412,8 +1434,17 @@
     max-height: 100%;
     min-height: 0;
     padding: 18px;
-    background: var(--edge);
-    clip-path: polygon(0 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% 100%, 0 100%);
+    border: 1px solid var(--edge);
+    background: var(--deep);
+    --rim: var(--edge);
+    /* Behind it is a pattern, so the corner is really cut. The clip is far from the other borders. */
+    clip-path: polygon(
+        -9px -9px,
+        calc(100% - var(--cut) - 8px) -9px,
+        calc(100% + 9px) calc(var(--cut) + 8px),
+        calc(100% + 9px) calc(100% + 9px),
+        -9px calc(100% + 9px)
+    );
 }
 
 .asked {

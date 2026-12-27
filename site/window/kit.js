@@ -22,24 +22,17 @@ export function fill(region, rest, ...inside) {
     (same || rest).focus({ preventScroll: true });
 }
 
-export function move(node, frames, duration = 200, delay = 0) {
+export function appear(node, duration = 200, delay = 0) {
     const easing = 'cubic-bezier(0.2, 0, 0.2, 1)';
-    if (!calm.matches) return node.animate(frames, { duration, delay, easing, fill: 'backwards' });
+    if (!calm.matches)
+        return node.animate([{ opacity: 0 }, { opacity: 1 }], { duration, delay, easing, fill: 'backwards' });
 }
 
-export const appear = (node, time, delay) => move(node, [{ opacity: 0 }, { opacity: 1 }], time, delay);
-
-/** Change a list and let its entries glide from where they were. New ones fade in. */
-export function glide(list, change) {
-    const places = () => new Map([...list.children].map((node) => [node.dataset.name, node]));
-    const before = new Map([...places()].map(([name, node]) => [name, node.getBoundingClientRect()]));
+/** Change a list and let the new entries fade in. */
+export function renew(list, change) {
+    const before = new Set([...list.children].map((node) => node.dataset.name));
     change();
-    for (const [name, node] of places()) {
-        const [from, to] = [before.get(name), node.getBoundingClientRect()];
-        const [x, y] = from ? [from.left - to.left, from.top - to.top] : [0, 0];
-        if (!from) appear(node);
-        else if (x || y) move(node, [{ transform: `translate(${x}px, ${y}px)` }, { transform: 'none' }]);
-    }
+    for (const node of list.children) if (!before.has(node.dataset.name)) appear(node);
 }
 
 // Lines on a grid of 16, and rings.

@@ -1,81 +1,91 @@
 // The buttons of the console as line art: shapes, signs and keys, and a trace from each button to the picture.
-// A view has its size, more art, the middle of each button, its trace, and shapes or boxes of its own.
+// The shapes and their places are measured on a console of the first model: one unit is a pixel of its screen in half
+// size. A view has its size, more art, the middle of each button, its trace, and how much larger the buttons are.
 
 import { h } from './kit.js';
 
-const ring = (r, y = 0) => `M${-r} ${y}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0`;
+const oval = (x, y = x) => `M${-x} 0a${x} ${y} 0 1 0 ${2 * x} 0a${x} ${y} 0 1 0 ${-2 * x} 0`;
 const arm = (name, key, turn, x, y) => ({
     name,
-    key: [key, 0.62 * x, 0.62 * y],
-    shape: 'M-20-20V-52L-12-60H12L20-52V-20L0 0Z',
-    sign: 'M0-54L5-47H-5Z',
+    key: [key, 23 * x, 23 * y],
+    shape: 'M-16.5-39Q-16.5-45-10.5-45H10.5Q16.5-45 16.5-39V-21L3.5-8Q0-4.5-3.5-8L-16.5-21Z',
+    sign: 'M0-40L4-34H-4Z',
     turn,
-    box: [x - 22, y - 22, 44, 44]
+    box: [27 * x - 18, 27 * y - 18, 36, 36]
 });
-const face = (name, key, sign) => ({
+// The key is at the inner side of its button.
+const face = (name, key, sign, x, y) => ({
     name,
-    key: [key, 0, 11],
-    shape: ring(22),
+    key: [key, 12 * x, 12 * y],
+    middle: [35.5 * x, 35.5 * y],
+    shape: oval(15),
     sign,
-    box: [-22, -22, 44, 44]
+    box: [35.5 * x - 18, 35.5 * y - 18, 36, 36]
 });
 const stick = (name, keys) => ({
     name,
-    shape: ring(28),
-    knob: ring(11),
-    letters: [...keys].map((key, i) => [key, [0, -20, 0, 20][i], [-20, 0, 20, 0][i]]),
-    box: [-28, -28, 56, 56]
+    shape: oval(32),
+    knob: oval(23.5),
+    letters: [...keys].map((key, i) => [key, [0, -14, 0, 14][i], [-14, 0, 14, 0][i]]),
+    box: [-32, -32, 64, 64]
 });
-const small = (name, text, key) => ({
+const small = (name, key) => ({
     name,
-    text: [text, 0, 0],
-    key: [key, 0, 25],
-    shape: 'M-28-11H24L28-7V11H-24L-28 7Z',
-    box: [-28, -16, 56, 32]
+    text: [name, 0, 0],
+    key: [key, 0, 17],
+    shape: oval(16.5, 9.5),
+    box: [-20, -12, 40, 36]
+});
+const shoulder = (name, key, side) => ({
+    name,
+    text: [name, -8 * side, 2],
+    key: [key, 11 * side, -2],
+    shape: 'M-35.5 12.5C-17.5-2 7.5-13 35-14.5L30-10C22.5 0 13 9.5-4 11Z',
+    flip: side < 0,
+    box: [-37, -20, 74, 36]
 });
 
 export const PARTS = {
-    l: { name: 'L', text: ['L', -10, 0], key: ['Q', 12, 0] },
-    r: { name: 'R', text: ['R', 10, 0], key: ['E', -12, 0], flip: true },
-    up: arm('Up', 'W', 0, 0, -52),
-    right: arm('Right', 'D', 90, 52, 0),
-    down: arm('Down', 'S', 180, 0, 52),
-    left: arm('Left', 'A', 270, -52, 0),
-    triangle: face('Triangle', 'V', 'M0-15L7-3H-7Z'),
-    circle: face('Circle', 'C', ring(6.5, -8)),
-    cross: face('Cross', 'X', 'M-5.5-14L5.5-3M5.5-14L-5.5-3'),
-    square: face('Square', 'Z', 'M-5.5-14H5.5V-3H-5.5Z'),
+    l: shoulder('L', 'Q', 1),
+    r: shoulder('R', 'E', -1),
+    up: arm('Up', 'W', 0, 0, -1),
+    right: arm('Right', 'D', 90, 1, 0),
+    down: arm('Down', 'S', 180, 0, 1),
+    left: arm('Left', 'A', 270, -1, 0),
+    triangle: face('Triangle', 'V', 'M0-7L7 5H-7Z', 0, -1),
+    circle: face('Circle', 'C', oval(6.5), 1, 0),
+    cross: face('Cross', 'X', 'M-5.5-5.5L5.5 5.5M5.5-5.5L-5.5 5.5', 0, 1),
+    square: face('Square', 'Z', 'M-5.5-5.5H5.5V5.5H-5.5Z', -1, 0),
     stickl: stick('Left stick', 'TFGH'),
     stickr: stick('Right stick', 'IJKL'),
-    select: small('Select', 'Select', 'Backspace'),
-    start: small('Start', 'Start', 'Enter'),
-    ps: { name: 'PS', text: ['PS', 0, 0], key: ['P', 0, 28], shape: ring(15), box: [-20, -20, 40, 40] }
+    select: small('Select', 'Backspace'),
+    start: small('Start', 'Enter'),
+    ps: { name: 'PS', text: ['PS', -5, 0], key: ['P', 13, 0], shape: oval(26, 14), box: [-26, -14, 52, 28] }
 };
 
 const text = (kind, [words, x, y]) => `<text class="${kind}" x="${x}" y="${y}">${words}</text>`;
 
-// The four arms are one piece.
-const CROSS = 'M-20-20V-52L-12-60H12L20-52V-20H52L60-12V12L52 20H20V52L12 60H-12L-20 52V20H-52L-60 12V-12L-52-20Z';
-
-function draw({ size: [wide, high], art = '', at, lines = {}, shapes = {} }) {
+function draw({ size: [wide, high], art = '', at, lines = {}, scale = 1 }) {
+    const drawn = new Set();
     const parts = Object.entries(at).map(([id, [x, y]]) => {
-        const { shape = shapes.shoulder, sign, knob, letters = [], turn = 0, flip, ...part } = PARTS[id];
-        const turned = flip ? 'scale(-1 1)' : `rotate(${turn})`;
+        const { shape, sign, knob, letters = [], middle = [0, 0], turn = 0, flip, ...part } = PARTS[id];
+        const turned = `translate(${middle}) ${flip ? 'scale(-1 1)' : `rotate(${turn})`}`;
         const line = lines[id];
-        return `<g data-of="${id}">
-            ${line ? `<path class="line" d="${line}"/><path class="lit" pathLength="1" d="${line}"/>` : ''}
-            <g transform="translate(${x} ${y})">
+        // Some buttons share a trace.
+        const below = line && !drawn.has(line) ? `<path class="line" d="${line}"/>` : '';
+        drawn.add(line);
+        return `${below}<g data-of="${id}">
+            ${line ? `<path class="lit" pathLength="1" d="${line}"/>` : ''}
+            <g transform="translate(${x} ${y}) scale(${scale})">
                 <path class="shape" transform="${turned}" d="${shape}"/>
                 ${sign ? `<path class="sign" transform="${turned}" d="${sign}"/>` : ''}
-                ${letters.map((letter) => text('key-name', letter)).join('')}
-                ${knob ? `<path class="knob" d="${knob}"/>` : ''}
+                ${knob ? `<g class="knob"><path d="${knob}"/>${letters.map((it) => text('key-name', it)).join('')}</g>` : ''}
                 ${part.text ? text('name', part.text) : ''}
                 ${part.key ? text('key-name', part.key) : ''}
             </g>
         </g>`;
     });
-    const cross = `<path class="cross" transform="translate(${at.up})" d="${CROSS}"/>`;
-    return `<svg viewBox="0 0 ${wide} ${high}" aria-hidden="true">${art}${parts.join('')}${cross}</svg>`;
+    return `<svg viewBox="0 0 ${wide} ${high}" aria-hidden="true">${art}${parts.join('')}</svg>`;
 }
 
 /**
@@ -95,11 +105,10 @@ export function pad(views, press) {
         return board.contains(node) ? node.dataset.button : null;
     };
     for (const id of Object.keys(views[0].at)) {
-        const place = ({ size: [wide, high], at, boxes = {} }, i) => {
+        const place = ({ size: [wide, high], at, scale = 1 }, i) => {
             if (!at[id]) return `--d${i}:none`;
-            const [x, y, w, tall] = boxes[id] ?? PARTS[id].box;
-            const mirrored = PARTS[id].flip ? -x - w : x;
-            const parts = [(at[id][0] + mirrored) / wide, (at[id][1] + y) / high, w / wide, tall / high];
+            const [x, y, w, tall] = PARTS[id].box.map((part) => part * scale);
+            const parts = [(at[id][0] + x) / wide, (at[id][1] + y) / high, w / wide, tall / high];
             return parts.map((part, n) => `--${'xywh'[n]}${i}:${(part * 100).toFixed(2)}%`).join(';');
         };
         const key = PARTS[id].letters?.map(([letter]) => letter).join(' ') ?? PARTS[id].key[0];

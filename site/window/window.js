@@ -1,7 +1,7 @@
 // The window of Vita Desktop on the start page: a copy in HTML with a simulated console. Nothing leaves the page.
 // This file has the frame, the questions, the menu and the transfers. Each section has a file or a function of its own.
 
-import { appear, button, fill, glyph, h, move } from './kit.js';
+import { appear, button, fill, glyph, h } from './kit.js';
 import { files } from './files.js';
 import { apps, setup, transfers } from './sections.js';
 import { screen } from './screen.js';
@@ -53,7 +53,17 @@ let root;
 const tabs = TABS.map(([id, name, icon]) =>
     h(
         'button',
-        { type: 'button', role: 'tab', id: `tab-${id}`, 'aria-controls': 'sheet', onclick: () => open(id) },
+        {
+            type: 'button',
+            role: 'tab',
+            id: `tab-${id}`,
+            'aria-controls': 'sheet',
+            onclick: () => {
+                open(id);
+                // On a button the focus would keep the keys from the console.
+                sections[id].focus?.();
+            }
+        },
         glyph(icon),
         h('span', {}, name),
         h('time', { hidden: true })
@@ -120,16 +130,7 @@ function open(id, focus) {
     sheet.dataset.section = id;
     fill(sheet, sheet);
     sections[id].draw(sheet);
-    for (const part of sheet.children) {
-        move(
-            part,
-            [
-                { opacity: 0, transform: 'translateX(10px)' },
-                { opacity: 1, transform: 'none' }
-            ],
-            220
-        );
-    }
+    for (const part of sheet.children) appear(part, 220);
 }
 
 function details() {
@@ -233,9 +234,7 @@ function show({ title, text = [], extra, yes, skip, no = yes ? 'Cancel' : 'Close
             cover.inert = true;
             box.removeAttribute('aria-labelledby');
             box.querySelector('h4').removeAttribute('id');
-            const leaves = move(cover, [{ opacity: 1 }, { opacity: 0 }], 150);
-            if (leaves) leaves.onfinish = () => cover.remove();
-            else cover.remove();
+            setTimeout(() => cover.remove(), 150);
             // Where the keyboard was, or where a new control of the same name is.
             const same = held && sheet.querySelector(`[data-key="${CSS.escape(held.dataset.key ?? '')}"]:enabled`);
             if (held) (held.isConnected && !held.disabled ? held : (same ?? sheet)).focus({ preventScroll: true });
@@ -244,7 +243,6 @@ function show({ title, text = [], extra, yes, skip, no = yes ? 'Cancel' : 'Close
         frame.inert = true;
         root.append(cover);
         appear(cover, 150);
-        move(box, [{ transform: 'translateY(10px)' }, { transform: 'none' }]);
         if (held) refuse.focus({ preventScroll: true });
         ready?.(agree);
     });
@@ -607,6 +605,7 @@ export function mount(place) {
             answer?.('no');
             root.scrollIntoView({ block: 'center' });
             open(go.dataset.section, true);
+            sections[go.dataset.section].focus?.();
         });
     }
     page.addEventListener('leave', () => {

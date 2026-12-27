@@ -7,6 +7,7 @@ const ease = 'cubic-bezier(0.2, 0, 0.2, 1)';
 
 // The trace.
 
+const foot = document.querySelector('footer');
 let marks = [];
 let fills = [];
 let rest;
@@ -21,7 +22,13 @@ function light() {
     if (below !== rest) for (const fill of fills) fill.style.transform = `translateY(${-below}px)`;
     rest = below;
     const tops = marks.map((mark) => mark.getBoundingClientRect().top);
-    marks.forEach((mark, i) => mark.closest('.steps > li, .node').classList.toggle('on', tops[i] <= high - rest));
+    // A name at the route has a pad of its own. All others stand for the part that they are in.
+    marks.forEach((mark, i) => {
+        const part = mark.matches('h3') ? mark : mark.closest('.node');
+        part.classList.toggle('on', tops[i] <= high - rest);
+    });
+    // The card is in its slot from the first time that the end of the page is in view.
+    if (left < 40) foot.classList.add('seated');
     root.classList.toggle('traced', !calm.matches);
 }
 
@@ -31,7 +38,7 @@ function ask() {
 }
 
 function look() {
-    marks = [...document.querySelectorAll('.node > .pad, .node > .contact, .steps > li')];
+    marks = [...document.querySelectorAll('.node > :is(.pad, .contact, .route), .route h3')];
     fills = [...document.querySelectorAll('.run > i')];
     rest = null;
     light();
@@ -75,7 +82,7 @@ async function prepare(main) {
 // Pages. Each one stays as it was left, so the window and the game go on where they were.
 
 const links = [...document.querySelectorAll('.top nav a')];
-const first = { title: document.title, main: document.querySelector('main') };
+const first = { title: document.title, main: document.querySelector('main'), sheets: sheetsOf(document) };
 const pages = new Map([[location.pathname, Promise.resolve(first)]]);
 const places = new Map();
 let here = history.state?.id ?? Date.now();
@@ -90,22 +97,27 @@ function load(path) {
     return pages.get(path);
 }
 
+function sheetsOf(page) {
+    return [...page.querySelectorAll('link[rel=stylesheet]')].map((link) => link.getAttribute('href'));
+}
+
 async function read(path) {
     const answer = await fetch(path);
     if (!answer.ok) throw new Error(`${path}: ${answer.status}`);
     const next = new DOMParser().parseFromString(await answer.text(), 'text/html');
     const main = document.adoptNode(next.querySelector('main'));
-    for (const link of next.querySelectorAll('link[rel=stylesheet]')) {
-        const href = link.getAttribute('href');
-        if (document.querySelector(`link[rel=stylesheet][href="${href}"]`)) continue;
-        const sheet = Object.assign(document.createElement('link'), { rel: 'stylesheet', href });
+    const sheets = sheetsOf(next);
+    for (const href of sheets) {
+        if (sheetsOf(document).includes(href)) continue;
+        // It is loaded, but it does nothing to the page that is still open.
+        const sheet = Object.assign(document.createElement('link'), { rel: 'stylesheet', href, media: 'not all' });
         await new Promise((resolve, reject) => {
             Object.assign(sheet, { onload: resolve, onerror: reject });
             document.head.append(sheet);
         });
     }
     await prepare(main);
-    return { title: next.title, main };
+    return { title: next.title, main, sheets };
 }
 
 /** The gold pad goes along the line to the pad of the new page. */
@@ -137,6 +149,8 @@ async function show(path, id, push) {
     const old = document.querySelector('main');
     if (old !== page.main) {
         old.dispatchEvent(new Event('leave'));
+        for (const link of document.querySelectorAll('link[rel=stylesheet]'))
+            link.media = page.sheets.includes(link.getAttribute('href')) ? 'all' : 'not all';
         old.replaceWith(page.main);
         document.title = page.title;
         if (!calm.matches) page.main.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: ease });

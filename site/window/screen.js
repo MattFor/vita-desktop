@@ -1,7 +1,7 @@
 // The section Screen: a game that the page draws, which obeys the keys of the app. As in src/app/screen.rs and
 // src/input.rs.
 
-import { appear, button, empty, fill, h, header, move } from './kit.js';
+import { appear, button, empty, fill, h, header } from './kit.js';
 import { light, pad } from './pad.js';
 import { drawGame, drawHome, HIGH, WIDE } from './pictures.js';
 import * as words from './words.js';
@@ -18,6 +18,7 @@ const KEYS = {
     KeyD: 'right',
     KeyZ: 'square',
     KeyX: 'cross',
+    Space: 'cross',
     KeyC: 'circle',
     KeyV: 'triangle',
     KeyQ: 'l',
@@ -34,12 +35,17 @@ const KEYS = {
     KeyK: 'stickr down',
     KeyL: 'stickr right'
 };
+// The page needs these too. Escape gives them back to it.
+const SHARED = ['ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight', 'Space', 'Enter', 'Backspace'];
+// Where a key has work of its own to do.
+const BUSY =
+    'a, button, input, select, textarea, summary, [contenteditable], [role=application], [role=listbox], [role=log]';
 // What the lamp does. The left stick is like the directional buttons, the right one looks around.
 const LIKE = { 'stickr left': 'l', 'stickr right': 'r' };
 const HELP = [
     ['← →', 'A, D or arrows', 'walks'],
     ['↑ ↓', 'W, S or arrows', 'more light, ducks'],
-    ['✕', 'X', 'jumps'],
+    ['✕', 'X or space', 'jumps'],
     ['○', 'C', 'turns the light down'],
     ['□', 'Z', 'light off and on'],
     ['△', 'V', 'another hour'],
@@ -50,83 +56,90 @@ const HELP = [
 ];
 
 // The console, and the same buttons under the picture where there is less room.
-const LEFT = {
-    l: [112, 9],
-    up: [95, 160],
-    right: [95, 160],
-    down: [95, 160],
-    left: [95, 160],
-    stickl: [104, 284],
-    ps: [64, 350]
-};
+const mirror = (wide, half) => `${half}<g transform="matrix(-1 0 0 1 ${wide} 0)">${half}</g>`;
+const hole = (x, y, r) => `<circle cx="${x}" cy="${y}" r="${r}"/>`;
+const HOLES = [21, 33, 45.5].map((x) => hole(x, 219.5, 3.5) + hole(x + 3, 233, 3.5)).join('');
 const WIDEST = {
-    size: [880, 430],
-    art: '<path class="body" d="M76 26H804L866 88V354L804 416H76L14 354V88Z"/><path class="glass-edge" d="M174 68H706V374H174Z"/>',
+    size: [796, 366],
+    art:
+        '<path class="body" d="M398 5.5L156 5.5C146 5.5 140.5 10.5 135.5 17C128 27 118.5 36.5 101.5 38L62 40C57 40.5 54 42 51 45C20.5 76 3 127 3 177C3 232 22 282 50 313C52.5 315.5 55.5 316.5 59.5 316.5L98 318.5C119 320 129 333 136.5 346C141.5 355 147 361 157 361L639 361C649 361 654.5 355 659.5 346C667 333 677 320 698 318.5L736.5 316.5C740.5 316.5 743.5 315.5 746 313C774 282 793 232 793 177C793 127 775.5 76 745 45C742 42 739 40.5 734 40L694.5 38C677.5 36.5 668 27 660.5 17C655.5 10.5 650 5.5 640 5.5L398 5.5Z"/>' +
+        mirror(
+            796,
+            // The dish that the buttons and the stick share, the opening for a strap, and the speaker.
+            `<path class="dish" d="M118.5 158.5C110 166 106 170 106 177C106 184 113 185.5 120 189.5A38 38 0 1 1 68.5 195.5C73 190.5 72.5 186.5 71 183.5C69 179 65 177.5 60 176.5A54 54 0 1 1 118.5 158.5Z"/>
+            <path d="M51 314.5C76 341 109 358 150 360.5M62 321L97 322C115.5 323 125 335 131 346L134.5 353C135 355 134 355.5 132 355C107 351 81 338 62 321Z"/>
+            <g class="holes">${HOLES}</g>`
+        ) +
+        `<g class="holes">${hole(674, 75.5, 9)}${hole(674, 75.5, 4)}</g><path class="glass-edge" d="M158 32H638V304H158Z"/>`,
     at: {
-        ...LEFT,
-        r: [768, 9],
-        triangle: [785, 116],
-        circle: [829, 160],
-        cross: [785, 204],
-        square: [741, 160],
-        stickr: [776, 284],
-        select: [738, 350],
-        start: [810, 350]
+        l: [105.5, 27],
+        r: [690.5, 27],
+        up: [76.5, 125],
+        right: [76.5, 125],
+        down: [76.5, 125],
+        left: [76.5, 125],
+        triangle: [719.5, 125],
+        circle: [719.5, 125],
+        cross: [719.5, 125],
+        square: [719.5, 125],
+        stickl: [97, 220],
+        stickr: [699, 220],
+        select: [683.5, 290.5],
+        start: [726.5, 290.5],
+        ps: [88.5, 290]
     },
-    shapes: { shoulder: 'M-40 9H78V-9H-48L-110 53L-102 71Z' },
-    boxes: { l: [-110, -9, 188, 62], r: [-110, -9, 188, 62] },
     lines: {
-        l: 'M172 18V40L190 58V68',
-        r: 'M708 18V40L690 58V68',
-        up: 'M95 100L105 90H174',
-        right: 'M155 160H174',
-        down: 'M95 220L105 230H174',
-        left: 'M49 180V234L58 243H174',
-        stickl: 'M132 284H174',
-        ps: 'M79 350H174',
-        triangle: 'M785 94L775 84H706',
-        square: 'M719 160H706',
-        cross: 'M785 226L779 232H706',
-        circle: 'M829 182V235L819 245H706',
-        stickr: 'M748 284H706',
-        select: 'M710 350H706',
-        start: 'M810 339L805 334H706'
+        l: 'M121 33L135 47H158',
+        r: 'M675 33L661 47H638',
+        up: 'M93 89.5H158',
+        right: 'M121.5 125H158',
+        down: 'M93 160.5H158',
+        left: 'M41 108.5V76L57.5 59.5H158',
+        triangle: 'M704.5 89.5H638',
+        square: 'M669 125H638',
+        cross: 'M704.5 160.5H638',
+        circle: 'M755 110V76L738.5 59.5H638',
+        stickl: 'M129 220H158',
+        stickr: 'M667 220H638',
+        ps: 'M114.5 290H158',
+        select: 'M667 290.5H638',
+        start: 'M726.5 281V276L717 266.5H638'
     }
 };
+const [DPAD, SIGNS] = ['M126 262H143V165', 'M174 262H157V165'];
 const NARROW = {
-    size: [300, 404],
-    art: '<path class="glass-edge" d="M4 0H296V165H4Z"/>',
+    size: [300, 384],
+    scale: 1.25,
+    art:
+        mirror(300, '<circle class="dish" cx="70" cy="262" r="67"/>') +
+        '<path class="glass-edge" d="M4 0H296V165H4Z"/>',
     at: {
-        l: [54, 197],
-        r: [246, 197],
-        up: [62, 278],
-        right: [62, 278],
-        down: [62, 278],
-        left: [62, 278],
-        triangle: [238, 240],
-        circle: [276, 278],
-        cross: [238, 316],
-        square: [200, 278],
-        select: [74, 384],
-        start: [226, 384],
-        ps: [150, 386]
+        l: [54, 187],
+        r: [246, 187],
+        up: [70, 262],
+        right: [70, 262],
+        down: [70, 262],
+        left: [70, 262],
+        triangle: [230, 262],
+        circle: [230, 262],
+        cross: [230, 262],
+        square: [230, 262],
+        select: [60, 360],
+        start: [240, 360],
+        ps: [150, 360]
     },
-    shapes: { shoulder: 'M-48-11H50V11H-40L-48 3Z' },
-    boxes: { l: [-48, -14, 98, 28], r: [-48, -14, 98, 28] },
     lines: {
-        l: 'M54 186V165',
-        r: 'M246 186V165',
-        up: 'M62 218L66 214H104L114 204V165',
-        right: 'M122 270V165',
-        down: 'M62 338L70 346H119L129 336V165',
-        left: 'M16 298V342L28 354H124L136 342V165',
-        select: 'M102 384H121L143 362V165',
-        ps: 'M150 371V165',
-        start: 'M198 384H179L157 362V165',
-        circle: 'M276 300V342L264 354H176L164 342V165',
-        cross: 'M238 338L230 346H181L171 336V165',
-        square: 'M178 278V165',
-        triangle: 'M238 218L234 214H196L186 204V165'
+        l: 'M80 172V165',
+        r: 'M220 172V165',
+        up: DPAD,
+        right: DPAD,
+        down: DPAD,
+        left: DPAD,
+        triangle: SIGNS,
+        circle: SIGNS,
+        cross: SIGNS,
+        square: SIGNS,
+        ps: 'M150 342.5V165'
     }
 };
 // How long a jump takes, and how high it goes.
@@ -140,6 +153,18 @@ export function screen(app) {
     const game = { x: 60, way: 0, jump: null, walked: 0, burns: true, glow: 0, hour: 0, home: false, paused: false };
     let last = null;
     let clock;
+    // The console takes its keys as soon as most of it is in view.
+    let [seen, shares] = [false, true];
+    const watch = new IntersectionObserver(
+        ([entry]) => {
+            const now = entry.intersectionRatio >= 0.6;
+            if (now && !seen) shares = true;
+            seen = now;
+            if (!seen) release();
+            showKeys();
+        },
+        { threshold: 0.6 }
+    );
 
     const paused = () => app.state.transfers.some(({ step, pauses }) => step === 'runs' && pauses);
 
@@ -209,7 +234,7 @@ export function screen(app) {
 
     /** The knob of a stick goes where the keys push it. */
     function lean(name) {
-        const to = (way) => 9 * held.has(`${name} ${way}`);
+        const to = (way) => 7 * held.has(`${name} ${way}`);
         for (const knob of at.pad.querySelectorAll(`[data-of=${name}] .knob`)) {
             knob.style.transform = `translate(${to('right') - to('left')}px, ${to('down') - to('up')}px)`;
         }
@@ -217,7 +242,7 @@ export function screen(app) {
 
     /** A press by the pointer. On a stick it counts at which side of the middle it is. */
     function push(name, down, event) {
-        if (down) at.canvas.focus({ preventScroll: true });
+        if (down) focus();
         if (!name.startsWith('stick')) return press(name, down);
         const box = at.pad.querySelector(`[data-button=${name}]`).getBoundingClientRect();
         const x = down && event.clientX - box.left - box.width / 2;
@@ -232,22 +257,47 @@ export function screen(app) {
         for (const name of [...held]) press(name, false);
     }
 
+    /** Whether a key that nothing else on the page needs goes to the console. */
+    function hears() {
+        if (!at.pad?.isConnected || !app.state.linked || at.pad.closest('[inert]')) return false;
+        const node = document.activeElement;
+        if (document.fullscreenElement) return document.fullscreenElement === at.canvas;
+        return seen && !document.querySelector('dialog[open]') && (at.pad.contains(node) || !node?.closest(BUSY));
+    }
+
+    function showKeys() {
+        at.pad?.classList.toggle('hears', shares && hears());
+    }
+
     function keys(event) {
-        const known = KEYS[event.code];
-        if (event.ctrlKey || event.metaKey || event.altKey) return;
-        if (event.type === 'keydown') {
-            if (event.key === 'Escape' && !document.fullscreenElement) return at.canvas.blur();
-            if (event.key === 'F2') photo();
-            else if (event.key === 'F3') record();
-            else if (!known) return;
+        const name = KEYS[event.code];
+        const down = event.type === 'keydown';
+        // The end of a press counts wherever the focus is by now.
+        if (!down && held.has(name)) press(name, false);
+        if (!down || event.ctrlKey || event.metaKey || event.altKey || !hears()) return;
+        if (event.key === 'Escape' && !document.fullscreenElement) {
+            shares = false;
+            at.canvas.blur();
+            release();
+            return showKeys();
         }
-        if (known) press(known, event.type === 'keydown');
+        const focused = document.activeElement === at.canvas;
+        if (name && (shares || !SHARED.includes(event.code))) press(name, true);
+        else if (event.key === 'F2' && focused) photo();
+        else if (event.key === 'F3' && focused) record();
+        else return;
         event.preventDefault();
     }
 
+    document.addEventListener('keydown', keys);
+    document.addEventListener('keyup', keys);
+    document.addEventListener('focusin', showKeys);
+    document.addEventListener('focusout', () => setTimeout(showKeys));
+    window.addEventListener('blur', release);
+
     function photo() {
         app.say('Saved /home/demo/Pictures/Vita/2026-12-27 01-53-00.png.');
-        move(at.canvas, [{ opacity: 0.3 }, { opacity: 1 }], 300);
+        appear(at.canvas, 300);
     }
 
     function record() {
@@ -306,8 +356,9 @@ export function screen(app) {
             width: WIDE,
             height: HIGH,
             ...name,
-            onkeydown: keys,
-            onkeyup: keys,
+            onfocus: take,
+            // A click takes the keys again when the picture has the focus already.
+            onpointerdown: take,
             onblur: release
         });
         at.pauses = h('p', { class: 'pauses', hidden: true }, 'Paused');
@@ -327,9 +378,13 @@ export function screen(app) {
         });
         const panel = h('label', { title: "Turns off the light of the Vita's own screen. The game runs on." }, dark);
         panel.append('Vita panel off');
+        const rule = h('p', { class: 'dim' }, 'W A S D and the space bar work here. Escape gives the space bar back.');
         const picture = h('div', { class: 'picture' }, at.pad, at.help);
         const away = empty('screen', 'The picture stopped. Waiting for the Vita.', 'The app continues by itself.');
-        sheet.append(header('Screen', at.bar), picture, h('div', { class: 'tools' }, panel), away);
+        sheet.append(header('Screen', at.bar), picture, h('div', { class: 'tools' }, panel, rule), away);
+        watch.disconnect();
+        [seen, shares] = [false, true];
+        watch.observe(at.pad);
         at.pauses.hidden = !game.paused || game.home;
         paint();
         update();
@@ -340,6 +395,12 @@ export function screen(app) {
         at.sheet.classList.toggle('away', !app.state.linked);
         if (!app.state.linked || paused()) release();
         bar();
+        showKeys();
+    }
+
+    function take() {
+        shares = true;
+        showKeys();
     }
 
     /** The page goes away. */
@@ -348,5 +409,10 @@ export function screen(app) {
         if (app.state.recording != null) record();
     }
 
-    return { draw, update, stop, leave };
+    function focus() {
+        at.canvas.focus({ preventScroll: true });
+        take();
+    }
+
+    return { draw, update, stop, leave, focus };
 }
