@@ -14,21 +14,25 @@ use vita_link::command::{Button, Input, Panel, Side};
 pub const HOLD: Duration = Duration::from_millis(35);
 
 /// The keys of the buttons, by their place on a US keyboard.
-pub const BUTTONS: [(Key, Button); 17] = [
+pub const BUTTONS: [(Key, Button); 21] = [
 	(Key::ArrowUp, Button::Up),
 	(Key::ArrowDown, Button::Down),
 	(Key::ArrowLeft, Button::Left),
 	(Key::ArrowRight, Button::Right),
+	(Key::W, Button::Up),
+	(Key::S, Button::Down),
+	(Key::A, Button::Left),
+	(Key::D, Button::Right),
 	(Key::X, Button::Cross),
 	(Key::C, Button::Circle),
-	(Key::S, Button::Square),
-	(Key::D, Button::Triangle),
+	(Key::Z, Button::Square),
+	(Key::V, Button::Triangle),
 	(Key::Q, Button::L1),
 	(Key::E, Button::R1),
 	(Key::Num1, Button::L2),
 	(Key::Num3, Button::R2),
-	(Key::Z, Button::L3),
-	(Key::V, Button::R3),
+	(Key::Num2, Button::L3),
+	(Key::Num4, Button::R3),
 	(Key::Enter, Button::Start),
 	(Key::Backspace, Button::Select),
 	(Key::P, Button::Ps),
@@ -101,6 +105,8 @@ fn changes(old: Held, new: Held) -> impl Iterator<Item = Command> {
 #[derive(Debug, Default)]
 pub struct Board {
 	held: Held,
+	/// The keys of [`BUTTONS`] that are down: two of them can hold one button.
+	keys: [bool; BUTTONS.len()],
 	/// The keys of [`STICKS`] that are down.
 	sticks: [[bool; 4]; 2],
 }
@@ -151,8 +157,11 @@ impl Board {
 	}
 
 	fn key(&mut self, key: Key, down: bool) -> Option<()> {
-		if let Some((_, button)) = BUTTONS.iter().find(|(k, _)| *k == key) {
-			self.held.set(*button, down);
+		if let Some(i) = BUTTONS.iter().position(|(k, _)| *k == key) {
+			self.keys[i] = down;
+			let button = BUTTONS[i].1;
+			let held = BUTTONS.iter().zip(self.keys).any(|((_, b), down)| down && *b == button);
+			self.held.set(button, held);
 			return Some(());
 		}
 		let (side, way) = STICKS
@@ -420,6 +429,17 @@ mod tests {
 		keys.sort();
 		keys.dedup();
 		assert_eq!(keys.len(), count);
+	}
+
+	#[test]
+	fn a_button_with_two_keys_is_held_until_both_are_up() {
+		let mut board = Board::default();
+		let mut buttons = |k, down| board.event(&key(k, down), DRAWN, true).unwrap().buttons;
+		let up = buttons(Key::W, true);
+		assert_ne!(up, 0);
+		assert_eq!(buttons(Key::ArrowUp, true), up);
+		assert_eq!(buttons(Key::W, false), up);
+		assert_eq!(buttons(Key::ArrowUp, false), 0);
 	}
 
 	#[test]

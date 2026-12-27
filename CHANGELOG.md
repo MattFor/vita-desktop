@@ -2,9 +2,9 @@
 
 ## [Unreleased]
 
-Tested from Linux with one real console: the picture, the list of applications, file transfers, and over Wi-Fi looking
-through folders. Sound, buttons, Windows 11 and macOS 15 are tested only with a simulated console, macOS without the
-drawing of the picture. The same holds for copying, sending, renaming and deleting in the file explorer.
+Tested from Linux with one real console: the picture, and over Wi-Fi the file explorer and the list of applications.
+Sound, buttons, packages, files over USB, Windows 11 and macOS 15 are tested only with a simulated console, macOS without
+the drawing of the picture.
 
 ### Added
 

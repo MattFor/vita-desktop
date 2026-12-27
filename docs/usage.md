@@ -1,7 +1,7 @@
 # Using Vita Desktop
 
-[Installing](install.md) covers the app and the plugins on the Vita. Sound, buttons and every change that Files makes have
-run only with the simulated console of `--demo` so far.
+[Installing](install.md) covers the app and the plugins on the Vita. Sound, buttons, packages and files over USB have run
+only with the simulated console of `--demo` so far.
 
 Connect the Vita with a USB data cable and start the app. If something is missing, the app says what it is and what to
 do. Set-up lists every check.
@@ -64,18 +64,18 @@ The keys count by their place on a US keyboard, so they are in the same places o
 
 | Vita                | Keys                              |
 |---------------------|-----------------------------------|
-| Directional buttons | arrow keys                        |
+| Directional buttons | arrow keys, or W, A, S, D         |
 | Cross               | X                                 |
 | Circle              | C                                 |
-| Square              | S                                 |
-| Triangle            | D                                 |
+| Square              | Z                                 |
+| Triangle            | V                                 |
 | L and R             | Q and E                           |
 | Start and Select    | Enter and Backspace               |
 | PS                  | P                                 |
 | Left stick          | T, F, G, H: up, left, down, right |
 | Right stick         | I, J, K, L: up, left, down, right |
 | L2 and R2           | 1 and 3                           |
-| L3 and R3           | Z and V                           |
+| L3 and R3           | 2 and 4                           |
 
 L2, R2, L3 and R3 are not on the Vita itself, only on the controller of a PS TV.
 

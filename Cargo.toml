@@ -1,6 +1,6 @@
 [package]
 name = "vita-desktop"
-description = "The screen, sound, controls, files and applications of a PlayStation Vita on a computer, over USB"
+description = "Control a modded PlayStation Vita from a computer: files and applications over Wi-Fi or USB, screen, sound and buttons over USB"
 version = "0.0.0"
 edition = "2024"
 rust-version = "1.95"

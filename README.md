@@ -4,17 +4,16 @@
 [![Release](https://img.shields.io/github/v/release/MattFor/vita-desktop)](https://github.com/MattFor/vita-desktop/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-The screen, sound, controls, files and applications of a PlayStation Vita on a computer, over USB.
+Control a modded PlayStation Vita from a computer: files and applications over Wi-Fi or USB, screen, sound and buttons over USB.
 
 ![The app with a simulated console: the screen, the pictures and applications in the file explorer, a copy that fills the gold line, and the question before an installation](docs/images/story.gif)
 
 **[vita.mattfor.com](https://vita.mattfor.com/)** shows this app, [Vita Driver](https://github.com/MattFor/vita-driver)
 for a drive and a command line, and [Vita MCP](https://github.com/MattFor/vita-mcp) for AI agents.
 
-Tested from Linux with one real console: the picture with the older udcd_uvc plugin, and over Wi-Fi the list of
-applications, file transfers and looking through folders. Sound, buttons, changes in the file explorer and all of Windows
-11 and macOS 15 ran only with a simulated console, on macOS without the drawing of the picture. `vita-desktop --demo`
-shows it.
+Tested from Linux with one real console: the picture with the older udcd_uvc plugin, and over Wi-Fi the file explorer and
+the list of applications. Sound, buttons, packages, files over USB and all of Windows 11 and macOS 15 ran only with a
+simulated console, on macOS without the drawing of the picture. `vita-desktop --demo` shows it.
 
 ## Features
 

@@ -207,10 +207,10 @@ fn keys_go_to_the_vita_only_while_the_picture_has_the_focus() {
 	window.press(Modifiers::NONE, Key::C);
 	window.harness.get_by_label(text::PICTURE).focus();
 	window.harness.step();
-	window.press(Modifiers::NONE, Key::S);
+	window.press(Modifiers::NONE, Key::Z);
 	window.until("square", |w| w.sent("release square"));
 	window.press(Modifiers::NONE, Key::Escape);
-	window.press(Modifiers::NONE, Key::V);
+	window.press(Modifiers::NONE, Key::Num4);
 	// A press on the picture is a finger, and gives it the focus.
 	let middle = window.harness.get_by_label(text::PICTURE).rect().center();
 	window.harness.hover_at(middle);
@@ -220,7 +220,7 @@ fn keys_go_to_the_vita_only_while_the_picture_has_the_focus() {
 	window.harness.drop_at(middle);
 	window.harness.step();
 	window.until("no finger", |w| w.sent("release front-touch 0"));
-	window.press(Modifiers::NONE, Key::D);
+	window.press(Modifiers::NONE, Key::V);
 	window.until("triangle", |w| w.sent("release triangle"));
 	for never in ["circle", "l2", "r3"] {
 		assert!(!window.sent(never), "{never}");

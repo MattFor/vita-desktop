@@ -184,10 +184,15 @@ fn cell(ui: &mut Ui, width: f32, text: RichText) {
 fn keys(ui: &mut Ui) {
 	heading(ui, text::KEYS);
 	ui.label(text::KEYS_TEXT);
-	let buttons = BUTTONS
-		.iter()
-		.map(|(key, button)| (text::button(*button), text::key(*key)));
-	let all: Vec<_> = buttons.chain(text::STICKS).collect();
+	let mut all: Vec<(&str, String)> = Vec::new();
+	for (key, button) in &BUTTONS {
+		let (name, key) = (text::button(*button), text::key(*key));
+		match all.iter_mut().find(|(other, _)| *other == name) {
+			Some((_, keys)) => *keys = format!("{keys}, {key}"),
+			None => all.push((name, key.to_owned())),
+		}
+	}
+	all.extend(text::STICKS.map(|(name, keys)| (name, keys.to_owned())));
 	// Names and keys, twice side by side if there is room.
 	let halves = if ui.available_width() > 560.0 { 2 } else { 1 };
 	let (left, right) = all.split_at(all.len().div_ceil(halves));
@@ -200,7 +205,7 @@ fn keys(ui: &mut Ui) {
 			for (i, first) in left.iter().enumerate() {
 				for (name, key) in [Some(first), right.get(i)].into_iter().flatten() {
 					ui.label(RichText::new(*name).color(dim));
-					ui.label(*key);
+					ui.label(key);
 				}
 				ui.end_row();
 			}
