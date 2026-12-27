@@ -1,6 +1,6 @@
 // The section Files: the places, the open folder, the path to it and the preview. As in src/app/files.rs.
 
-import { appear, button, empty, fill, glide, glyph, h, header } from './kit.js';
+import { appear, button, empty, fill, renew, glyph, h, header } from './kit.js';
 import { hills, icon } from './pictures.js';
 import * as vita from './vita.js';
 import * as words from './words.js';
@@ -156,7 +156,7 @@ export function files(app) {
         if (other && other !== from) return app.say(words.taken(to));
         it.rename = null;
         if (to !== from) {
-            // The row has its new name first, so that it glides to its new place.
+            // The row has its new name first, so that it does not fade in as a new one.
             at.list.querySelector('input').closest('[role=option]').dataset.name = to;
             entries.set(to, entries.get(from));
             entries.delete(from);
@@ -502,7 +502,7 @@ export function files(app) {
         while (!vita.find(app.state.tree, it.path)) it.path = vita.parentOf(it.path);
         if (at.filter.value !== it.filter) at.filter.value = it.filter;
         const { scrollTop } = at.list;
-        glide(at.list, list);
+        renew(at.list, list);
         at.list.scrollTop = scrollTop;
         way();
         places();

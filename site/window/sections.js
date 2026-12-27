@@ -1,6 +1,6 @@
 // The sections Apps, Transfers and Set-up. As in src/app/apps.rs, src/app/transfers.rs and src/app/setup.rs.
 
-import { appear, button, empty, fill, glide, glyph, h, header } from './kit.js';
+import { appear, button, empty, fill, renew, glyph, h, header } from './kit.js';
 import { icon } from './pictures.js';
 import { PACKAGES, isClosed, newMarbles } from './vita.js';
 import * as words from './words.js';
@@ -144,7 +144,7 @@ export function apps(app) {
 
     function update() {
         at.sheet.classList.toggle('away', !app.state.linked);
-        glide(at.list, list);
+        renew(at.list, list);
         mark();
     }
 
@@ -276,7 +276,7 @@ export function transfers(app) {
     }
 
     function update() {
-        glide(at.rows, rows);
+        renew(at.rows, rows);
         bar();
     }
 

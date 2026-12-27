@@ -63,7 +63,7 @@ export function mount(section) {
     const score = h('span', {});
     const record = h('span', {});
     const cross = pad(
-        [{ size: [124, 124], at: { up: [62, 62], right: [62, 62], down: [62, 62], left: [62, 62] } }],
+        [{ size: [94, 94], at: { up: [47, 47], right: [47, 47], down: [47, 47], left: [47, 47] } }],
         (way, down) => {
             light(cross, way, down);
             if (down) turn(way);
@@ -101,7 +101,7 @@ export function mount(section) {
         if (gone) points.unshift(between(middle(gone), points[0], part));
         board.querySelector('.laid').setAttribute('d', lay(points));
         const put = (node, [x, y]) => node.setAttribute('transform', `translate(${x} ${y})`);
-        put(board.querySelector('.head'), head);
+        put(board.querySelector('.front'), head);
         put(board.querySelector('.goal'), middle(goal));
         const rings = pads.map((at) => `<circle r="6.5" transform="translate(${middle(at)})"/>`).join('');
         if (board.querySelector('.pads').childElementCount !== pads.length)
@@ -124,7 +124,7 @@ export function mount(section) {
                 <circle cx="${CELL / 2}" cy="${CELL / 2}" r="1.2"/>
             </pattern>
             <rect width="${right}" height="${low}" fill="url(#holes)"/>
-            <g class="pads"></g><circle class="goal" r="6.5"/><path class="laid"/><circle class="head" r="5"/>
+            <g class="pads"></g><circle class="goal" r="6.5"/><path class="laid"/><circle class="front" r="5"/>
         </svg>`;
         // On a small screen the trace comes in at the second row.
         const down = `${(wide / columns) * 1.5 - 10}px`;
