@@ -7,8 +7,8 @@
         <meta name="theme-color" media="(prefers-color-scheme: light)" content="#eef1ef" />
         <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0c2226" />
         <meta name="darkreader-lock" />
-        <title>Set up the Vita: VitaCompanion and vitastream</title>
-        <meta name="description" content="Install the plugins VitaCompanion 1.13 and vitastream 2.5 on a modded PS Vita, connect it with a cable or Wi-Fi, and get back when something goes wrong." />
+        <title>Set up the Vita: Vita Setup, VitaCompanion and vitastream</title>
+        <meta name="description" content="Install VitaCompanion 1.13 and vitastream 2.5 on a modded PS Vita with Vita Setup or by hand, connect over USB or Wi-Fi, and undo changes." />
         <link rel="canonical" href="https://vita.mattfor.com/set-up/" />
         <link rel="icon" href="/favicon.ico" sizes="48x48" />
         <link rel="icon" href="/icon.svg" type="image/svg+xml" />
@@ -20,10 +20,7 @@
         <meta property="og:type" content="website" />
         <meta property="og:url" content="https://vita.mattfor.com/set-up/" />
         <meta property="og:title" content="Set up the Vita" />
-        <meta
-            property="og:description"
-            content="Install the plugins VitaCompanion 1.13 and vitastream 2.5 on a modded PS Vita, connect it with a cable or Wi-Fi, and get back when something goes wrong."
-        />
+        <meta property="og:description" content="Install VitaCompanion 1.13 and vitastream 2.5 on a modded PS Vita with Vita Setup or by hand, connect over USB or Wi-Fi, and undo changes." />
         <meta property="og:image" content="https://vita.mattfor.com/preview-3.png" />
         <meta property="og:image:width" content="1200" />
         <meta property="og:image:height" content="630" />
@@ -64,7 +61,7 @@
 
         <main id="main">
             <h1>Set up the Vita</h1>
-            <p class="lead intro">Two plugins from other authors do the work.</p>
+            <p class="lead intro">Two plugins from other authors do the work. Vita Setup installs them.</p>
             <div class="board">
                 <div class="spine run"><i></i></div>
                 <section class="stop">
@@ -78,6 +75,7 @@
                             <i class="run"><i></i></i>
                             <ul>
                                 <li>HENkaku or <span class="keep">h-encore</span>, and VitaShell. The guide: <a href="https://vita.hacks.guide/">vita.hacks.guide</a>.</li>
+                                <li>"Enable Unsafe Homebrew" in HENkaku Settings, so Vita Setup can write to <code>ur0:tai</code>.</li>
                                 <li>For the cable: a data cable. Some cables only charge.</li>
                                 <li>For <span class="keep">Wi-Fi</span>: one trusted network. VitaCompanion has no password and no encryption.</li>
                             </ul>
@@ -96,7 +94,7 @@
                                             <th scope="row"><a href="https://github.com/devnoname120/vitacompanion/releases/latest">VitaCompanion</a></th>
                                             <td data-is="Carries">files, applications, buttons</td>
                                             <td data-is="Version">1.13 or newer</td>
-                                            <td data-is="Needed for">all three programs</td>
+                                            <td data-is="Needed for">Vita Desktop, Vita Driver and Vita MCP</td>
                                         </tr>
                                         <tr>
                                             <th scope="row"><a href="https://github.com/devnoname120/vitastream/releases/latest">vitastream</a></th>
@@ -115,11 +113,56 @@
                     <div class="sign node">
                         <i class="pad"></i><i class="stub"></i>
                         <h2>On the Vita</h2>
-                        <p class="lead">Five steps with VitaShell.</p>
+                        <p class="lead">One QR code with Vita Setup, or five steps by hand.</p>
+                    </div>
+                    <div class="pair node">
+                        <i class="pad"></i>
+                        <i class="stub"></i>
+                        <div>
+                            <h3>With Vita Setup</h3>
+                            <p><a href="https://github.com/MattFor/vita-setup">Vita Setup</a> holds both plugins, backs up <code>config.txt</code> and checks every file before it writes.</p>
+                            <ol class="plain">
+                                <li>Open VitaShell and press Left + Circle.</li>
+                                <li>Scan the QR code and confirm. VitaShell warns that the app has full permissions.</li>
+                                <li>Start Vita Setup from the home screen.</li>
+                                <li>Choose files and buttons, or picture and sound too, and read what changes.</li>
+                                <li>Confirm the install, then restart the console.</li>
+                            </ol>
+                            <p>The cable is ready 15 seconds after each start.</p>
+                        </div>
+                        <div class="figure">
+                            <div class="sheet qr">
+                                <i class="edge"></i>
+                                <div class="qr-box">
+                                    <svg
+                                        xmlns="http://www.w3.org/2000/svg"
+                                        viewBox="0 0 41 41"
+                                        width="328"
+                                        height="328"
+                                        shape-rendering="crispEdges"
+                                        role="img"
+                                        aria-label="QR code for vita-setup.vpk"
+                                    >
+                                        <rect width="41" height="41" fill="#ffffff" />
+                                        <path
+                                            fill="#000000"
+                                            d="M4 4h7v1h-7zM12 4h1v1h-1zM14 4h2v1h-2zM18 4h3v1h-3zM26 4h2v1h-2zM30 4h7v1h-7zM4 5h1v1h-1zM10 5h1v1h-1zM12 5h1v1h-1zM16 5h1v1h-1zM21 5h3v1h-3zM25 5h2v1h-2zM30 5h1v1h-1zM36 5h1v1h-1zM4 6h1v1h-1zM6 6h3v1h-3zM10 6h1v1h-1zM12 6h3v1h-3zM16 6h1v1h-1zM18 6h2v1h-2zM21 6h2v1h-2zM25 6h2v1h-2zM28 6h1v1h-1zM30 6h1v1h-1zM32 6h3v1h-3zM36 6h1v1h-1zM4 7h1v1h-1zM6 7h3v1h-3zM10 7h1v1h-1zM12 7h1v1h-1zM15 7h4v1h-4zM20 7h1v1h-1zM22 7h1v1h-1zM30 7h1v1h-1zM32 7h3v1h-3zM36 7h1v1h-1zM4 8h1v1h-1zM6 8h3v1h-3zM10 8h1v1h-1zM13 8h1v1h-1zM15 8h1v1h-1zM17 8h4v1h-4zM22 8h1v1h-1zM25 8h1v1h-1zM27 8h2v1h-2zM30 8h1v1h-1zM32 8h3v1h-3zM36 8h1v1h-1zM4 9h1v1h-1zM10 9h1v1h-1zM12 9h2v1h-2zM16 9h3v1h-3zM23 9h1v1h-1zM28 9h1v1h-1zM30 9h1v1h-1zM36 9h1v1h-1zM4 10h7v1h-7zM12 10h1v1h-1zM14 10h1v1h-1zM16 10h1v1h-1zM18 10h1v1h-1zM20 10h1v1h-1zM22 10h1v1h-1zM24 10h1v1h-1zM26 10h1v1h-1zM28 10h1v1h-1zM30 10h7v1h-7zM13 11h1v1h-1zM16 11h1v1h-1zM18 11h1v1h-1zM21 11h2v1h-2zM24 11h2v1h-2zM4 12h2v1h-2zM8 12h3v1h-3zM15 12h2v1h-2zM19 12h1v1h-1zM21 12h1v1h-1zM23 12h4v1h-4zM31 12h1v1h-1zM33 12h4v1h-4zM5 13h3v1h-3zM12 13h1v1h-1zM15 13h6v1h-6zM26 13h2v1h-2zM29 13h1v1h-1zM31 13h1v1h-1zM34 13h1v1h-1zM5 14h2v1h-2zM9 14h2v1h-2zM13 14h3v1h-3zM18 14h2v1h-2zM25 14h1v1h-1zM27 14h2v1h-2zM31 14h1v1h-1zM34 14h2v1h-2zM4 15h1v1h-1zM6 15h1v1h-1zM8 15h2v1h-2zM13 15h3v1h-3zM21 15h2v1h-2zM24 15h3v1h-3zM28 15h3v1h-3zM33 15h1v1h-1zM4 16h2v1h-2zM7 16h2v1h-2zM10 16h1v1h-1zM12 16h1v1h-1zM18 16h1v1h-1zM20 16h3v1h-3zM24 16h5v1h-5zM30 16h1v1h-1zM32 16h2v1h-2zM35 16h2v1h-2zM4 17h1v1h-1zM7 17h1v1h-1zM11 17h2v1h-2zM15 17h1v1h-1zM18 17h5v1h-5zM27 17h1v1h-1zM29 17h1v1h-1zM4 18h1v1h-1zM9 18h4v1h-4zM14 18h6v1h-6zM22 18h1v1h-1zM24 18h4v1h-4zM29 18h3v1h-3zM33 18h3v1h-3zM4 19h4v1h-4zM13 19h1v1h-1zM15 19h2v1h-2zM18 19h1v1h-1zM21 19h2v1h-2zM24 19h2v1h-2zM28 19h6v1h-6zM4 20h1v1h-1zM7 20h6v1h-6zM19 20h1v1h-1zM21 20h1v1h-1zM23 20h3v1h-3zM28 20h1v1h-1zM30 20h1v1h-1zM32 20h1v1h-1zM36 20h1v1h-1zM4 21h2v1h-2zM7 21h3v1h-3zM12 21h1v1h-1zM14 21h2v1h-2zM17 21h1v1h-1zM19 21h4v1h-4zM25 21h1v1h-1zM29 21h1v1h-1zM31 21h1v1h-1zM33 21h1v1h-1zM4 22h1v1h-1zM7 22h1v1h-1zM9 22h2v1h-2zM12 22h2v1h-2zM15 22h1v1h-1zM17 22h6v1h-6zM25 22h1v1h-1zM27 22h1v1h-1zM29 22h2v1h-2zM32 22h1v1h-1zM34 22h2v1h-2zM6 23h2v1h-2zM9 23h1v1h-1zM15 23h2v1h-2zM19 23h1v1h-1zM21 23h1v1h-1zM23 23h1v1h-1zM25 23h1v1h-1zM27 23h3v1h-3zM32 23h2v1h-2zM4 24h2v1h-2zM7 24h2v1h-2zM10 24h1v1h-1zM12 24h1v1h-1zM14 24h1v1h-1zM21 24h1v1h-1zM23 24h1v1h-1zM25 24h2v1h-2zM29 24h4v1h-4zM36 24h1v1h-1zM4 25h1v1h-1zM9 25h1v1h-1zM11 25h1v1h-1zM13 25h1v1h-1zM15 25h1v1h-1zM18 25h3v1h-3zM22 25h1v1h-1zM26 25h2v1h-2zM29 25h1v1h-1zM31 25h1v1h-1zM33 25h1v1h-1zM7 26h1v1h-1zM9 26h2v1h-2zM13 26h1v1h-1zM15 26h2v1h-2zM19 26h1v1h-1zM21 26h1v1h-1zM24 26h1v1h-1zM26 26h2v1h-2zM29 26h4v1h-4zM34 26h2v1h-2zM6 27h1v1h-1zM8 27h1v1h-1zM11 27h1v1h-1zM13 27h1v1h-1zM15 27h2v1h-2zM18 27h1v1h-1zM21 27h5v1h-5zM27 27h5v1h-5zM4 28h2v1h-2zM7 28h2v1h-2zM10 28h4v1h-4zM16 28h1v1h-1zM19 28h1v1h-1zM21 28h1v1h-1zM24 28h3v1h-3zM28 28h5v1h-5zM35 28h1v1h-1zM12 29h1v1h-1zM14 29h2v1h-2zM17 29h1v1h-1zM19 29h1v1h-1zM24 29h1v1h-1zM27 29h2v1h-2zM32 29h4v1h-4zM4 30h7v1h-7zM13 30h4v1h-4zM18 30h5v1h-5zM25 30h1v1h-1zM28 30h1v1h-1zM30 30h1v1h-1zM32 30h1v1h-1zM34 30h2v1h-2zM4 31h1v1h-1zM10 31h1v1h-1zM12 31h1v1h-1zM14 31h1v1h-1zM19 31h1v1h-1zM21 31h1v1h-1zM25 31h1v1h-1zM28 31h1v1h-1zM32 31h1v1h-1zM35 31h1v1h-1zM4 32h1v1h-1zM6 32h3v1h-3zM10 32h1v1h-1zM12 32h3v1h-3zM20 32h2v1h-2zM23 32h1v1h-1zM25 32h2v1h-2zM28 32h5v1h-5zM4 33h1v1h-1zM6 33h3v1h-3zM10 33h1v1h-1zM13 33h3v1h-3zM17 33h4v1h-4zM22 33h1v1h-1zM26 33h3v1h-3zM30 33h1v1h-1zM32 33h1v1h-1zM35 33h2v1h-2zM4 34h1v1h-1zM6 34h3v1h-3zM10 34h1v1h-1zM15 34h2v1h-2zM19 34h1v1h-1zM21 34h2v1h-2zM24 34h2v1h-2zM27 34h1v1h-1zM32 34h1v1h-1zM35 34h1v1h-1zM4 35h1v1h-1zM10 35h1v1h-1zM12 35h2v1h-2zM15 35h2v1h-2zM18 35h1v1h-1zM20 35h3v1h-3zM24 35h9v1h-9zM4 36h7v1h-7zM12 36h1v1h-1zM14 36h3v1h-3zM18 36h1v1h-1zM20 36h2v1h-2zM23 36h1v1h-1zM25 36h4v1h-4zM30 36h2v1h-2zM33 36h1v1h-1zM36 36h1v1h-1z"
+                                        />
+                                    </svg>
+                                </div>
+                                <p class="note">
+                                    PlayStation TV has no camera: download
+                                    <a class="keep" href="https://github.com/MattFor/vita-setup/releases/latest/download/vita-setup.vpk">vita-setup.vpk</a>, copy it to the console and open it in
+                                    VitaShell.
+                                </p>
+                            </div>
+                        </div>
                     </div>
                     <div class="column node">
                         <div class="route">
                             <i class="run"><i></i></i>
+                            <h3>By hand</h3>
+                            <p>Five steps with VitaShell, without Vita Setup.</p>
                             <ol class="steps">
                                 <li>
                                     <h3>Download the plugins</h3>
@@ -243,6 +286,14 @@ ur0:tai/vitacompanion.suprx</pre>
                                         <th scope="row">No console answers on <span class="keep">Wi-Fi</span></th>
                                         <td>Wake the console. Check that both devices are in one network that lets them see each other.</td>
                                     </tr>
+                                    <tr>
+                                        <th scope="row">In some games, a click on the picture selects something but does not open it</th>
+                                        <td>Tap on the console itself.</td>
+                                    </tr>
+                                    <tr>
+                                        <th scope="row">With <code>Vita panel off</code>, the panel lights up again after about a minute</th>
+                                        <td>In a game played with keys and mouse only, untick the box and tick it again.</td>
+                                    </tr>
                                 </tbody>
                             </table>
                             <p class="note">More messages: <a href="https://github.com/MattFor/vita-desktop/blob/master/docs/usage.md#problems">documentation of Vita Desktop</a>.</p>
@@ -254,11 +305,14 @@ ur0:tai/vitacompanion.suprx</pre>
                     <div class="sign node">
                         <i class="pad"></i><i class="stub"></i>
                         <h2>The way back</h2>
-                        <p class="lead">One file, three lines and a restart undo it all.</p>
+                        <p class="lead">Undo from Vita Setup, or remove the files by hand.</p>
                     </div>
                     <div class="column">
                         <div class="route">
                             <i class="run"><i></i></i>
+                            <h3>With Vita Setup</h3>
+                            <p>Open Vita Setup and press SELECT to undo the install, then delete the app from the home screen.</p>
+                            <h3>By hand</h3>
                             <ol class="plain">
                                 <li>Delete <code>ur0:tai/vitacompanion_usb.txt</code>.</li>
                                 <li>Take the plugin lines out of <code>ur0:tai/config.txt</code>, or copy the old file back.</li>
@@ -283,6 +337,7 @@ ur0:tai/vitacompanion.suprx</pre>
                             <li><a href="https://github.com/MattFor/vita-desktop">Vita Desktop</a></li>
                             <li><a href="https://github.com/MattFor/vita-driver">Vita Driver</a></li>
                             <li><a href="https://github.com/MattFor/vita-mcp">Vita MCP</a></li>
+                            <li><a href="https://github.com/MattFor/vita-setup">Vita Setup</a></li>
                         </ul>
                     </div>
                     <div class="node">

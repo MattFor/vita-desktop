@@ -453,7 +453,8 @@ h1 {
 }
 
 .pair p,
-.pair ul {
+.pair ul,
+.pair ol {
     max-width: none;
 }
 
@@ -987,6 +988,18 @@ td ul,
     border-top: 1px solid var(--line);
 }
 
+.qr-box {
+    display: flex;
+    justify-content: center;
+    padding: 24px 20px;
+}
+
+.qr-box svg {
+    width: 328px;
+    max-width: 100%;
+    height: auto;
+}
+
 .sheet > pre ~ p {
     padding-left: 20px;
 }
@@ -1083,6 +1096,10 @@ td ul,
     padding: 0;
     list-style: none;
     counter-reset: step;
+}
+
+.route > p + .steps {
+    margin-top: 28px;
 }
 
 .steps > li {
@@ -1715,6 +1732,10 @@ footer {
     .sheet > pre ~ p {
         padding-right: 14px;
         padding-left: 14px;
+    }
+
+    .qr-box {
+        padding: 14px;
     }
 
     .halves > :not(.run) {
