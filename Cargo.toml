@@ -6,8 +6,21 @@ edition = "2024"
 rust-version = "1.95"
 license = "MIT"
 authors = ["MattFor <mattfor@relaxy.xyz>"]
+homepage = "https://vita.mattfor.com"
 repository = "https://github.com/MattFor/vita-desktop"
-publish = false
+keywords = ["ps-vita", "homebrew", "vitacompanion", "vpk", "screen-capture"]
+categories = ["hardware-support", "multimedia"]
+include = [
+  "/CHANGELOG.md",
+  "/LICENSE*",
+  "/README.md",
+  "/build.rs",
+  "/packaging/fonts",
+  "/packaging/icon/vita-desktop.ico",
+  "/packaging/icon/vita-desktop.png",
+  "/packaging/linux/70-ps-vita.rules",
+  "/src",
+]
 
 [dependencies]
 cpal = "0.18"

@@ -1,0 +1,26 @@
+#!/bin/sh
+# Puts a built vita-desktop with its menu entry, icons and licences under a prefix. `package` and the AUR recipe use it.
+#
+#   packaging/linux/stage PREFIX BINARY   e.g. packaging/linux/stage "$pkgdir/usr" target/release/vita-desktop
+set -eu
+umask 022
+[ $# -eq 2 ] || {
+    echo "usage: $0 PREFIX BINARY" >&2
+    exit 2
+}
+mkdir -p "$1"
+root=$(realpath "$1")
+binary=$(realpath "$2")
+cd "$(dirname "$0")/../.."
+id=com.mattfor.VitaDesktop
+
+install -Dsm755 "$binary" "$root/bin/vita-desktop"
+install -Dm644 "packaging/linux/$id.desktop" "$root/share/applications/$id.desktop"
+install -Dm644 "packaging/linux/$id.metainfo.xml" "$root/share/metainfo/$id.metainfo.xml"
+install -Dm644 packaging/icon/vita-desktop.svg "$root/share/icons/hicolor/scalable/apps/$id.svg"
+install -Dm644 packaging/icon/vita-desktop.png "$root/share/icons/hicolor/256x256/apps/$id.png"
+for size in 16 24 32 48 64 128; do
+    install -Dm644 "packaging/icon/sizes/$size.png" "$root/share/icons/hicolor/${size}x$size/apps/$id.png"
+done
+install -Dm644 -t "$root/share/licenses/vita-desktop" LICENSE LICENSE-VITA-PC
+packaging/licenses "$root/share/licenses/vita-desktop/THIRD-PARTY.txt"

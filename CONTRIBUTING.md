@@ -79,7 +79,8 @@ cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 cargo clippy --all-targets --target x86_64-pc-windows-gnu -- -D warnings
 cargo clippy --all-targets --target aarch64-apple-darwin -- -D warnings
-scripts=".github/bump-version packaging/icon/make packaging/licenses packaging/linux/package packaging/macos/package"
+scripts=".github/bump-version packaging/icon/make packaging/licenses packaging/linux/package packaging/linux/postinstall
+packaging/linux/stage packaging/linux/test packaging/macos/package packaging/windows/package"
 shellcheck $scripts && shfmt -d -i 4 -ci -bn $scripts
 npx prettier@3.9.6 --check .
 cargo deny check
@@ -94,16 +95,22 @@ Put formatting-only changes in their own commit and user-visible changes under `
 
 `release.yml` builds them. By hand, after `cargo build --release --locked`:
 
-| System  | Command                                                      | Result                           |
-|---------|--------------------------------------------------------------|----------------------------------|
-| Linux   | `packaging/linux/package target/release/vita-desktop dist`   | the AppImage and the tarball     |
-| Windows | none: `target/release/vita-desktop.exe` is the whole program | set `+crt-static` as the CI does |
-| macOS   | `packaging/macos/package dist target/release/vita-desktop`   | the disk image                   |
+| System  | Command                                                          | Result                                                                                               |
+|---------|------------------------------------------------------------------|------------------------------------------------------------------------------------------------------|
+| Linux   | `packaging/linux/package target/release/vita-desktop dist`       | the AppImage, the tarball, the `.deb` and the `.rpm`                                                 |
+| Windows | `packaging/windows/package target/release/vita-desktop.exe dist` | the installer; the `.exe` alone is the whole program too, if built with `+crt-static` as the CI does |
+| macOS   | `packaging/macos/package dist target/release/vita-desktop`       | the disk image                                                                                       |
 
-The Linux program runs with the glibc of the system that built it, and newer ones. Build it on Ubuntu 24.04.
+The Linux program runs with the glibc of the system that built it, and newer ones. Build it on Ubuntu 22.04.
+
+`packaging/linux/test` and `packaging/windows/test.ps1` install a package, start it and remove it again. They are for the
+CI, a container or a test machine.
+
+`packages.yml` puts a published release on winget and the AUR, and into the Homebrew tap and the Scoop bucket, from the
+recipes in `packaging/`. Each needs a secret, which the file names, and does nothing without it.
 
 `packaging/icon/vita-desktop.svg` is the icon, and `vita-desktop-16.svg` the same for 16 pixels. After a change, run
 `packaging/icon/make`: it draws the pictures that the window and the packages use.
 
-To rehearse a release, run `release.yml` by hand (Actions ▸ Release ▸ Run workflow): it builds everything and publishes
-nothing.
+To rehearse a release, run `release.yml` by hand (Actions ▸ Release ▸ Run workflow): it builds and tests everything,
+the recipes for the stores too, and publishes nothing.

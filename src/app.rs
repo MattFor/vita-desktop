@@ -343,7 +343,12 @@ impl App {
 			console: Console::new(backend.connect, backend.target, move |report| {
 				reports.send(Event::Console(report));
 			}),
-			sound: sound::Handle::new(backend.sound, tap.clone(), tell.clone()),
+			sound: sound::Handle::new(
+				backend.sound,
+				tap.clone(),
+				tell.clone(),
+				backend.settings.with_file_name("sound"),
+			),
 			tap,
 			recorder,
 			recording: Recording::Off,
@@ -581,11 +586,11 @@ impl App {
 			*last = at.unwrap_or(*last);
 			self.rate.update(count, now);
 		}
-		// The camera and the microphone are open only while somebody watches or records.
-		let watch = self.facts.usb.is_some_and(|usb| usb.product == Usb::VIDEO)
-			&& (self.tab == Tab::Screen || self.recording != Recording::Off);
+		// The camera is open only while somebody watches or records.
+		let there = self.facts.usb.is_some_and(|usb| usb.product == Usb::VIDEO);
+		let watch = there && (self.tab == Tab::Screen || self.recording != Recording::Off);
 		self.viewer.show(watch.then_some(self.screen.size));
-		self.sound.want(watch);
+		self.sound.want(there, watch, ctx.input(|i| i.raw.focused));
 		if matches!(self.recording, Recording::On(_)) && !lock(&self.recorder).as_ref().is_some_and(Recorder::alive) {
 			self.stop_recording();
 		}

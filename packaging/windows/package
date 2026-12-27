@@ -1,0 +1,22 @@
+#!/bin/sh
+# Makes vita-desktop-windows-setup.exe with NSIS, in Git's shell on Windows.
+#
+#   packaging/windows/package BINARY OUT
+set -eu
+[ $# -eq 2 ] || {
+    echo "usage: $0 BINARY OUT" >&2
+    exit 2
+}
+binary=$(realpath "$1")
+mkdir -p "$2"
+out=$(realpath "$2")
+cd "$(dirname "$0")/../.."
+version=$(sed -n '/^\[package\]/,/^\[d/ s/^version *= *"\(.*\)"/\1/p' Cargo.toml)
+makensis='/c/Program Files (x86)/NSIS/makensis.exe'
+[ -x "$makensis" ] || choco install nsis --version 3.10.0 --no-progress -y
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+packaging/licenses "$work/THIRD-PARTY.txt"
+"$makensis" -V2 -DVERSION="$version" -DNUMBER="${version%%-*}.0" -DEXE="$(cygpath -w "$binary")" \
+    -DTHIRD_PARTY="$(cygpath -w "$work/THIRD-PARTY.txt")" \
+    -DOUTFILE="$(cygpath -w "$out/vita-desktop-windows-setup.exe")" packaging/windows/installer.nsi

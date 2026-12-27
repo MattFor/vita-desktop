@@ -1,0 +1,27 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.28.0.schema.json
+
+PackageIdentifier: MattFor.VitaDesktop
+PackageVersion: '@VERSION@'
+PackageLocale: en-US
+Publisher: MattFor
+PublisherUrl: https://github.com/MattFor
+PublisherSupportUrl: https://github.com/MattFor/vita-desktop/issues
+PackageName: Vita Desktop
+PackageUrl: https://vita.mattfor.com
+License: MIT
+LicenseUrl: https://github.com/MattFor/vita-desktop/blob/master/LICENSE
+ShortDescription: File explorer, screen and controls for a modded PlayStation Vita
+Description: |-
+  Vita Desktop browses the files of a PlayStation Vita that runs the plugin VitaCompanion, over Wi-Fi or USB.
+  With the plugin vitastream it shows, controls and records the screen of the console over USB.
+  PlayStation and PS Vita are trademarks of Sony Interactive Entertainment Inc. This project is not affiliated with or endorsed by Sony.
+Moniker: vita-desktop
+Tags:
+  - file-explorer
+  - homebrew
+  - playstation-vita
+  - ps-vita
+  - screen-capture
+ReleaseNotesUrl: https://github.com/MattFor/vita-desktop/releases/tag/v@VERSION@
+ManifestType: defaultLocale
+ManifestVersion: 1.28.0

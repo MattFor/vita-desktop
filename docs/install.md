@@ -6,16 +6,45 @@ There is no release yet, so nothing on this page can be downloaded: until the fi
 The [releases page](https://github.com/MattFor/vita-desktop/releases/latest) has a file for each system, and
 `SHA256SUMS`. Then prepare [the Vita](#the-vita) once.
 
-| System            | File                                                                                            |
-|-------------------|-------------------------------------------------------------------------------------------------|
-| Linux, 64-bit PC  | [`vita-desktop-x86_64.AppImage`](#linux), or [`vita-desktop-linux-x86_64.tar.gz`](#the-tarball) |
-| Windows 10 and 11 | [`vita-desktop-windows-x86_64.exe`](#windows)                                                   |
-| macOS 14.2        | [`vita-desktop-macos.dmg`](#macos), for Intel and Apple silicon                                 |
+| System            | File                                                                               |
+|-------------------|------------------------------------------------------------------------------------|
+| Debian and Ubuntu | [`vita-desktop-amd64.deb`](#debian-ubuntu-and-fedora)                              |
+| Fedora            | [`vita-desktop-x86_64.rpm`](#debian-ubuntu-and-fedora)                             |
+| Other Linux       | [`vita-desktop-x86_64.AppImage`](#the-appimage), or [the tarball](#the-tarball)    |
+| Windows 10 and 11 | [`vita-desktop-windows-setup.exe`](#windows), or `vita-desktop-windows-x86_64.exe` |
+| macOS 14.2        | [`vita-desktop-macos.dmg`](#macos), for Intel and Apple silicon                    |
+
+The files for Linux and Windows are for 64-bit PCs (x86-64).
 
 No package has a signature that the system knows, because that needs a paid account. Windows and macOS ask once before
 they start the app.
 
 ## Linux
+
+It needs glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36), and a graphics driver with Vulkan or OpenGL.
+
+### Debian, Ubuntu and Fedora
+
+The package brings the entry in the applications menu and [the access to the Vita](#access-to-the-vita). On Debian and
+Ubuntu:
+
+```sh
+curl -LO https://github.com/MattFor/vita-desktop/releases/latest/download/vita-desktop-amd64.deb
+sudo apt install ./vita-desktop-amd64.deb
+```
+
+On Fedora:
+
+```sh
+sudo dnf install https://github.com/MattFor/vita-desktop/releases/latest/download/vita-desktop-x86_64.rpm
+```
+
+A newer version installs over the older one with the same commands. To remove it, run `sudo apt remove vita-desktop` or
+`sudo dnf remove vita-desktop`.
+
+### The AppImage
+
+One file that runs without an installation:
 
 ```sh
 curl -LO https://github.com/MattFor/vita-desktop/releases/latest/download/vita-desktop-x86_64.AppImage
@@ -23,8 +52,7 @@ chmod +x vita-desktop-x86_64.AppImage
 ./vita-desktop-x86_64.AppImage
 ```
 
-It needs glibc 2.39 or newer (Ubuntu 24.04, Debian 13, Fedora 40), ALSA's library `libasound.so.2`, and a graphics
-driver with Vulkan or OpenGL.
+It needs ALSA's library `libasound.so.2`. Programs such as AppImageUpdate can update it.
 
 ### The tarball
 
@@ -45,8 +73,9 @@ find ~/.local/share -name 'com.mattfor.VitaDesktop.*' -delete
 
 ### Access to the Vita
 
-Buttons and files need a udev rule. It lets the user at this computer open the Vita's serial port, and no one else. The
-packages of [vita-driver](https://github.com/MattFor/vita-driver) bring the same rule. Without them, save this line as
+Buttons and files over USB need a udev rule. It lets the user at this computer open the Vita's serial port, and no one
+else. The `.deb` and the `.rpm` bring it, and so do the packages of
+[vita-driver](https://github.com/MattFor/vita-driver). For the AppImage and the tarball, save this line as
 `/etc/udev/rules.d/70-ps-vita.rules`:
 
 ```
@@ -60,14 +89,19 @@ The picture needs no rule on a desktop with systemd-logind or elogind. Elsewhere
 
 ## Windows
 
-The `.exe` is the whole program. Save it in a folder where it can stay, and open it.
+Open `vita-desktop-windows-setup.exe`. It installs Vita Desktop for the current user, with an entry in the Start menu,
+and needs no administrator rights. A newer version installs over the older one: close the app first.
 
 Windows does not know the publisher and shows a warning of SmartScreen. Click `More info`, then `Run anyway`.
+
+`vita-desktop-windows-x86_64.exe` is the whole program in one file that needs no installation.
 
 The Vita needs no driver. Its picture arrives as a camera and its sound as a microphone, so both must be allowed: in
 Settings, Privacy & security, Camera and Microphone, turn on the access for desktop apps.
 
-To remove the app, delete the file. The licences of its parts are in `vita-desktop-licenses.txt` of the same release.
+To remove the app, open Settings, Apps, Installed apps, and uninstall Vita Desktop there. This deletes its settings too.
+Photos and recordings stay. To remove the single file, delete it. The licences of its parts are in
+`vita-desktop-licenses.txt` of the same release.
 
 ## macOS
 

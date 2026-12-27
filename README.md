@@ -35,7 +35,7 @@ endorsed by Sony.
   [vitastream](https://github.com/devnoname120/vitastream) 2.5 or newer for picture and sound, and
   [VitaCompanion](https://github.com/devnoname120/vitacompanion) 1.13 or newer for the rest.
   [Setting up the Vita](docs/install.md#the-vita) has the steps.
-- Linux with glibc 2.39 or newer, Windows 10 or 11, or macOS 14.2 or newer.
+- Linux with glibc 2.35 or newer, Windows 10 or 11, or macOS 14.2 or newer.
 - For recordings: `ffmpeg`.
 
 ## Install

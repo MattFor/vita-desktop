@@ -9,7 +9,9 @@ the drawing of the picture.
 ### Added
 
 - A window for a modded PlayStation Vita on USB, for Linux, Windows and macOS.
+- An installer for Windows, a disk image for macOS, and a `.deb`, an `.rpm` and an AppImage for Linux.
 - The picture and the sound of the console, through the plugin vitastream, in four sizes and in full screen.
+- Silence while another window has the focus: the sound fades out and in. `Mute in the background` switches that off.
 - Photos as PNG files, and recordings with sound as MP4 files, which need ffmpeg.
 - Keyboard, mouse and gamepad as the buttons, the sticks and the touch panels of the console.
 - Other keys for the buttons and the sticks, under Keys in Set-up.

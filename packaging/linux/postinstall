@@ -1,0 +1,7 @@
+#!/bin/sh
+# Of the .deb and the .rpm: the udev rule also reaches a Vita that is connected already. A container has no udev.
+set -e
+if [ -e /run/udev/control ] && command -v udevadm >/dev/null; then
+    udevadm control --reload || true
+    udevadm trigger --action=change --subsystem-match=tty || true
+fi
