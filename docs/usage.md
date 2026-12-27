@@ -1,7 +1,7 @@
 # Using Vita Desktop
 
-[Installing](install.md) covers the app and the plugins on the Vita. Sound, buttons, packages and files over USB have run
-only with the simulated console of `--demo` so far.
+[Installing](install.md) covers the app and the plugins on the Vita. Tested from Linux with one real console over USB
+and Wi-Fi; Windows 11 and macOS 15 ran only with the simulated console of `--demo`.
 
 Connect the Vita with a USB data cable and start the app. If something is missing, the app says what it is and what to
 do. Set-up lists every check.
@@ -291,6 +291,7 @@ open -a "Vita Desktop" --args --theme dark
 | The Vita is in its normal USB mode       | Install [the plugins](install.md#the-vita).                                 |
 | The video plugin is not running          | Press `Start video`. It needs `ur0:tai/vitastream.skprx` on the Vita.       |
 | Picture and sound only                   | In `ur0:tai/vitastream.cfg`, set `serial=on`. Restart the Vita.             |
+| Waiting for VitaCompanion                | Wait up to half a minute after a start of the Vita.                         |
 | VitaCompanion does not answer            | Check that `ur0:tai/vitacompanion_usb.txt` exists, then restart the Vita.   |
 | No Vita answers at this address          | Wake the Vita, and check that its Wi-Fi is on and in the same network.      |
 | No permission to open the Vita's port    | Linux: add the [udev rule](install.md#access-to-the-vita).                  |

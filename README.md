@@ -8,67 +8,64 @@ Control a modded PlayStation Vita from a computer: files and applications over W
 
 ![The app with a simulated console: the screen, the pictures and applications in the file explorer, a copy that fills the gold line, and the question before an installation](docs/images/story.gif)
 
-**[vita.mattfor.com](https://vita.mattfor.com/)** shows this app, [Vita Driver](https://github.com/MattFor/vita-driver)
-for a drive and a command line, and [Vita MCP](https://github.com/MattFor/vita-mcp) for AI agents.
+**[vita.mattfor.com](https://vita.mattfor.com/)** covers this app, [Vita Driver](https://github.com/MattFor/vita-driver),
+[Vita MCP](https://github.com/MattFor/vita-mcp) and [Vita Setup](https://github.com/MattFor/vita-setup).
 
-Tested from Linux with one real console: the picture with the older udcd_uvc plugin, and over Wi-Fi the file explorer and
-the list of applications. Sound, buttons, packages, files over USB and all of Windows 11 and macOS 15 ran only with a
-simulated console, on macOS without the drawing of the picture. `vita-desktop --demo` shows it.
+Tested on Linux with one real console (PCH-1000, 3.65): picture and sound with vitastream, buttons, sticks, FPS mode,
+front touch, packages and the file explorer over USB and Wi-Fi. Windows 11 and macOS 15 ran only with a simulated
+console, on macOS without drawing the picture. `vita-desktop --demo` shows it.
 
 ## Features
 
-- The picture and sound of the Vita, in a window or full screen. F2 takes a photo, F3 records an MP4 file.
-- Keyboard and gamepad are the buttons and sticks, the mouse is a finger on the front or the rear touch panel.
-- Starts, ends and removes applications. Before it installs a VPK package, it says what the package can do, and it
-  refuses one that can brick the console.
-- Shows the files of the Vita as a list or as tiles, with icons and previews. Copies them both ways, renames and
-  deletes them. Nothing is replaced or deleted without a question.
-- Set-up checks cable, plugins, picture and sound, and says what to do for each problem.
-- Light and dark by the system. Works without a mouse. Each control has a name for screen readers.
+- Screen and sound over USB, in a window or full screen. F2 takes a photo, F3 records MP4.
+- Keyboard, gamepad and mouse for buttons, sticks and both touch panels. F4 starts FPS mode, with custom keys in Set-up.
+- Starts, ends and removes applications. Inspects VPK packages before installing and refuses packages that can brick the
+  console.
+- Visual file explorer (list or tiles) with icons, previews, two-way copy, rename and delete. Asks before replacing or
+  deleting anything.
+- Set-up checks cable, plugins, picture and sound, and gives the next step for each fault.
+- Follows system light or dark theme, keyboard navigable, with screen-reader labels.
 
-PlayStation and PS Vita are trademarks of Sony Interactive Entertainment Inc. This project is not affiliated with or
-endorsed by Sony.
+PlayStation and PS Vita are trademarks of Sony Interactive Entertainment Inc. Not affiliated with or endorsed by Sony.
 
 ## Requirements
 
-- A modded Vita (HENkaku or h-encore) with two plugins:
-  [vitastream](https://github.com/devnoname120/vitastream) 2.5 or newer for picture and sound, and
-  [VitaCompanion](https://github.com/devnoname120/vitacompanion) 1.13 or newer for the rest.
-  [Setting up the Vita](docs/install.md#the-vita) has the steps.
-- Linux with glibc 2.35 or newer, Windows 10 or 11, or macOS 14.2 or newer.
-- For recordings: `ffmpeg`.
+- Modded Vita with [vitastream](https://github.com/devnoname120/vitastream) 2.5+ and
+  [VitaCompanion](https://github.com/devnoname120/vitacompanion) 1.13+.
+  [Vita Setup](https://github.com/MattFor/vita-setup) installs both from the QR code on
+  [vita.mattfor.com/set-up](https://vita.mattfor.com/set-up/), or see [docs/install.md](docs/install.md#the-vita).
+- Linux (glibc 2.35+), Windows 10 or 11, or macOS 14.2+. Recordings need `ffmpeg`.
 
 ## Install
 
-There is no release yet: until the first one, see [Building](#building).
+On Linux:
+
+```sh
+curl -LO https://github.com/MattFor/vita-desktop/releases/latest/download/vita-desktop-x86_64.AppImage
+chmod +x vita-desktop-x86_64.AppImage
+./vita-desktop-x86_64.AppImage
+```
+
+The [releases page](https://github.com/MattFor/vita-desktop/releases/latest) also has `.deb`, `.rpm`, a tarball,
+Windows installers (`setup.exe`, single `.exe`) and a macOS `.dmg`. Windows and macOS builds are unsigned:
+[docs/install.md](docs/install.md) shows what to click.
 
 ## Usage
 
-Start the app, then connect the USB cable or click `Connect over Wi-Fi…`. Set-up shows what is missing.
+Start the app, then plug in USB or click `Connect over Wi-Fi…`.
 
 ```sh
-vita-desktop                      # the Vita on USB
-vita-desktop --vita 192.168.1.20  # files and applications over Wi-Fi, without picture and sound
-vita-desktop --demo               # a simulated console
+vita-desktop                      # USB
+vita-desktop --vita 192.168.1.20  # Wi-Fi (files and applications only)
+vita-desktop --demo               # simulated console
 ```
 
-VitaCompanion has no password and no encryption: use Wi-Fi only in a trusted network.
-
-Keys and problems: [docs/usage.md](docs/usage.md).
-
-## Building
-
-```sh
-git clone https://github.com/MattFor/vita-desktop
-cd vita-desktop
-cargo build --release --locked
-```
-
-It needs Rust 1.95, and on Linux the headers of ALSA and udev. [CONTRIBUTING.md](CONTRIBUTING.md) has the rest.
+VitaCompanion has no password or encryption: use Wi-Fi only on a trusted network. Keys and problems:
+[docs/usage.md](docs/usage.md).
 
 ## Contributing
 
-Reports from real consoles help most: [CONTRIBUTING.md](CONTRIBUTING.md).
+Building from source and contributing: [CONTRIBUTING.md](CONTRIBUTING.md). Reports from real consoles help most.
 
 ## License
 

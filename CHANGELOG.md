@@ -2,9 +2,9 @@
 
 ## [Unreleased]
 
-Tested from Linux with one real console: the picture, and over Wi-Fi the file explorer and the list of applications.
-Sound, buttons, packages, files over USB, Windows 11 and macOS 15 are tested only with a simulated console, macOS without
-the drawing of the picture.
+Tested from Linux with one real console (PCH-1000, firmware 3.65): picture and sound with vitastream, buttons, sticks,
+FPS mode, front touch, package installation and the file explorer over USB and Wi-Fi. Windows 11 and macOS 15 ran only
+with a simulated console, on macOS without the drawing of the picture.
 
 ### Added
 

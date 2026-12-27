@@ -1,8 +1,5 @@
 # Installing
 
-There is no release yet, so nothing on this page can be downloaded: until the first one, see
-[Building](../README.md#building). [The Vita](#the-vita) needs the same steps.
-
 The [releases page](https://github.com/MattFor/vita-desktop/releases/latest) has a file for each system, and
 `SHA256SUMS`. Then prepare [the Vita](#the-vita) once.
 
@@ -135,6 +132,20 @@ The Vita needs HENkaku or h-encore, and two plugins. They are the work of others
 |----------------------------------------------------------------|---------------------------------|---------|---------|
 | [vitastream](https://github.com/devnoname120/vitastream)       | the picture and the sound       | 2.5     | GPL-3   |
 | [VitaCompanion](https://github.com/devnoname120/vitacompanion) | buttons, files and applications | 1.13    | MIT     |
+
+### With Vita Setup
+
+[Vita Setup](https://github.com/MattFor/vita-setup) installs both plugins on the console with a dated backup of
+`config.txt` and an undo. Turn on `Enable Unsafe Homebrew` in HENkaku Settings first.
+
+1. In VitaShell, press Left + Circle and scan the QR code on
+   [vita.mattfor.com/set-up](https://vita.mattfor.com/set-up/). Without a camera (such as a PlayStation TV), copy
+   [`vita-setup.vpk`](https://github.com/MattFor/vita-setup/releases/latest/download/vita-setup.vpk) to the console and
+   open it in VitaShell.
+2. Confirm the install (VitaShell warns that the app has full permissions), then start Vita Setup from the home screen.
+3. Choose the option with picture and sound, read what changes, confirm and restart the Vita.
+
+### By hand
 
 1. Download `vitastream.skprx` from vitastream, and `vitacompanion.suprx` and `vitacompanion_kernel.skprx` from
    VitaCompanion.
