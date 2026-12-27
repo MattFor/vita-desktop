@@ -58,7 +58,8 @@ jobs:
       - name: Shell
         run: |
           set -- .github/bump-version packaging/icon/make packaging/licenses packaging/linux/package \
-            packaging/macos/package
+            packaging/linux/postinstall packaging/linux/stage packaging/linux/test packaging/macos/package \
+            packaging/windows/package
           shellcheck "$@"
           shfmt -d -i 4 -ci -bn "$@"
 

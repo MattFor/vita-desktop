@@ -1,0 +1,27 @@
+{
+  "version": "@VERSION@",
+  "description": "File explorer, screen and controls for a modded PlayStation Vita",
+  "homepage": "https://vita.mattfor.com",
+  "license": "MIT",
+  "suggest": {
+    "Recordings": "ffmpeg"
+  },
+  "architecture": {
+    "64bit": {
+      "url": "https://github.com/MattFor/vita-desktop/releases/download/v@VERSION@/vita-desktop-windows-x86_64.exe#/vita-desktop.exe",
+      "hash": "@SHA256@"
+    }
+  },
+  "bin": "vita-desktop.exe",
+  "shortcuts": [["vita-desktop.exe", "Vita Desktop"]],
+  "checkver": {
+    "github": "https://github.com/MattFor/vita-desktop"
+  },
+  "autoupdate": {
+    "architecture": {
+      "64bit": {
+        "url": "https://github.com/MattFor/vita-desktop/releases/download/v$version/vita-desktop-windows-x86_64.exe#/vita-desktop.exe"
+      }
+    }
+  }
+}

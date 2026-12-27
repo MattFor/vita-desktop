@@ -1,0 +1,96 @@
+# The .deb and the .rpm. packaging/linux/package runs nfpm in the folder with these files.
+name: vita-desktop
+arch: amd64
+platform: linux
+version: ${VERSION}
+release: '1'
+section: utils
+maintainer: MattFor <mattfor@relaxy.xyz>
+homepage: https://vita.mattfor.com
+license: MIT
+description: |-
+  File explorer, screen and controls for a modded PlayStation Vita
+  Browses the files of a PlayStation Vita that runs VitaCompanion over Wi-Fi or
+  USB, and shows, controls and records its screen over USB with vitastream.
+  .
+  PlayStation and PS Vita are trademarks of Sony Interactive Entertainment Inc.
+  This project is not affiliated with or endorsed by Sony.
+
+scripts:
+  postinstall: postinstall
+
+contents:
+  - src: AppDir/usr/bin/vita-desktop
+    dst: /usr/bin/vita-desktop
+  - src: AppDir/usr/share/applications/
+    dst: /usr/share/applications
+  - src: AppDir/usr/share/metainfo/
+    dst: /usr/share/metainfo
+  - src: AppDir/usr/share/icons/
+    dst: /usr/share/icons
+  # Not 70-ps-vita.rules: the packages of vita-driver have that file, and both can be installed.
+  - src: AppDir/usr/share/vita-desktop/70-ps-vita.rules
+    dst: /usr/lib/udev/rules.d/70-vita-desktop.rules
+  - src: copyright
+    dst: /usr/share/doc/vita-desktop/copyright
+    packager: deb
+  - src: changelog.Debian.gz
+    dst: /usr/share/doc/vita-desktop/changelog.Debian.gz
+    packager: deb
+  - src: AppDir/usr/share/licenses/vita-desktop/*
+    dst: /usr/share/licenses/vita-desktop
+    type: license
+    packager: rpm
+  - dst: /usr/share/licenses/vita-desktop
+    type: dir
+    packager: rpm
+
+# First what the program links to, then what it loads when it opens a window.
+overrides:
+  deb:
+    depends:
+      - libasound2
+      - libc6 (>= 2.35)
+      - libgcc-s1
+      - libudev1
+      - libegl1
+      - libfontconfig1
+      - libwayland-client0
+      - libwayland-egl1
+      - libx11-6
+      - libx11-xcb1
+      - libxcb1
+      - libxcursor1
+      - libxi6
+      - libxkbcommon0
+      - libxkbcommon-x11-0
+    recommends:
+      - ffmpeg
+      - libvulkan1
+      - xdg-desktop-portal
+  rpm:
+    depends:
+      - libasound.so.2()(64bit)
+      - libc.so.6(GLIBC_2.35)(64bit)
+      - libgcc_s.so.1()(64bit)
+      - libudev.so.1()(64bit)
+      - libEGL.so.1()(64bit)
+      - libfontconfig.so.1()(64bit)
+      - libwayland-client.so.0()(64bit)
+      - libwayland-egl.so.1()(64bit)
+      - libX11.so.6()(64bit)
+      - libX11-xcb.so.1()(64bit)
+      - libxcb.so.1()(64bit)
+      - libXcursor.so.1()(64bit)
+      - libXi.so.6()(64bit)
+      - libxkbcommon.so.0()(64bit)
+      - libxkbcommon-x11.so.0()(64bit)
+    recommends:
+      - /usr/bin/ffmpeg
+      - libvulkan.so.1()(64bit)
+      - xdg-desktop-portal
+
+deb:
+  compression: xz
+rpm:
+  compression: xz

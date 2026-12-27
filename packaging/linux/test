@@ -1,0 +1,76 @@
+#!/bin/sh
+# Installs a .deb or .rpm in a fresh container, starts the program, and removes it again. It changes the system that it
+# runs on, so it needs root and a container that is thrown away.
+#
+#   packaging/linux/test PACKAGE PICTURE   PICTURE: where to put a picture of the window
+set -eux
+package=$(realpath "$1")
+picture=$2
+cd "$(dirname "$0")/../.."
+version=$(sed -n '/^\[package\]/,/^\[d/ s/^version *= *"\(.*\)"/\1/p' Cargo.toml)
+ours() {
+    find / -xdev \( -path "$PWD" -o -path /proc -o -path "$(dirname "$package")" \) -prune \
+        -o \( -iname '*vita-desktop*' -o -iname '*VitaDesktop*' \) -print
+}
+[ -z "$(ours)" ]
+
+# Alone and without what it only recommends, so that a missing dependency shows.
+case $package in
+    *.deb)
+        export DEBIAN_FRONTEND=noninteractive
+        apt-get -o Acquire::Retries=3 update -qq
+        apt-get -o Acquire::Retries=3 install -y -qq --no-install-recommends "$package"
+        ;;
+    *.rpm) dnf install -y -q --setopt=install_weak_deps=False "$package" ;;
+esac
+[ "$(vita-desktop --version)" = "Vita Desktop $version" ]
+# What it loads while it runs. It does without the last two.
+grep -aoE 'lib[A-Za-z0-9_-]+\.so\.[0-9]+' /usr/bin/vita-desktop | sort -u | while read -r library; do
+    case $library in
+        libdbus-1.so.3 | libvulkan.so.1) ;;
+        *) ldconfig -p | grep -F "$library" ;;
+    esac
+done
+id=com.mattfor.VitaDesktop
+cmp packaging/linux/70-ps-vita.rules /usr/lib/udev/rules.d/70-vita-desktop.rules
+for size in 16x16 24x24 32x32 48x48 64x64 128x128 256x256; do
+    test -s "/usr/share/icons/hicolor/$size/apps/$id.png"
+done
+test -s "/usr/share/icons/hicolor/scalable/apps/$id.svg"
+
+driver=https://github.com/MattFor/vita-driver/releases/download/v1.0.1/vita-driver
+case $package in
+    *.deb)
+        grep -c 'MIT License' /usr/share/doc/vita-desktop/copyright
+        apt-get install -y -qq --no-install-recommends ca-certificates curl desktop-file-utils appstream lintian \
+            imagemagick xauth xvfb
+        lintian --fail-on error "$package"
+        # Both have the udev rule.
+        curl -fsSL --retry 5 -o /tmp/driver.deb "${driver}_1.0.1-1_amd64.deb"
+        apt-get install -y -qq --no-install-recommends /tmp/driver.deb
+        ;;
+    *.rpm)
+        test -s /usr/share/licenses/vita-desktop/THIRD-PARTY.txt
+        dnf install -y -q --setopt=install_weak_deps=False desktop-file-utils appstream rpmlint ImageMagick \
+            mesa-dri-drivers xorg-x11-server-Xvfb "$driver-1.0.1-1.x86_64.rpm"
+        # It has no setting that keeps its opinions apart from its errors.
+        rpmlint "$package" || true
+        ;;
+esac
+desktop-file-validate "/usr/share/applications/$id.desktop"
+appstreamcli validate --no-net "/usr/share/metainfo/$id.metainfo.xml"
+
+# The simulated console, for as long as the first picture takes. Without a window it ends at once.
+# shellcheck disable=SC2016 # the variables of the inner shell
+xvfb-run -a -s '-screen 0 1000x700x24' sh -euxc '
+    vita-desktop --demo &
+    sleep 15
+    import -window root "$1"
+    kill $!
+' sh "$picture"
+
+case $package in
+    *.deb) apt-get purge -y -qq vita-desktop ;;
+    *.rpm) dnf remove -y -q vita-desktop ;;
+esac
+[ -z "$(ours)" ]
