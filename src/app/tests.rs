@@ -547,6 +547,8 @@ fn a_button_keeps_its_click_and_its_focus_when_something_appears_above_it() {
 	window.harness.state_mut().facts.port = Port::Denied("COM3".into());
 	window.harness.step();
 	assert!(window.shows("No permission to open the Vita's port."));
+	// The new line must not push it out of the window either, not for one picture.
+	assert!(window.harness.get_by_label(text::DETAILS).rect().bottom() < 680.0);
 	window.harness.drop_at(place);
 	window.harness.step();
 	assert!(window.harness.state().tab == Tab::Setup);
