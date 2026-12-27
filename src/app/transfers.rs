@@ -725,12 +725,12 @@ fn row(ui: &mut Ui, transfer: &Transfer) -> Option<Act> {
 					if found.came || found.can_skip() {
 						offer(ui, Kind::Plain, text::SKIP, Act::Answer(Choice::Skip)).on_hover_text(text::SKIP_HINT);
 					}
-					let yes = if found.files.is_empty() {
-						text::ADD_NOW
+					let (kind, yes) = if found.files.is_empty() {
+						(Kind::Gold, text::ADD_NOW)
 					} else {
-						text::REPLACE_NOW
+						(Kind::Danger, text::REPLACE_NOW)
 					};
-					offer(ui, Kind::Gold, yes, Act::Answer(Choice::Yes));
+					offer(ui, kind, yes, Act::Answer(Choice::Yes));
 				}
 				Some(Step::Cancelled | Step::Failed(_)) => {
 					offer(ui, Kind::Plain, text::TRY_AGAIN, Act::Again);

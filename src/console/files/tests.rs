@@ -299,9 +299,10 @@ fn skip_copies_the_files_that_are_not_there() {
 	fs::write(&a, "mine").unwrap();
 	let mut want = download(&["ux0:data/tree"], dir.path());
 	let found = asks(get(&mut calm(&state), &want).unwrap());
+	let there = Path::new("tree").join("a.txt");
 	assert_eq!(
 		(names(&found), found.others, found.can_skip()),
-		(vec!["tree/a.txt"], 2, true)
+		(vec![there.to_str().unwrap()], 2, true)
 	);
 	want.answer = Answer::new(&found, true);
 	// This one comes while the others are copied, and stays too.
