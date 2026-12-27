@@ -14,7 +14,9 @@
         <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
         <link rel="preload" href="/fonts/barlow-semi-condensed-semibold.woff2" as="font" type="font/woff2" crossorigin />
         <link rel="stylesheet" href="/site.css" />
+        <link rel="stylesheet" href="/window/window.css" />
         <script src="/site.js" defer></script>
+        <script src="/window/window.js" type="module"></script>
         <meta property="og:type" content="website" />
         <meta property="og:url" content="https://vita.mattfor.com/" />
         <meta property="og:title" content="A PS Vita on the computer" />
@@ -37,93 +39,112 @@
                     <li><a href="/ai-agents/">AI agents</a></li>
                 </ul>
             </nav>
+            <a href="https://github.com/MattFor/vita-desktop">GitHub</a>
         </header>
 
         <main id="main">
-            <div class="intro">
-                <div>
-                    <h1>A PS Vita on the&nbsp;computer</h1>
+            <h1>A PS Vita on the computer</h1>
+            <div class="board">
+                <div class="spine"><i></i></div>
+
+                <div class="pair node">
+                    <i class="pad"></i>
                     <p class="lead">
                         Vita Desktop shows the screen of a modded console in a window, takes its controls and opens its files. Vita Driver adds a drive and a command line, and Vita MCP connects AI
                         agents. All three are free and open source.
                     </p>
-                </div>
-                <aside aria-label="State">
-                    <p>Vita Desktop has no release yet: its buttons and sound wait for a test with a real console. The other two are released.</p>
-                    <div class="act">
-                        <a class="next" href="/set-up/">Set up the Vita</a>
-                        <a href="https://github.com/MattFor/vita-desktop">Source on GitHub</a>
+                    <div>
+                        <p>Vita Desktop has no release yet: its buttons and sound wait for a test with a real console. The other two are released.</p>
+                        <p class="act">
+                            <a class="key-like next" href="/set-up/">Set up the Vita</a>
+                            <a class="key-like" href="https://github.com/MattFor/vita-desktop">Source on GitHub</a>
+                        </p>
                     </div>
-                </aside>
-            </div>
-
-            <figure class="story">
-                <div class="film" id="film" data-film="/media/story">
-                    <picture>
-                        <source media="(max-width: 620px) and (prefers-color-scheme: dark)" srcset="/media/narrow-dark.webp" width="960" height="1120" />
-                        <source media="(max-width: 620px)" srcset="/media/narrow-light.webp" width="960" height="1120" />
-                        <source media="(prefers-color-scheme: dark)" srcset="/media/story-dark.webp" width="1800" height="1200" />
-                        <img
-                            src="/media/story-light.webp"
-                            width="1800"
-                            height="1200"
-                            fetchpriority="high"
-                            alt="Vita Desktop: the sections Screen, Files, Apps, Transfers and Set-up at the left, screenshots of a console as tiles in the middle, a preview at the right"
-                        />
-                    </picture>
                 </div>
-                <figcaption>
-                    <span>Vita Desktop with a simulated console. The names and pictures are invented.</span>
-                    <a href="/media/story-dark.mp4">Watch the film, 30 seconds</a>
-                </figcaption>
-            </figure>
 
-            <section class="stop">
-                <h2>Vita Desktop</h2>
-                <div>
-                    <p class="lead">The console in a window, for Linux, Windows and macOS.</p>
+                <div class="wide full app node">
+                    <i class="contact"></i>
+                    <div class="case">
+                        <div class="win" id="window" tabindex="-1" role="group" aria-label="Vita Desktop with a simulated console">
+                            <div class="still">
+                                <picture>
+                                    <source media="(max-width: 620px) and (prefers-color-scheme: dark)" srcset="/media/narrow-dark.webp" width="960" height="1120" />
+                                    <source media="(max-width: 620px)" srcset="/media/narrow-light.webp" width="960" height="1120" />
+                                    <source media="(prefers-color-scheme: dark)" srcset="/media/story-dark.webp" width="1800" height="1200" />
+                                    <img
+                                        src="/media/story-light.webp"
+                                        width="1800"
+                                        height="1200"
+                                        fetchpriority="high"
+                                        alt="Vita Desktop: the sections Screen, Files, Apps, Transfers and Set-up at the left, screenshots of a console as tiles in the middle, a preview at the right"
+                                    />
+                                </picture>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="pair under">
+                    <p>This window is a copy of Vita Desktop that the page draws. The console, its files and all names are invented, and nothing is uploaded.</p>
+                    <div><button class="key-like" id="reset" type="button" hidden>Reset the window</button></div>
+                </div>
 
-                    <div class="part">
+                <section class="stop">
+                    <div class="name node">
+                        <i class="pad"></i>
+                        <i class="stub"></i>
+                        <h2>Vita Desktop</h2>
+                        <p class="lead">The console in a window, for Linux, Windows and macOS.</p>
+                    </div>
+                    <div class="pair node">
+                        <i class="pad"></i>
+                        <i class="stub"></i>
                         <div>
                             <h3>Screen, sound and controls</h3>
                             <p>
                                 The picture runs in the window or in full screen, with up to 60 pictures a second. F2 takes a photo, F3 records an MP4 file with sound. Keyboard and gamepad are the
                                 buttons and sticks. The mouse is a finger on the front or the rear touch panel.
                             </p>
+                            <p><button class="key-like" type="button" data-section="screen" hidden>Show the screen</button></p>
                         </div>
-                        <table class="keys">
-                            <thead>
-                                <tr>
-                                    <th scope="col">On the Vita</th>
-                                    <th scope="col">On the keyboard</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <tr>
-                                    <td>Directional buttons</td>
-                                    <td>arrow keys</td>
-                                </tr>
-                                <tr>
-                                    <td>Cross, circle, square, triangle</td>
-                                    <td>X, C, S, D</td>
-                                </tr>
-                                <tr>
-                                    <td>L and R</td>
-                                    <td>Q and E</td>
-                                </tr>
-                                <tr>
-                                    <td>Start, select, PS</td>
-                                    <td>Enter, Backspace, P</td>
-                                </tr>
-                                <tr>
-                                    <td>Left and right stick</td>
-                                    <td>TFGH and IJKL</td>
-                                </tr>
-                            </tbody>
-                        </table>
+                        <div class="figure">
+                            <div class="sheet">
+                                <i class="edge"></i>
+                                <table class="keys">
+                                    <thead>
+                                        <tr>
+                                            <th scope="col">On the Vita</th>
+                                            <th scope="col">On the keyboard</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr>
+                                            <td>Directional buttons</td>
+                                            <td>arrow keys</td>
+                                        </tr>
+                                        <tr>
+                                            <td>Cross, circle, square, triangle</td>
+                                            <td>X, C, S, D</td>
+                                        </tr>
+                                        <tr>
+                                            <td>L and R</td>
+                                            <td>Q and E</td>
+                                        </tr>
+                                        <tr>
+                                            <td>Start, select, PS</td>
+                                            <td>Enter, Backspace, P</td>
+                                        </tr>
+                                        <tr>
+                                            <td>Left and right stick</td>
+                                            <td>TFGH and IJKL</td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
                     </div>
-
-                    <div class="part">
+                    <div class="pair node turned">
+                        <i class="pad"></i>
+                        <i class="stub"></i>
                         <div>
                             <h3>Files and applications</h3>
                             <p>
@@ -131,74 +152,100 @@
                                 the gold line fills up while they travel.
                             </p>
                             <p>A file is replaced or deleted only after a question. The section Apps starts, ends and removes applications.</p>
+                            <p><button class="key-like" type="button" data-section="apps" hidden>Show the applications</button></p>
                         </div>
-                        <div class="sheet">
-                            <picture>
-                                <source media="(prefers-color-scheme: dark)" srcset="/media/applications-dark.webp" />
-                                <img
-                                    src="/media/applications-light.webp"
-                                    width="1428"
-                                    height="786"
-                                    loading="lazy"
-                                    alt="The section Apps with nine applications as tiles, and the buttons Launch, Quit, Remove and Install package"
-                                />
-                            </picture>
+                        <div class="figure">
+                            <div class="sheet">
+                                <i class="edge"></i>
+                                <picture>
+                                    <source media="(prefers-color-scheme: dark)" srcset="/media/applications-dark.webp" />
+                                    <img
+                                        src="/media/applications-light.webp"
+                                        width="1428"
+                                        height="786"
+                                        loading="lazy"
+                                        alt="The section Apps with nine applications as tiles, and the buttons Launch, Quit, Remove and Install package"
+                                    />
+                                </picture>
+                            </div>
                         </div>
                     </div>
-
-                    <div class="part">
+                    <div class="pair node">
+                        <i class="pad"></i>
+                        <i class="stub"></i>
                         <div>
                             <h3>Packages</h3>
                             <p>Before the app installs a VPK package, it says what the package can do and what it replaces. It refuses a package that can brick the console.</p>
+                            <p><button class="key-like" type="button" data-section="transfers" hidden>Show the transfers</button></p>
                         </div>
-                        <div class="sheet">
-                            <picture>
-                                <source media="(prefers-color-scheme: dark)" srcset="/media/question-dark.webp" />
-                                <img
-                                    src="/media/question-light.webp"
-                                    width="948"
-                                    height="275"
-                                    loading="lazy"
-                                    alt="Install Harbour? DEMO00001 is installed already, version 01.02. This package, version 01.10, replaces it. If it runs, it is ended first. Cancel, Replace."
-                                />
-                            </picture>
+                        <div class="figure">
+                            <div class="sheet">
+                                <i class="edge"></i>
+                                <picture>
+                                    <source media="(prefers-color-scheme: dark)" srcset="/media/question-dark.webp" />
+                                    <img
+                                        src="/media/question-light.webp"
+                                        width="948"
+                                        height="275"
+                                        loading="lazy"
+                                        alt="Install Harbour? DEMO00001 is installed already, version 01.02. This package, version 01.10, replaces it. If it runs, it is ended first. Cancel, Replace."
+                                    />
+                                </picture>
+                            </div>
                         </div>
                     </div>
-
-                    <div class="part">
+                    <div class="pair node turned">
+                        <i class="pad"></i>
+                        <i class="stub"></i>
                         <div>
                             <h3>Checks</h3>
                             <p>Set-up looks at the cable, the plugins, the picture and the sound. For each problem it says what to do next.</p>
-                            <p>
-                                <a href="https://github.com/MattFor/vita-desktop/blob/master/docs/usage.md">Every key and every message</a>
-                            </p>
+                            <p><a href="https://github.com/MattFor/vita-desktop/blob/master/docs/usage.md">Every key and every message</a></p>
+                            <p><button class="key-like" type="button" data-section="setup" hidden>Show the checks</button></p>
                         </div>
-                        <div class="sheet">
-                            <picture>
-                                <source media="(prefers-color-scheme: dark)" srcset="/media/checks-dark.webp" />
-                                <img
-                                    src="/media/checks-light.webp"
-                                    width="1000"
-                                    height="535"
-                                    loading="lazy"
-                                    alt="The list of checks: Vita on USB, USB mode, picture, connection, video plugin, version, sound and ffmpeg"
-                                />
-                            </picture>
+                        <div class="figure">
+                            <div class="sheet">
+                                <i class="edge"></i>
+                                <picture>
+                                    <source media="(prefers-color-scheme: dark)" srcset="/media/checks-dark.webp" />
+                                    <img
+                                        src="/media/checks-light.webp"
+                                        width="1000"
+                                        height="535"
+                                        loading="lazy"
+                                        alt="The list of checks: Vita on USB, USB mode, picture, connection, video plugin, version, sound and ffmpeg"
+                                    />
+                                </picture>
+                            </div>
                         </div>
                     </div>
-                </div>
-            </section>
+                </section>
 
-            <section class="stop">
-                <h2>Vita Driver</h2>
-                <div>
-                    <p class="lead">The console as a drive in the file manager, and the command <code>vita</code>.</p>
-                    <p>
-                        On Linux, the partitions of the console are folders of a drive. The command copies files, installs packages, presses buttons, takes screenshots and explains crash dumps, on
-                        Windows and macOS too. A new file is read back before it takes the place of the old one, so a cut cable does not cost the old file.
-                    </p>
-                    <div class="sheet">
-                        <pre><b>vita put saves level.bin ux0:data/marbles/</b>
+                <section class="stop">
+                    <div class="name node">
+                        <i class="pad"></i>
+                        <i class="stub"></i>
+                        <h2>Vita Driver</h2>
+                        <p class="lead">The console as a drive in the file manager, and the command <code>vita</code>.</p>
+                    </div>
+                    <div class="pair node">
+                        <i class="pad"></i>
+                        <div>
+                            <p>
+                                On Linux, the partitions of the console are folders of a drive. The command copies files, installs packages, presses buttons, takes screenshots and explains crash
+                                dumps, on Windows and macOS too.
+                            </p>
+                        </div>
+                        <div>
+                            <p>A new file is read back before it takes the place of the old one, so a cut cable does not cost the old file.</p>
+                            <p><a href="/command-line/">Install the drive and the command line</a></p>
+                        </div>
+                    </div>
+                    <div class="wide node">
+                        <i class="contact"></i>
+                        <div class="sheet">
+                            <i class="edge"></i>
+                            <pre><b>vita put saves level.bin ux0:data/marbles/</b>
 saves -&gt; ux0:data/marbles/saves
 level.bin -&gt; ux0:data/marbles/level.bin
 
@@ -208,249 +255,316 @@ vita: not allowed: ur0:tai/config.txt is a system file: tai holds the plugins an
 
 <b>vita check-config config.txt</b>
 config.txt: error: line 6: ur0:tai/vitacompanion_kernel.skprx is a kernel plugin; it loads only under *KERNEL</pre>
+                        </div>
                     </div>
-                    <p><a href="/command-line/">Install the drive and the command line</a></p>
-                </div>
-            </section>
+                </section>
 
-            <section class="stop">
-                <h2>Vita MCP</h2>
-                <div>
-                    <p class="lead">14 tools with which an AI agent tests and debugs homebrew on the console.</p>
-                    <p>
-                        An agent installs a build, starts it and gets a screenshot in one call. It reads the log and the crash dump, with functions and lines of the source. System files, accounts and
-                        licences are closed to it.
-                    </p>
-                    <div class="sheet">
-                        <pre><b>Marbles crashed on the Vita. What happened?</b>
+                <section class="stop">
+                    <div class="name node">
+                        <i class="pad"></i>
+                        <i class="stub"></i>
+                        <h2>Vita MCP</h2>
+                        <p class="lead">14 tools with which an AI agent tests and debugs homebrew on the console.</p>
+                    </div>
+                    <div class="pair node">
+                        <i class="pad"></i>
+                        <div>
+                            <p>An agent installs a build, starts it and gets a screenshot in one call. It reads the log and the crash dump, with functions and lines of the source.</p>
+                        </div>
+                        <div>
+                            <p>System files, accounts and licences are closed to it.</p>
+                            <p><a href="/ai-agents/">Connect an agent</a></p>
+                        </div>
+                    </div>
+                    <div class="wide full node">
+                        <i class="contact"></i>
+                        <div class="sheet">
+                            <i class="edge"></i>
+                            <div class="halves">
+                                <pre><b>Marbles crashed on the Vita. What happened?</b>
 crash_report game.elf
 
 pc 81130000 game.elf@1+0x0  draw_ship (src/game.c:9)
 lr 81130015 game.elf@1+0x14  draw_level (src/game.c:14)</pre>
-                        <p>
-                            Null pointer crash: level 1, <code>first</code>, has no ship (src/game.c:5). draw_level passes it to draw_ship, which reads ship-&gt;fuel at address 0x1F0 (src/game.c:9).
-                            Fix: assign a real ship.
-                        </p>
+                                <p>
+                                    Null pointer crash: level 1, <code>first</code>, has no ship (src/game.c:5). draw_level passes it to draw_ship, which reads ship-&gt;fuel at address 0x1F0
+                                    (src/game.c:9). Fix: assign a real ship.
+                                </p>
+                            </div>
+                        </div>
                     </div>
-                    <p><a href="/ai-agents/">Connect an agent</a></p>
-                </div>
-            </section>
+                </section>
 
-            <section class="stop">
-                <h2>The way to the Vita</h2>
-                <div>
-                    <p class="lead">Two plugins on the console do the work. A cable or <span class="keep">Wi-Fi</span> connects them.</p>
-                    <figure class="wiring">
-                        <svg class="flat" viewBox="0 0 852 226" width="852" height="226" role="img" aria-labelledby="wires">
-                            <title id="wires">
-                                Vita Desktop, Vita Driver and Vita MCP join one line. Over Wi-Fi it reaches VitaCompanion: this has run with a real console. Over the USB cable it reaches VitaCompanion
-                                and vitastream: this has run only with a simulated console.
-                            </title>
-                            <path class="idle" d="M194 118H206L268 180H610M486 180L610 56" />
-                            <path class="live" d="M104 40H116L194 118M104 118H194M104 196H116L194 118M194 118L256 56H610" />
-                            <g class="live">
-                                <circle cx="104" cy="40" r="5" />
-                                <circle cx="104" cy="118" r="5" />
-                                <circle cx="104" cy="196" r="5" />
-                                <circle cx="380" cy="56" r="5" />
-                                <circle cx="610" cy="56" r="5" />
-                            </g>
-                            <g class="idle">
-                                <circle cx="380" cy="180" r="5" />
-                                <circle cx="610" cy="180" r="5" />
-                            </g>
-                            <g text-anchor="end">
-                                <text x="86" y="46">Vita Desktop</text>
-                                <text x="86" y="124">Vita Driver</text>
-                                <text x="86" y="202">Vita MCP</text>
-                            </g>
-                            <g text-anchor="middle">
-                                <text x="380" y="38">Wi-Fi</text>
-                                <text x="380" y="208">USB cable</text>
-                            </g>
-                            <text x="628" y="54">VitaCompanion</text>
-                            <text class="small" x="628" y="74">files, applications, buttons</text>
-                            <text x="628" y="178">vitastream</text>
-                            <text class="small" x="628" y="198">picture and sound</text>
-                        </svg>
-                        <svg class="upright" viewBox="0 0 320 410" width="320" height="410" aria-hidden="true">
-                            <path class="idle" d="M160 130V142L244 226V330L230 344" />
-                            <path class="live" d="M50 50V62L118 130H160M160 50V130M270 50V62L202 130H160M160 130V142L76 226V344" />
-                            <path class="idle" d="M244 290L190 344H83" />
-                            <g class="live">
-                                <circle cx="50" cy="50" r="5" />
-                                <circle cx="160" cy="50" r="5" />
-                                <circle cx="270" cy="50" r="5" />
-                                <circle cx="76" cy="236" r="5" />
-                                <circle cx="76" cy="344" r="5" />
-                            </g>
-                            <g class="idle" stroke-dasharray="none">
-                                <circle cx="244" cy="236" r="5" />
-                                <circle cx="230" cy="344" r="5" />
-                            </g>
-                            <g text-anchor="middle">
-                                <text x="50" y="18">Vita</text>
-                                <text x="50" y="36">Desktop</text>
-                                <text x="160" y="18">Vita</text>
-                                <text x="160" y="36">Driver</text>
-                                <text x="270" y="18">Vita</text>
-                                <text x="270" y="36">MCP</text>
-                                <text x="76" y="374">VitaCompanion</text>
-                                <text class="small" x="76" y="392">files, buttons</text>
-                                <text x="240" y="374">vitastream</text>
-                                <text class="small" x="240" y="392">picture, sound</text>
-                            </g>
-                            <text x="90" y="242">Wi-Fi</text>
-                            <text x="258" y="242">USB</text>
-                        </svg>
-                        <figcaption class="legend">
-                            <span class="ran">has run with a real console</span>
-                            <span class="simulated">has run only with a simulated console</span>
-                        </figcaption>
-                    </figure>
-                    <p>
-                        <a href="https://github.com/devnoname120/vitacompanion">VitaCompanion</a> carries files, applications and buttons, over the cable or <span class="keep">Wi-Fi</span>.
-                        <a href="https://github.com/devnoname120/vitastream">vitastream</a> carries the picture and the sound, over the cable only.
-                    </p>
-                    <p>VitaCompanion has no password and no encryption. Use <span class="keep">Wi-Fi</span> only in a trusted network.</p>
-                </div>
-            </section>
+                <section class="stop">
+                    <div class="name node">
+                        <i class="pad"></i>
+                        <i class="stub"></i>
+                        <h2>The way to the Vita</h2>
+                        <p class="lead">Two plugins on the console do the work. A cable or <span class="keep">Wi-Fi</span> connects them.</p>
+                    </div>
+                    <div class="wide node">
+                        <i class="contact"></i>
+                        <div class="sheet">
+                            <i class="edge"></i>
+                            <figure class="wiring">
+                                <svg class="flat" viewBox="0 0 852 226" width="852" height="226" role="img" aria-labelledby="wires">
+                                    <title id="wires">
+                                        Vita Desktop, Vita Driver and Vita MCP join one line. Over Wi-Fi it reaches VitaCompanion: this has run with a real console. Over the USB cable it reaches
+                                        VitaCompanion and vitastream: this has run only with a simulated console.
+                                    </title>
+                                    <path class="idle" d="M194 118H206L268 180H610M486 180L610 56" />
+                                    <path class="live" d="M104 40H116L194 118M104 118H194M104 196H116L194 118M194 118L256 56H610" />
+                                    <g class="live">
+                                        <circle cx="104" cy="40" r="5" />
+                                        <circle cx="104" cy="118" r="5" />
+                                        <circle cx="104" cy="196" r="5" />
+                                        <circle cx="380" cy="56" r="5" />
+                                        <circle cx="610" cy="56" r="5" />
+                                    </g>
+                                    <g class="idle">
+                                        <circle cx="380" cy="180" r="5" />
+                                        <circle cx="610" cy="180" r="5" />
+                                    </g>
+                                    <g text-anchor="end">
+                                        <text x="86" y="46">Vita Desktop</text>
+                                        <text x="86" y="124">Vita Driver</text>
+                                        <text x="86" y="202">Vita MCP</text>
+                                    </g>
+                                    <g text-anchor="middle">
+                                        <text x="380" y="38">Wi-Fi</text>
+                                        <text x="380" y="208">USB cable</text>
+                                    </g>
+                                    <text x="628" y="54">VitaCompanion</text>
+                                    <text class="small" x="628" y="74">files, applications, buttons</text>
+                                    <text x="628" y="178">vitastream</text>
+                                    <text class="small" x="628" y="198">picture and sound</text>
+                                </svg>
+                                <svg class="upright" viewBox="0 0 320 410" width="320" height="410" aria-hidden="true">
+                                    <path class="idle" d="M160 130V142L244 226V330L230 344" />
+                                    <path class="live" d="M50 50V62L118 130H160M160 50V130M270 50V62L202 130H160M160 130V142L76 226V344" />
+                                    <path class="idle" d="M244 290L190 344H83" />
+                                    <g class="live">
+                                        <circle cx="50" cy="50" r="5" />
+                                        <circle cx="160" cy="50" r="5" />
+                                        <circle cx="270" cy="50" r="5" />
+                                        <circle cx="76" cy="236" r="5" />
+                                        <circle cx="76" cy="344" r="5" />
+                                    </g>
+                                    <g class="idle" stroke-dasharray="none">
+                                        <circle cx="244" cy="236" r="5" />
+                                        <circle cx="230" cy="344" r="5" />
+                                    </g>
+                                    <g text-anchor="middle">
+                                        <text x="50" y="18">Vita</text>
+                                        <text x="50" y="36">Desktop</text>
+                                        <text x="160" y="18">Vita</text>
+                                        <text x="160" y="36">Driver</text>
+                                        <text x="270" y="18">Vita</text>
+                                        <text x="270" y="36">MCP</text>
+                                        <text x="76" y="374">VitaCompanion</text>
+                                        <text class="small" x="76" y="392">files, buttons</text>
+                                        <text x="240" y="374">vitastream</text>
+                                        <text class="small" x="240" y="392">picture, sound</text>
+                                    </g>
+                                    <text x="90" y="242">Wi-Fi</text>
+                                    <text x="258" y="242">USB</text>
+                                </svg>
+                                <figcaption class="legend">
+                                    <span class="ran">has run with a real console</span>
+                                    <span class="simulated">has run only with a simulated console</span>
+                                </figcaption>
+                            </figure>
+                        </div>
+                    </div>
+                    <div class="pair node">
+                        <i class="pad"></i>
+                        <div>
+                            <p>
+                                <a href="https://github.com/devnoname120/vitacompanion">VitaCompanion</a> carries files, applications and buttons, over the cable or <span class="keep">Wi-Fi</span>. It
+                                has no password and no encryption. Use <span class="keep">Wi-Fi</span> only in a trusted network.
+                            </p>
+                        </div>
+                        <div>
+                            <p><a href="https://github.com/devnoname120/vitastream">vitastream</a> carries the picture and the sound, over the cable only.</p>
+                        </div>
+                    </div>
+                </section>
 
-            <section class="stop">
-                <h2>What has run</h2>
-                <div>
-                    <p class="lead">One real console so far, from Linux. The rest has run only with a simulated one.</p>
-                    <table class="stack">
-                        <thead>
-                            <tr>
-                                <th scope="col">Program</th>
-                                <th scope="col">With a real console</th>
-                                <th scope="col">Only with a simulated console</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <tr>
-                                <th scope="row">Vita Desktop</th>
-                                <td>
-                                    <ul>
-                                        <li class="ran">the picture, with the older plugin udcd_uvc</li>
-                                        <li class="ran">over <span class="keep">Wi-Fi</span>: the list of applications, and the explorer: send, copy, replace, rename and delete</li>
-                                    </ul>
-                                </td>
-                                <td>
-                                    <ul>
-                                        <li class="simulated">sound, buttons, vitastream, packages</li>
-                                        <li class="simulated">files and applications over USB</li>
-                                        <li class="simulated">all of Windows 11 and macOS 15, on macOS without the drawing of the picture</li>
-                                    </ul>
-                                </td>
-                            </tr>
-                            <tr>
-                                <th scope="row">Vita Driver</th>
-                                <td>
-                                    <ul>
-                                        <li class="ran">over <span class="keep">Wi-Fi</span>: files, input, screenshots, the drive</li>
-                                    </ul>
-                                </td>
-                                <td>
-                                    <ul>
-                                        <li class="simulated">packages, the start of applications, USB</li>
-                                        <li class="simulated">all of Windows 11 and macOS 15</li>
-                                    </ul>
-                                </td>
-                            </tr>
-                            <tr>
-                                <th scope="row">Vita MCP</th>
-                                <td>
-                                    <ul>
-                                        <li class="ran">over <span class="keep">Wi-Fi</span>: nine of the 14 tools</li>
-                                    </ul>
-                                </td>
-                                <td>
-                                    <ul>
-                                        <li class="simulated">the other five tools, USB</li>
-                                        <li class="simulated">all of Windows 11 and macOS 15</li>
-                                    </ul>
-                                </td>
-                            </tr>
-                        </tbody>
-                    </table>
-                    <p>
-                        A report from another console helps as much as code:
-                        <a href="https://github.com/MattFor/vita-desktop/issues/new/choose">Vita Desktop</a>, <a href="https://github.com/MattFor/vita-driver/issues/new/choose">Vita Driver</a>,
-                        <a href="https://github.com/MattFor/vita-mcp/issues/new/choose">Vita MCP</a>.
-                    </p>
-                </div>
-            </section>
+                <!-- A new part of the way, such as an installation from the console, is one more section.stop here. -->
 
-            <section class="stop">
-                <h2>What stays closed</h2>
-                <div>
-                    <p class="lead">No program here changes the firmware of the console.</p>
-                    <ul>
-                        <li>The partitions of the firmware are out of reach, also with <code class="keep">--system</code>.</li>
-                        <li>Plugins and their list change only with <code>vita put --system</code>, after a question.</li>
-                        <li>A package that can change the firmware is refused. Only <code class="keep">vita install --allow-dangerous</code> takes it.</li>
-                        <li>Account and licence files are not copied, unless <code>vita get --private</code> asks for them.</li>
-                        <li>The programs look for a console on <span class="keep">Wi-Fi</span> only when a person starts the search.</li>
-                    </ul>
-                    <p>No check proves that a package is harmless. Install packages only from a trusted author, and keep a copy of every important file.</p>
-                </div>
-            </section>
+                <section class="stop">
+                    <div class="name node">
+                        <i class="pad"></i>
+                        <i class="stub"></i>
+                        <h2>What has run</h2>
+                        <p class="lead">One real console so far, from Linux. The rest has run only with a simulated one.</p>
+                    </div>
+                    <div class="wide full node">
+                        <i class="contact"></i>
+                        <div class="sheet">
+                            <i class="edge"></i>
+                            <table class="stack">
+                                <thead>
+                                    <tr>
+                                        <th scope="col">Program</th>
+                                        <th scope="col">With a real console</th>
+                                        <th scope="col">Only with a simulated console</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr>
+                                        <th scope="row">Vita Desktop</th>
+                                        <td>
+                                            <ul>
+                                                <li class="ran">the picture, with the older plugin udcd_uvc</li>
+                                                <li class="ran">over <span class="keep">Wi-Fi</span>: the list of applications, and the explorer: send, copy, replace, rename and delete</li>
+                                            </ul>
+                                        </td>
+                                        <td>
+                                            <ul>
+                                                <li class="simulated">sound, buttons, vitastream, packages</li>
+                                                <li class="simulated">files and applications over USB</li>
+                                                <li class="simulated">all of Windows 11 and macOS 15, on macOS without the drawing of the picture</li>
+                                            </ul>
+                                        </td>
+                                    </tr>
+                                    <tr>
+                                        <th scope="row">Vita Driver</th>
+                                        <td>
+                                            <ul>
+                                                <li class="ran">over <span class="keep">Wi-Fi</span>: files, input, screenshots, the drive</li>
+                                            </ul>
+                                        </td>
+                                        <td>
+                                            <ul>
+                                                <li class="simulated">packages, the start of applications, USB</li>
+                                                <li class="simulated">all of Windows 11 and macOS 15</li>
+                                            </ul>
+                                        </td>
+                                    </tr>
+                                    <tr>
+                                        <th scope="row">Vita MCP</th>
+                                        <td>
+                                            <ul>
+                                                <li class="ran">over <span class="keep">Wi-Fi</span>: nine of the 14 tools</li>
+                                            </ul>
+                                        </td>
+                                        <td>
+                                            <ul>
+                                                <li class="simulated">the other five tools, USB</li>
+                                                <li class="simulated">all of Windows 11 and macOS 15</li>
+                                            </ul>
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                            <p class="note">
+                                A report from another console helps as much as code: <a href="https://github.com/MattFor/vita-desktop/issues/new/choose">Vita Desktop</a>,
+                                <a href="https://github.com/MattFor/vita-driver/issues/new/choose">Vita Driver</a>, <a href="https://github.com/MattFor/vita-mcp/issues/new/choose">Vita MCP</a>.
+                            </p>
+                        </div>
+                    </div>
+                </section>
 
-            <section class="stop last">
-                <h2>Source code</h2>
-                <div>
-                    <p class="lead">Written in Rust, under the MIT licence.</p>
-                    <table class="stack">
-                        <thead>
-                            <tr>
-                                <th scope="col">Program</th>
-                                <th scope="col">Version</th>
-                                <th scope="col">Source</th>
-                                <th scope="col">Packages</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <tr>
-                                <th scope="row">Vita Desktop</th>
-                                <td data-is="Version">no release yet</td>
-                                <td data-is="Source">
-                                    <a href="https://github.com/MattFor/vita-desktop">GitHub</a>,
-                                    <a href="https://codeberg.org/MattFor/vita-desktop">Codeberg</a>
-                                </td>
-                                <td data-is="Packages"><a href="https://github.com/MattFor/vita-desktop#building">built from source</a></td>
-                            </tr>
-                            <tr>
-                                <th scope="row">Vita Driver</th>
-                                <td data-is="Version"><a href="https://github.com/MattFor/vita-driver/releases/latest">1.0.1</a></td>
-                                <td data-is="Source">
-                                    <a href="https://github.com/MattFor/vita-driver">GitHub</a>,
-                                    <a href="https://codeberg.org/MattFor/vita-driver">Codeberg</a>
-                                </td>
-                                <td data-is="Packages"><a href="https://crates.io/crates/vita-driver-cli">crates.io</a></td>
-                            </tr>
-                            <tr>
-                                <th scope="row">Vita MCP</th>
-                                <td data-is="Version"><a href="https://github.com/MattFor/vita-mcp/releases/latest">1.0.0</a></td>
-                                <td data-is="Source">
-                                    <a href="https://github.com/MattFor/vita-mcp">GitHub</a>,
-                                    <a href="https://codeberg.org/MattFor/vita-mcp">Codeberg</a>
-                                </td>
-                                <td data-is="Packages"><a href="https://crates.io/crates/vita-mcp">crates.io</a></td>
-                            </tr>
-                        </tbody>
-                    </table>
-                </div>
-            </section>
+                <section class="stop">
+                    <div class="name node">
+                        <i class="pad"></i>
+                        <i class="stub"></i>
+                        <h2>What stays closed</h2>
+                        <p class="lead">No program here changes the firmware of the console.</p>
+                    </div>
+                    <div class="pair node">
+                        <i class="pad"></i>
+                        <ul>
+                            <li>The partitions of the firmware are out of reach, also with <code class="keep">--system</code>.</li>
+                            <li>Plugins and their list change only with <code>vita put --system</code>, after a question.</li>
+                            <li>A package that can change the firmware is refused. Only <code class="keep">vita install --allow-dangerous</code> takes it.</li>
+                        </ul>
+                        <ul>
+                            <li>Account and licence files are not copied, unless <code>vita get --private</code> asks for them.</li>
+                            <li>The programs look for a console on <span class="keep">Wi-Fi</span> only when a person starts the search.</li>
+                            <li>No check proves that a package is harmless. Install packages only from a trusted author, and keep a copy of every important file.</li>
+                        </ul>
+                    </div>
+                </section>
+
+                <section class="stop">
+                    <div class="name node">
+                        <i class="pad"></i>
+                        <i class="stub"></i>
+                        <h2>Source code</h2>
+                        <p class="lead">Written in Rust, under the MIT licence.</p>
+                    </div>
+                    <div class="wide full node">
+                        <i class="contact"></i>
+                        <div class="sheet">
+                            <i class="edge"></i>
+                            <table class="stack">
+                                <thead>
+                                    <tr>
+                                        <th scope="col">Program</th>
+                                        <th scope="col">Version</th>
+                                        <th scope="col">Source</th>
+                                        <th scope="col">Packages</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr>
+                                        <th scope="row">Vita Desktop</th>
+                                        <td data-is="Version">no release yet</td>
+                                        <td data-is="Source">
+                                            <a href="https://github.com/MattFor/vita-desktop">GitHub</a>,
+                                            <a href="https://codeberg.org/MattFor/vita-desktop">Codeberg</a>
+                                        </td>
+                                        <td data-is="Packages"><a href="https://github.com/MattFor/vita-desktop#building">built from source</a></td>
+                                    </tr>
+                                    <tr>
+                                        <th scope="row">Vita Driver</th>
+                                        <td data-is="Version"><a href="https://github.com/MattFor/vita-driver/releases/latest">1.0.1</a></td>
+                                        <td data-is="Source">
+                                            <a href="https://github.com/MattFor/vita-driver">GitHub</a>,
+                                            <a href="https://codeberg.org/MattFor/vita-driver">Codeberg</a>
+                                        </td>
+                                        <td data-is="Packages"><a href="https://crates.io/crates/vita-driver-cli">crates.io</a></td>
+                                    </tr>
+                                    <tr>
+                                        <th scope="row">Vita MCP</th>
+                                        <td data-is="Version"><a href="https://github.com/MattFor/vita-mcp/releases/latest">1.0.0</a></td>
+                                        <td data-is="Source">
+                                            <a href="https://github.com/MattFor/vita-mcp">GitHub</a>,
+                                            <a href="https://codeberg.org/MattFor/vita-mcp">Codeberg</a>
+                                        </td>
+                                        <td data-is="Packages"><a href="https://crates.io/crates/vita-mcp">crates.io</a></td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </section>
+
+                <section class="stop last">
+                    <div class="name node">
+                        <i class="pad"></i>
+                        <i class="stub"></i>
+                        <h2>Upkeep</h2>
+                        <div>
+                            <p class="lead">The programs are free. Ko-fi pays for their upkeep.</p>
+                            <p class="act"><a class="key-like" href="https://ko-fi.com/mattfor">Ko-fi</a></p>
+                        </div>
+                    </div>
+                </section>
+            </div>
         </main>
 
         <footer>
             <p>
-                By <a href="https://mattfor.com/">MattFor</a>. The programs and this site are under the <a href="https://github.com/MattFor/vita-desktop/blob/master/LICENSE">MIT licence</a>. The font
-                of the headings is Barlow Semi Condensed, under the <a href="/fonts/OFL.txt">SIL Open Font License</a>.
+                By <a href="https://mattfor.com/">MattFor</a>. The programs are free, and <a href="https://ko-fi.com/mattfor">Ko-fi</a> pays for their upkeep. The programs and this site are under the
+                <a href="https://github.com/MattFor/vita-desktop/blob/master/LICENSE">MIT licence</a>.
             </p>
-            <p>PlayStation and PS Vita are trademarks of Sony Interactive Entertainment Inc. This project is not affiliated with or endorsed by Sony.</p>
+            <p>
+                PlayStation and PS Vita are trademarks of Sony Interactive Entertainment Inc. This project is not affiliated with or endorsed by Sony. The font of the headings is Barlow Semi
+                Condensed, under the <a href="/fonts/OFL.txt">SIL Open Font License</a>.
+            </p>
         </footer>
     </body>
 </html>

@@ -25,10 +25,16 @@
     --gold: #835900;
     --on-gold: #ffffff;
     --fault: #a8200d;
-    /* The app has its trace at a sixth of its window. The page goes on with it at the same place. */
-    --rail: 16.6667%;
-    --reach: 28px;
-    --gap: 88px;
+    /* Half of the room for the trace between the two sides, and the place of the trace. */
+    --gutter: 44px;
+    --axis: 50%;
+    /* So high above the end of the window is the point that the line has reached. */
+    --front: 40%;
+    --gap: 104px;
+    /* What the line has not reached yet. With --dim as --silk, every text there has a contrast of 4.5 or more. */
+    --far: 0.7;
+    --far-figure: 0.9;
+    --ease: cubic-bezier(0.2, 0, 0.2, 1);
     --barlow: 'Barlow Semi Condensed', 'Arial Narrow', system-ui, sans-serif;
     --code: ui-monospace, 'Cascadia Mono', Menlo, Consolas, 'DejaVu Sans Mono', monospace;
 }
@@ -45,6 +51,8 @@
         --gold: #e2b253;
         --on-gold: #1b1503;
         --fault: #ff8a73;
+        --far: 0.58;
+        --far-figure: 0.76;
     }
 }
 
@@ -65,7 +73,7 @@ html {
 }
 
 body {
-    width: min(1080px, 100% - 48px);
+    width: min(1080px, 100% - 64px);
     margin: 0 auto;
     color: var(--silk);
     font:
@@ -164,14 +172,11 @@ svg {
 
 /* The head: the rail of the app, laid on its side. */
 .top {
-    display: flex;
-    align-items: flex-end;
-    gap: 24px 48px;
-    padding-top: 20px;
-    font-family: var(--barlow);
-    font-weight: 500;
-    font-size: 18px;
-    line-height: 1.3;
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: start;
+    padding-top: 22px;
+    font: 500 18px/1.3 var(--barlow);
 }
 
 .top a {
@@ -182,19 +187,23 @@ svg {
     display: flex;
     align-items: center;
     gap: 12px;
-    margin-bottom: 4px;
     font-weight: 600;
     font-size: 20px;
     white-space: nowrap;
 }
 
-.top nav {
-    flex: 1;
+.top > a:last-child {
+    justify-self: end;
+    padding: 2px 0;
+    color: var(--dim);
+}
+
+.top > a:hover {
+    color: var(--silk);
 }
 
 .top ul {
     display: flex;
-    justify-content: flex-end;
     margin: 0;
     padding: 0;
     list-style: none;
@@ -218,23 +227,23 @@ svg {
 .top nav a {
     position: relative;
     display: block;
-    min-width: 118px;
-    padding: 6px 10px 22px;
+    width: 118px;
+    padding: 2px 0 24px;
     color: var(--dim);
     text-align: center;
     white-space: nowrap;
 }
 
-.top nav a:hover,
-.top nav a[aria-current] {
+.top nav a:is(:hover, [aria-current]) {
     color: var(--silk);
 }
 
 .top nav a::after,
-.stop > h2::after,
+.pad,
 .steps > li::after {
     content: '';
     position: absolute;
+    z-index: 1;
     width: 13px;
     height: 13px;
     border: 4px solid var(--edge);
@@ -245,237 +254,278 @@ svg {
 .top nav a::after {
     left: calc(50% - 6.5px);
     bottom: -0.5px;
-    z-index: 1;
 }
 
 .top nav a:hover::after {
     border-color: var(--silk);
 }
 
-.top nav a[aria-current]::after,
-.stop > h2::after,
-.steps > li::after {
+.top nav a[aria-current]::after {
     border-color: var(--gold);
 }
 
-/* The start of a page. */
-.intro {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 300px;
-    gap: 24px 56px;
-    align-items: end;
-    padding: 48px 0 40px;
-}
-
 h1 {
-    font-size: clamp(2.5rem, 1.6rem + 3.6vw, 4rem);
+    padding: 56px 0 32px;
+    font-size: clamp(2.6rem, 1.5rem + 4.2vw, 4.5rem);
     line-height: 1;
     letter-spacing: -0.01em;
+    text-align: center;
+}
+
+/* The board: one trace down the middle, with the parts on it and beside it. */
+.board {
+    position: relative;
+}
+
+.spine {
+    position: absolute;
+    left: calc(var(--axis) - 1px);
+    top: 20px;
+    bottom: 0;
+    width: 2px;
+    background: var(--gold);
+}
+
+/* The gold is fixed to the window of the browser and shows only inside the trace. So the line fills up with the scroll
+   position, both ways, and no script moves it. */
+.traced .spine {
+    background: var(--edge);
+    clip-path: inset(0);
+}
+
+.traced .spine i {
+    position: fixed;
+    inset: 0 0 var(--front);
+    background: var(--gold);
+}
+
+.stop {
+    position: relative;
+    padding-bottom: var(--gap);
+}
+
+/* Below the last pad there is no trace. */
+.stop.last::before {
+    content: '';
+    position: absolute;
+    left: calc(var(--axis) - 2px);
+    top: 20px;
+    bottom: 0;
+    width: 4px;
+    background: var(--mask);
+}
+
+.pad {
+    left: calc(var(--axis) - 6.5px);
+    top: 13.5px;
+}
+
+/* A second ring in gold comes over the first one. */
+.pad::after {
+    content: '';
+    position: absolute;
+    inset: -4px;
+    border: inherit;
+    border-color: var(--gold);
+    border-radius: 50%;
+}
+
+/* The name of a stop at one side of its pad, and what it is about at the other. */
+.name {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: calc(2 * var(--gutter));
+    padding-bottom: 48px;
+}
+
+.name h2 {
+    font-size: 36px;
+    line-height: 40px;
+    text-align: right;
+}
+
+.name .lead {
+    padding-top: 4px;
 }
 
 .lead {
     margin: 0;
-    font-size: 20px;
-    line-height: 1.5;
-    max-width: 58ch;
+    font: 500 24px/32px var(--barlow);
+    text-wrap: balance;
 }
 
-.intro .lead {
-    margin-top: 20px;
-}
-
-.intro aside p {
-    margin-bottom: 16px;
-    color: var(--dim);
-}
-
-.act {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 10px;
-}
-
-.act a,
-button {
-    display: inline-block;
-    padding: 8px 16px;
-    border: 1px solid var(--edge);
-    border-radius: 0;
-    background: var(--raised);
-    color: var(--silk);
-    font: 500 18px/1.3 var(--barlow);
-    text-decoration: none;
-    cursor: pointer;
-}
-
-.act a:hover,
-button:hover {
-    background: var(--line);
-    border-color: var(--silk);
-}
-
-.act a.next {
-    border-color: var(--gold);
-    background: var(--gold);
-    color: var(--on-gold);
-}
-
-.act a.next:hover {
-    border-color: var(--silk);
-}
-
-/* The app. Its window has the colour of the page, so it needs no frame. */
-.story {
-    position: relative;
-    margin: 0;
-}
-
-.story img,
-.story video {
-    width: 100%;
-}
-
-.story .film {
-    position: relative;
-    aspect-ratio: 3 / 2;
-}
-
-.story video {
+/* From the pad to the name and to its text. */
+.stub {
     position: absolute;
-    inset: 0;
-    height: 100%;
-}
-
-/* From the pad of the Vita to the first stop of the page. */
-.story .film::after {
-    content: '';
-    position: absolute;
-    left: calc(var(--rail) - 1px);
-    bottom: 0;
-    width: 2px;
-    height: 1.6%;
+    left: calc(50% - 26px);
+    top: 19px;
+    width: 52px;
+    height: 2px;
     background: var(--gold);
 }
 
-.story figcaption {
-    position: relative;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px 24px;
-    align-items: center;
-    justify-content: space-between;
-    min-height: 44px;
-    padding: 0 0 48px calc(var(--rail) + var(--reach));
-    color: var(--dim);
-    font-size: 15px;
-}
-
-.story figcaption::before {
-    content: '';
-    position: absolute;
-    left: calc(var(--rail) - 1px);
-    top: 0;
-    bottom: 0;
-    width: 2px;
-    background: var(--gold);
-}
-
-/* A stop on the trace: its name at the left, as in the rail of the app, and the content at the right. */
-.stop {
+/* Two texts, or a text and a picture, one at each side of the trace. */
+.pair {
     position: relative;
     display: grid;
-    grid-template-columns: var(--rail) minmax(0, 1fr);
-    column-gap: var(--reach);
-    padding-bottom: var(--gap);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: calc(2 * var(--gutter));
+    align-items: start;
+    padding-bottom: 56px;
 }
 
-.stop::before {
-    content: '';
-    position: absolute;
-    left: calc(var(--rail) - 1px);
-    top: 0;
-    bottom: 0;
-    width: 2px;
-    background: var(--gold);
+.pair p,
+.pair ul {
+    max-width: none;
 }
 
-.stop.first::before {
-    top: 14px;
-}
-
-.stop.last::before {
-    bottom: auto;
-    height: 14px;
-}
-
-.stop.first.last::before {
-    content: none;
-}
-
-.stop > h2 {
-    position: sticky;
-    top: 24px;
-    align-self: start;
-    padding-right: 24px;
-    font-size: 23px;
-    text-align: right;
-}
-
-.stop.last > h2 {
-    position: relative;
-    top: 0;
-}
-
-.stop > h2::after {
-    right: -6.5px;
-    top: 7px;
-}
-
-/* The branch to the content. */
-.stop > h2::before {
-    content: '';
-    position: absolute;
-    left: calc(100% - 2px);
-    top: 13px;
-    width: 28px;
-    height: 28px;
-    background: var(--gold);
-    clip-path: polygon(
-        3.4px 0,
-        20.4px 17px,
-        24px 17px,
-        24px 8px,
-        28px 8px,
-        28px 28px,
-        24px 28px,
-        24px 19px,
-        19.6px 19px,
-        0.6px 0
-    );
-}
-
-.stop > div {
-    min-width: 0;
-    padding-left: 20px;
-}
-
-.stop > div > :last-child {
+.pair > div > :last-child {
     margin-bottom: 0;
 }
 
-.stop .lead {
-    margin-bottom: 28px;
-    font: 500 28px/1.3 var(--barlow);
-    max-width: 34em;
+.stop > :last-child {
+    padding-bottom: 0;
 }
 
-.stop h3 {
-    margin: 0 0 8px;
-    font-size: 21px;
+.pair h3 {
+    margin-bottom: 8px;
+    font-size: 24px;
+    line-height: 32px;
 }
 
-.stop h3:not(:first-child) {
-    margin-top: 40px;
+.pair.turned > .figure {
+    order: -1;
+}
+
+.pair .sheet {
+    margin: 0;
+}
+
+.figure {
+    position: relative;
+}
+
+.figure .sheet {
+    padding: 1px;
+}
+
+.figure img {
+    width: 100%;
+}
+
+/* From the pad to the figure, with a contact at its edge. */
+.pair > .stub {
+    left: var(--axis);
+    top: 19px;
+    width: var(--gutter);
+    height: 22px;
+    clip-path: polygon(0 0, 40px 0, 40px 0, 44px 0, 44px 22px, 40px 22px, 40px 2px, 0 2px);
+    transform-origin: 0 0;
+}
+
+.pair.turned > .stub {
+    left: calc(var(--axis) - var(--gutter));
+    clip-path: polygon(0 0, 44px 0, 44px 2px, 4px 2px, 4px 22px, 0 22px);
+    transform-origin: 100% 0;
+}
+
+/* A part on the trace itself: the trace enters at the top and leaves at the bottom. */
+.wide {
+    position: relative;
+    max-width: 860px;
+    margin: 0 auto 56px;
+}
+
+.wide.full {
+    max-width: none;
+}
+
+.stop > .wide:last-child {
+    margin-bottom: 0;
+}
+
+.wide > :not(.contact) {
+    margin-bottom: 0;
+}
+
+.contact {
+    position: absolute;
+    z-index: 1;
+    left: calc(var(--axis) - 11px);
+    top: 0;
+    width: 22px;
+    height: 4px;
+    background: var(--gold);
+}
+
+/* Text that stands on the trace. */
+.column {
+    position: relative;
+    max-width: 720px;
+    margin: 0 auto;
+    background: var(--mask);
+}
+
+.column > :last-child {
+    margin-bottom: 0;
+}
+
+.column p,
+.column li {
+    max-width: none;
+}
+
+.column h3 {
+    margin: 40px 0 8px;
+    font-size: 24px;
+}
+
+.column > h3:first-child,
+.column > .contact + h3 {
+    margin-top: 0;
+}
+
+/* What the line has reached is lit, and the rest waits. Only opacity and transform change. */
+.node > :not(.pad, .contact, .stub) {
+    transition:
+        opacity 350ms var(--ease),
+        transform 350ms var(--ease);
+}
+
+:is(.pad::after, .contact, .stub, .edge) {
+    transition:
+        opacity 200ms var(--ease),
+        transform 350ms var(--ease);
+}
+
+.traced .node:not(.on) {
+    --dim: var(--silk);
+}
+
+.traced .node:not(.on) > :not(.pad, .contact, .stub) {
+    opacity: var(--far);
+    transform: translateY(12px);
+}
+
+.traced .node:not(.on) > :is(.figure, .case) {
+    opacity: var(--far-figure);
+}
+
+.traced .node:not(.on) :is(.pad::after, .contact) {
+    opacity: 0;
+}
+
+.traced .node:not(.on) > .pad::after {
+    opacity: 0;
+}
+
+.traced .node:not(.on) > .stub {
+    transform: scaleX(0);
+}
+
+.traced .node:not(.on) .edge {
+    transform: scaleX(0);
 }
 
 /* A sheet has one cut corner. The outline is the layer below, so that the cut has one too. */
@@ -541,38 +591,87 @@ pre b {
     color: var(--dim);
 }
 
-.sheet button {
+.sheet.copy button {
     margin: 10px 28px 10px 0;
     padding: 4px 10px;
     font-size: 16px;
 }
 
-/* A part of the app beside what it does. */
-.part {
-    display: grid;
-    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-    gap: 20px 40px;
-    align-items: start;
-    padding: 32px 0;
-    border-top: 1px solid var(--line);
+/* The upper edge of a sheet lights up from where the trace meets it. */
+.edge {
+    position: absolute;
+    inset: 0 20px auto 0;
+    height: 2px;
+    background: var(--gold);
 }
 
-.part h3:not(:first-child),
-.part h3 {
-    margin-top: 0;
+.figure .edge {
+    transform-origin: 0 0;
 }
 
-.part p:last-child {
-    margin-bottom: 0;
+.turned .figure .edge {
+    transform-origin: 100% 0;
 }
 
-.part .sheet {
-    margin: 0;
+.act {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.key-like,
+.sheet.copy button {
+    display: inline-block;
+    padding: 8px 16px;
+    border: 1px solid var(--edge);
+    border-radius: 0;
+    background: var(--raised);
+    color: var(--silk);
+    font: 500 18px/1.3 var(--barlow);
+    text-decoration: none;
+    cursor: pointer;
+}
+
+.key-like:hover,
+.sheet.copy button:hover {
+    background: var(--line);
+    border-color: var(--silk);
+}
+
+.key-like.next {
+    border-color: var(--gold);
+    background: var(--gold);
+    color: var(--on-gold);
+}
+
+.key-like.next:hover {
+    border-color: var(--silk);
+}
+
+/* The app. */
+.case {
+    --cut: 20px;
+    position: relative;
+    isolation: isolate;
     padding: 1px;
+    background: var(--edge);
+    clip-path: polygon(0 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% 100%, 0 100%);
 }
 
-.part .sheet img {
-    width: 100%;
+.case::before {
+    --cut: 19.4px;
+    content: '';
+    position: absolute;
+    inset: 1px;
+    z-index: -1;
+    background: var(--mask);
+    clip-path: polygon(0 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% 100%, 0 100%);
+}
+
+.pair.under {
+    padding: 14px 0 var(--gap);
+    color: var(--dim);
+    font-size: 15px;
 }
 
 table {
@@ -639,8 +738,62 @@ td ul,
     border-color: var(--edge);
 }
 
+.keys td,
+.keys th {
+    padding-block: 7px;
+    font-size: 16px;
+}
+
+.sheet > table {
+    margin: 0;
+}
+
+.sheet > table :is(th, td):first-child {
+    padding-left: 22px;
+}
+
+.sheet > table tr:last-child > * {
+    border-bottom: 0;
+}
+
+.sheet > .note {
+    max-width: none;
+    margin: 0;
+    padding: 14px 22px;
+    border-top: 1px solid var(--line);
+}
+
+/* Two halves of a sheet, at both sides of the trace. */
+.halves {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.halves > * {
+    padding: 18px 22px !important;
+}
+
+.halves > p {
+    margin: 0;
+    border-left: 1px solid var(--line);
+}
+
+.split {
+    columns: 2;
+    column-gap: calc(2 * var(--gutter));
+    margin: 0;
+}
+
+.split li {
+    max-width: none;
+    margin: 0;
+    padding-bottom: 14px;
+    break-inside: avoid;
+}
+
 .wiring {
-    margin: 0 0 1.5em;
+    margin: 0;
+    padding: 26px 22px 18px;
 }
 
 .wiring text {
@@ -670,7 +823,7 @@ td ul,
 }
 
 .wiring circle {
-    fill: var(--mask);
+    fill: var(--deep);
     stroke-dasharray: none;
     stroke-width: 4;
 }
@@ -691,7 +844,7 @@ td ul,
     position: relative;
 }
 
-/* Steps are stops of their own on the trace. */
+/* Steps are stops of their own. */
 .steps {
     margin: 0;
     padding: 0;
@@ -701,65 +854,76 @@ td ul,
 
 .steps > li {
     position: relative;
-    max-width: none;
     margin: 0;
-    padding-bottom: 32px;
+    padding: 0 0 28px 36px;
     counter-increment: step;
 }
 
-.steps > li > h3::before {
-    content: counter(step) '.';
-    margin-right: 0.4em;
-    color: var(--dim);
+.steps > li:last-child {
+    padding-bottom: 0;
+}
+
+.steps > li::before {
+    content: '';
+    position: absolute;
+    left: 5.5px;
+    top: 14px;
+    bottom: -14px;
+    width: 2px;
+    background: var(--gold);
+}
+
+.steps > li:last-child::before {
+    content: none;
 }
 
 .steps > li::after {
-    left: calc(-1 * var(--reach) - 26.5px);
-    top: 7px;
+    left: 0;
+    top: 8px;
+    border-color: var(--gold);
 }
 
 .steps > li > h3 {
     margin: 0 0 6px;
+    font-size: 21px;
+    line-height: 30px;
 }
 
-.steps .sheet {
-    margin-top: 12px;
-}
-
-.keys td,
-.keys th {
-    padding-block: 5px;
-    font-size: 15px;
+.steps > li > h3::before {
+    content: counter(step) '. ';
+    color: var(--dim);
 }
 
 footer {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: calc(2 * var(--gutter));
     margin-top: var(--gap);
-    padding: 24px 0 56px calc(var(--rail) + var(--reach) + 20px);
+    padding: 24px 0 56px;
     border-top: 1px solid var(--line);
     color: var(--dim);
     font-size: 15px;
 }
 
-footer p:last-child {
-    margin-bottom: 0;
+/* The last pad has to come as high as the front of the line. */
+.board {
+    min-height: 60vh;
 }
 
 @media (max-width: 860px) {
     :root {
-        --gap: 64px;
-    }
-
-    .intro {
-        grid-template-columns: minmax(0, 1fr);
-        padding: 36px 0 32px;
+        --gap: 72px;
+        --axis: 6.5px;
     }
 
     .top {
-        display: block;
+        grid-template-columns: 1fr auto;
+        gap: 18px 24px;
     }
 
     .top nav {
-        margin: 16px 0 0;
+        grid-row: 2;
+        grid-column: 1 / -1;
     }
 
     .top ul {
@@ -771,87 +935,87 @@ footer p:last-child {
     }
 
     .top nav a {
-        min-width: 0;
-        padding-inline: 2px;
+        width: auto;
     }
 
-    /* The rail has no room for names: the trace goes to the edge, and the names above the content. */
-    .stop {
-        display: block;
-        padding-left: 32px;
-    }
-
-    .stop::before {
-        left: 5.5px;
-    }
-
-    /* From the trace of the app to the one at the edge, at 45 degrees. */
-    .story {
-        --from: 16.6667cqw;
-        container-type: inline-size;
-    }
-
-    .story figcaption::before {
-        left: 0;
-        width: calc(var(--from) + 1px);
-        clip-path: polygon(
-            calc(var(--from) - 1px) 0,
-            calc(var(--from) + 1px) 0,
-            calc(var(--from) + 1px) 6.4px,
-            7.5px calc(var(--from) - 0.1px),
-            7.5px 100%,
-            5.5px 100%,
-            5.5px calc(var(--from) - 0.9px),
-            calc(var(--from) - 1px) 5.6px
-        );
-    }
-
-    .stop > h2,
-    .stop.last > h2 {
-        position: relative;
-        top: 0;
-        margin-bottom: 12px;
-        padding: 0;
-        font-size: 30px;
+    h1 {
+        padding: 40px 0 28px;
         text-align: left;
     }
 
-    .stop > h2::after {
-        right: auto;
-        left: -32px;
-        top: 11px;
+    /* There is no room for two sides: the trace goes to the edge. */
+    .board {
+        padding-left: 32px;
     }
 
-    .stop > h2::before {
-        display: none;
-    }
-
-    .stop.first::before {
-        top: 18px;
+    .spine {
+        left: 5.5px;
     }
 
     .stop.last::before {
-        height: 18px;
+        left: -28px;
     }
 
-    .stop > div {
-        padding: 0;
-    }
-
-    .stop .lead {
-        font-size: 23px;
-    }
-
-    .steps > li::after {
+    .pad,
+    .contact {
         left: -32px;
     }
 
-    .part {
-        grid-template-columns: minmax(0, 1fr);
+    .contact {
+        left: -26px;
+        top: 24px;
+        width: 26px;
+        height: 22px;
+        clip-path: polygon(0 10px, 22px 10px, 22px 0, 26px 0, 26px 22px, 22px 22px, 22px 12px, 0 12px);
     }
 
+    .name,
+    .pair,
+    .halves,
     footer {
-        padding-left: 32px;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 20px;
+    }
+
+    .name {
+        gap: 8px;
+        padding-bottom: 32px;
+    }
+
+    .name h2 {
+        font-size: 32px;
+        text-align: left;
+    }
+
+    .lead {
+        font-size: 22px;
+        line-height: 29px;
+    }
+
+    .name > .stub,
+    .pair > .stub {
+        display: none;
+    }
+
+    .pair {
+        padding-bottom: 48px;
+    }
+
+    .pair.turned > .figure {
+        order: 0;
+    }
+
+    .halves > p {
+        border: 0;
+        border-top: 1px solid var(--line);
+    }
+
+    .split {
+        columns: 1;
+    }
+
+    .column {
+        background: none;
     }
 }
 
@@ -861,20 +1025,35 @@ footer p:last-child {
         font-size: 16px;
     }
 
-    :root {
-        --rail: 7.7083%;
+    .board {
+        padding-left: 24px;
     }
 
-    .story {
-        --from: 7.7083cqw;
+    .stop.last::before {
+        left: -20px;
+    }
+
+    .pad {
+        left: -24px;
+    }
+
+    .contact {
+        left: -18px;
+        width: 18px;
+        clip-path: polygon(0 10px, 14px 10px, 14px 0, 18px 0, 18px 22px, 14px 22px, 14px 12px, 0 12px);
+    }
+
+    /* The app takes the whole width, over the trace. */
+    .wide.app {
+        margin-left: -24px;
+    }
+
+    .app .contact {
+        visibility: hidden;
     }
 
     .top {
         font-size: 16px;
-    }
-
-    .story .film {
-        aspect-ratio: 6 / 7;
     }
 
     pre {
@@ -882,8 +1061,8 @@ footer p:last-child {
         font-size: 13px;
     }
 
-    .sheet pre + p {
-        padding: 0 14px 14px;
+    .halves > * {
+        padding: 14px !important;
     }
 
     .sheet.copy {
@@ -914,8 +1093,7 @@ footer p:last-child {
     .stack,
     .stack tbody,
     .stack tr,
-    .stack th,
-    .stack td {
+    .stack :is(th, td) {
         display: block;
         padding-right: 0;
         border: 0;
@@ -927,13 +1105,12 @@ footer p:last-child {
     }
 
     .stack tr {
-        padding: 12px 0;
+        padding: 12px 16px;
         border-top: 1px solid var(--line);
     }
 
-    .stack th,
-    .stack td {
-        padding-block: 3px;
+    .sheet > .stack :is(th, td) {
+        padding: 3px 0;
     }
 
     .stack td[data-is]::before {
@@ -945,5 +1122,29 @@ footer p:last-child {
 @media (max-width: 360px) {
     .keep {
         white-space: normal;
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    html {
+        scroll-behavior: smooth;
+    }
+
+    /* The line comes out of the head of the page. */
+    .traced .spine i {
+        animation: come 700ms var(--ease);
+    }
+
+    @keyframes come {
+        from {
+            transform: translateY(-100%);
+        }
+    }
+}
+
+@media print {
+    .traced .node > * {
+        opacity: 1 !important;
+        transform: none !important;
     }
 }
