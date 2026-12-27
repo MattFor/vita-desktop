@@ -1,0 +1,159 @@
+name: Packages
+
+# Puts a published release into package repositories. release.yml runs it after publishing; run it by hand to retry.
+# Each job does its work only once its secret is set:
+#   WINGET_TOKEN         classic token with the public_repo scope; the account has a fork of microsoft/winget-pkgs
+#   AUR_SSH_PRIVATE_KEY  private half of the key on the AUR account
+#   HOMEBREW_TAP_KEY     private half of a write deploy key on MattFor/homebrew-tap
+#   SCOOP_BUCKET_KEY     private half of a write deploy key on MattFor/scoop-bucket
+on:
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+    secrets:
+      WINGET_TOKEN:
+        required: false
+      AUR_SSH_PRIVATE_KEY:
+        required: false
+      HOMEBREW_TAP_KEY:
+        required: false
+      SCOOP_BUCKET_KEY:
+        required: false
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag, such as v1.0.0
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  RELEASE: https://github.com/MattFor/vita-desktop/releases/download/${{ inputs.tag }}
+  TAG: ${{ inputs.tag }}
+
+jobs:
+  winget:
+    name: winget
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      # Only whether there is one: the steps that need it get it themselves.
+      HAS_TOKEN: ${{ secrets.WINGET_TOKEN != '' }}
+    steps:
+      # Komac makes a version from the one before. The first goes in by hand, from packaging/winget.
+      - name: Listed on winget
+        id: listed
+        if: env.HAS_TOKEN == 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.WINGET_TOKEN }}
+        run: |
+          code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $GITHUB_TOKEN" \
+            https://api.github.com/repos/microsoft/winget-pkgs/contents/manifests/m/MattFor/VitaDesktop)
+          case "$code" in
+            200) echo "listed=true" >>"$GITHUB_OUTPUT" ;;
+            404) echo "::notice::MattFor.VitaDesktop is not in winget-pkgs yet. Run Packages by hand with $TAG once its first version is merged." ;;
+            *) echo "::error::The GitHub API answered $code"; exit 1 ;;
+          esac
+
+      - name: Komac
+        if: steps.listed.outputs.listed == 'true'
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSLO --retry 5 --retry-all-errors https://github.com/russellbanks/Komac/releases/download/v2.17.2/komac-2.17.2-x86_64-unknown-linux-gnu.tar.gz
+          echo "b03b020eec98acfb0b53e284a6e21815b884be33de6785b97e7a120f0e748966  komac-2.17.2-x86_64-unknown-linux-gnu.tar.gz" | sha256sum -c
+          tar -xzf komac-2.17.2-x86_64-unknown-linux-gnu.tar.gz komac
+          echo "$RUNNER_TEMP" >>"$GITHUB_PATH"
+
+      - name: Submit
+        if: steps.listed.outputs.listed == 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.WINGET_TOKEN }}
+        run: >-
+          komac update MattFor.VitaDesktop --version "${TAG#v}" --submit
+          --urls "$RELEASE/vita-desktop-windows-setup.exe"
+          --release-notes-url "https://github.com/MattFor/vita-desktop/releases/tag/$TAG"
+
+  aur:
+    name: AUR
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      HAS_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY != '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.HAS_KEY == 'true'
+
+      - name: Version
+        if: env.HAS_KEY == 'true'
+        run: sed -i "s/^pkgver=.*/pkgver=${TAG#v}/; s/^pkgrel=.*/pkgrel=1/" packaging/aur/PKGBUILD
+
+      # Sets sha256sums from the release's source, writes .SRCINFO and pushes; the first push makes the package.
+      # Pinned to a commit: it gets the AUR key.
+      - uses: KSXGitHub/github-actions-deploy-aur@084b0d9b15415bf9cdb65d44dad1efe37a354050 # v4.2.0
+        if: env.HAS_KEY == 'true'
+        with:
+          pkgname: vita-desktop
+          pkgbuild: packaging/aur/PKGBUILD
+          updpkgsums: true
+          commit_username: MattFor
+          commit_email: MattFor@users.noreply.github.com
+          ssh_private_key: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+          commit_message: Vita Desktop ${{ inputs.tag }}
+
+  own:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Homebrew tap
+            secret: HOMEBREW_TAP_KEY
+            repository: MattFor/homebrew-tap
+            template: packaging/homebrew/vita-desktop.rb
+            target: Casks/vita-desktop.rb
+            file: vita-desktop-macos.dmg
+          - name: Scoop bucket
+            secret: SCOOP_BUCKET_KEY
+            repository: MattFor/scoop-bucket
+            template: packaging/scoop/vita-desktop.json
+            target: bucket/vita-desktop.json
+            file: vita-desktop-windows-x86_64.exe
+    env:
+      HAS_KEY: ${{ secrets[matrix.secret] != '' }}
+      TEMPLATE: ${{ matrix.template }}
+      TARGET: ${{ matrix.target }}
+      FILE: ${{ matrix.file }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.HAS_KEY == 'true'
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.HAS_KEY == 'true'
+        with:
+          repository: ${{ matrix.repository }}
+          ssh-key: ${{ secrets[matrix.secret] }}
+          path: store
+
+      - name: Fill in
+        if: env.HAS_KEY == 'true'
+        run: |
+          curl -fsSL --retry 5 --retry-all-errors -o file "$RELEASE/$FILE"
+          sum=$(sha256sum file | cut -d' ' -f1)
+          mkdir -p "$(dirname "store/$TARGET")"
+          # Without the first line of the cask, which is about the template.
+          sed -e '1{/^#/d}' -e "s/@VERSION@/${TAG#v}/" -e "s/@SHA256@/$sum/" "$TEMPLATE" >"store/$TARGET"
+
+      - name: Push
+        if: env.HAS_KEY == 'true'
+        working-directory: store
+        run: |
+          git config user.name MattFor
+          git config user.email MattFor@users.noreply.github.com
+          git add "$TARGET"
+          git diff --cached --quiet || { git commit -m "vita-desktop ${TAG#v}" && git push; }
