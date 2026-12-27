@@ -719,6 +719,9 @@ impl App {
 					self.remedy_button(ui, &problem);
 				}
 			});
+		} else {
+			// The buttons below keep their ids when a problem comes, or a click at that moment is lost.
+			ui.skip_ahead_auto_ids(1);
 		}
 		let message = match (self.keys.asks(), self.transfers.running()) {
 			(Some(asks), _) => asks,
@@ -852,10 +855,14 @@ impl eframe::App for App {
 				top: 6,
 				bottom: 6,
 			};
-			Panel::bottom("bottom")
+			let bottom = Panel::bottom("bottom")
 				.show_separator_line(false)
 				.frame(mask.inner_margin(margin))
 				.show(ui, |ui| self.bottom(ui));
+			// It has the height of the last pass, so a line that comes pushes the buttons out of the window for one.
+			if bottom.response.rect.bottom() > ctx.content_rect().bottom() {
+				ctx.request_discard("the bottom panel grew");
+			}
 			let margin = Margin {
 				right: 8,
 				top: 8,
