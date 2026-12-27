@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [1.0.0] - 09:41 CET 27-12-2026
 
 Tested from Linux with one real console (PCH-1000, firmware 3.65): picture and sound with vitastream, buttons, sticks,
 FPS mode, front touch, package installation and the file explorer over USB and Wi-Fi. Windows 11 and macOS 15 ran only
@@ -32,3 +32,5 @@ with a simulated console, on macOS without the drawing of the picture.
 - A connection over Wi-Fi for files and applications, with a search for the console. `--vita ADDRESS` starts with it.
 - Short animations. `Animations` in Set-up switches them off.
 - `--demo`, the app with a simulated console.
+
+[1.0.0]: https://github.com/MattFor/vita-desktop/releases/tag/v1.0.0
