@@ -126,7 +126,8 @@ impl App {
 				let take = waits.is_some() && pressed.is_none() && !shortcut;
 				if take {
 					// The app's own keys go by what they write.
-					pressed = Some(if is_reserved(*key) { Press::Key(*key) } else { place });
+					let own = is_reserved(*key, *fps);
+					pressed = Some(if own { Press::Key(*key) } else { place });
 				}
 				*taken = take.then_some((place, id));
 				!take
@@ -154,7 +155,7 @@ impl App {
 					self.keys_changed(None);
 				}
 			}
-			Press::Key(key) if is_reserved(key) => {
+			Press::Key(key) if is_reserved(key, self.keys.fps) => {
 				self.keys.waits = Some(Wait {
 					refused: Some(key),
 					..wait

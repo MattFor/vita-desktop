@@ -89,7 +89,7 @@ To change a key, open Set-up and go to `Keys`:
 2. Press the new key. Delete only takes the old one away, and Esc changes nothing.
 
 A key has one use: the button that had it before loses it. Esc, Tab, Delete, Ctrl, Alt, Cmd and the F keys belong to the
-app. `Reset keys` brings the defaults back.
+app. Only FPS mode gives Tab to the Vita. `Reset keys` brings the defaults back.
 
 ### Gamepad
 
@@ -115,6 +115,7 @@ view. It needs the picture and the buttons.
 | Left stick          | W, A, S, D                                      |
 | R and L             | the left and the right mouse button, or E and Q |
 | Directional buttons | arrow keys                                      |
+| Select              | Backspace or Tab                                |
 
 The other keys are the same as without the mode. The mode has keys of its own: choose `FPS mode` at `Keys` in Set-up. To
 give a mouse button to a button of the Vita, click its place, then press the mouse button on the same place.

@@ -39,6 +39,8 @@ const BUTTONS: [(Key, Button); 22] = [
 const STICKS: [[Key; 4]; 2] = [[Key::T, Key::F, Key::G, Key::H], [Key::I, Key::J, Key::K, Key::L]];
 /// Those of the left stick in FPS mode, which are no buttons there.
 const WALK: [Key; 4] = [Key::W, Key::A, Key::S, Key::D];
+/// One more in FPS mode, as in shooters on a computer. Without the mode it moves the focus.
+const MENU: (Key, Button) = (Key::Tab, Button::Select);
 
 /// The buttons of the mouse, with their names in the file.
 const MOUSE: [(PointerButton, &str); 5] = [
@@ -78,7 +80,7 @@ impl Press {
 	/// What this word of the file stands for, if a button can have it.
 	fn read(word: &str, fps: bool) -> Option<Self> {
 		let mouse = MOUSE.iter().find(|(_, name)| fps && *name == word);
-		let key = || Key::from_name(word).filter(|key| !is_reserved(*key));
+		let key = || Key::from_name(word).filter(|key| !is_reserved(*key, fps));
 		mouse
 			.map(|(button, _)| Self::Mouse(*button))
 			.or_else(|| key().map(Self::Key))
@@ -107,11 +109,10 @@ impl Act {
 }
 
 /// Whether the app needs this key itself, also while the picture has the focus. Ctrl, Alt and Cmd start its shortcuts.
-pub fn is_reserved(key: Key) -> bool {
+pub fn is_reserved(key: Key, fps: bool) -> bool {
 	matches!(
 		key,
 		Key::Escape
-			| Key::Tab
 			| Key::Delete
 			| Key::ControlLeft
 			| Key::ControlRight
@@ -120,6 +121,7 @@ pub fn is_reserved(key: Key) -> bool {
 			| Key::SuperLeft
 			| Key::SuperRight
 	) || (Key::F1..=Key::F35).contains(&key)
+		|| key == Key::Tab && !fps
 }
 
 /// Every button and every direction of a stick, each with its keys. No key is there twice.
@@ -140,7 +142,9 @@ impl Keys {
 	/// Those that count until one is changed.
 	pub fn first(fps: bool) -> Self {
 		let buttons = BUTTONS.into_iter().filter(|(key, _)| !fps || !WALK.contains(key));
-		let buttons = buttons.map(|(key, button)| (Act::Button(button), key));
+		let buttons = buttons
+			.chain(fps.then_some(MENU))
+			.map(|(key, button)| (Act::Button(button), key));
 		let sticks = [if fps { WALK } else { STICKS[0] }, STICKS[1]];
 		let sticks = sticks.into_iter().enumerate().flat_map(|(side, keys)| {
 			let ways = keys.into_iter().enumerate();
@@ -291,13 +295,13 @@ mod tests {
 
 	#[test]
 	fn every_button_has_a_key_and_every_key_one_job() {
-		for (fps, count) in [(false, BUTTONS.len() + 8), (true, BUTTONS.len() + 4)] {
+		for (fps, count) in [(false, BUTTONS.len() + 8), (true, BUTTONS.len() + 5)] {
 			let keys = Keys::first(fps);
 			assert!(Button::ALL.iter().all(|b| !of(&keys, Act::Button(*b)).is_empty()));
 			assert_eq!(keys.all.len(), Button::ALL.len() + 8);
 			assert!(keys.all.iter().all(|(_, keys)| keys.len() <= MOST));
 			let mut all: Vec<Key> = keys.all.iter().flat_map(|(act, _)| of(&keys, *act)).collect();
-			assert!(!all.iter().any(|key| is_reserved(*key)));
+			assert!(!all.iter().any(|key| is_reserved(*key, fps)));
 			assert_eq!(all.len(), count);
 			all.sort();
 			all.dedup();
@@ -348,11 +352,26 @@ mod tests {
 
 	#[test]
 	fn every_key_can_be_written() {
-		for key in Key::ALL.iter().filter(|key| !is_reserved(**key)) {
-			let mut keys = Keys::default();
-			set(&mut keys, CROSS, 0, *key);
-			assert_eq!(parse(&keys.write()), keys, "{key:?}");
+		for fps in [false, true] {
+			for key in Key::ALL.iter().filter(|key| !is_reserved(**key, fps)) {
+				let mut keys = Keys::first(fps);
+				set(&mut keys, CROSS, 0, *key);
+				assert_eq!(Keys::parse(&keys.write(), fps), keys, "{key:?}");
+			}
 		}
+	}
+
+	#[test]
+	fn tab_is_select_in_fps_mode_alone() {
+		const SELECT: Act = Act::Button(Button::Select);
+		assert_eq!(of(&Keys::first(false), SELECT), [Key::Backspace]);
+		assert_eq!(of(&Keys::first(true), SELECT), [Key::Backspace, Key::Tab]);
+		// A file from before Tab had a job there.
+		let keys = Keys::parse("cross X Mouse4\ncircle MouseLeft\nr1 E\n", true);
+		assert_eq!(of(&keys, SELECT), [Key::Backspace, Key::Tab]);
+		assert_eq!(of(&keys, Act::Button(Button::R1)), [Key::E]);
+		let keys = Keys::parse("select M\n", true);
+		assert_eq!((of(&keys, SELECT), act(&keys, Key::Tab)), (vec![Key::M], None));
 	}
 
 	#[test]
@@ -425,10 +444,11 @@ mod tests {
 			Key::Delete,
 			Key::AltRight,
 		] {
-			assert!(is_reserved(key), "{key:?}");
+			assert!(is_reserved(key, false), "{key:?}");
+			assert_eq!(is_reserved(key, true), key != Key::Tab, "{key:?}");
 		}
 		for key in [Key::Space, Key::Home, Key::ShiftRight, Key::CapsLock, Key::BrowserBack] {
-			assert!(!is_reserved(key), "{key:?}");
+			assert!(!is_reserved(key, false), "{key:?}");
 		}
 	}
 }
