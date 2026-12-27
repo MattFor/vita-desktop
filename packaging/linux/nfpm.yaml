@@ -37,12 +37,20 @@ contents:
   - src: changelog.Debian.gz
     dst: /usr/share/doc/vita-desktop/changelog.Debian.gz
     packager: deb
-  - src: AppDir/usr/share/licenses/vita-desktop/*
-    dst: /usr/share/licenses/vita-desktop
-    type: license
-    packager: rpm
   - dst: /usr/share/licenses/vita-desktop
     type: dir
+    packager: rpm
+  - src: AppDir/usr/share/licenses/vita-desktop/LICENSE
+    dst: /usr/share/licenses/vita-desktop/LICENSE
+    type: license
+    packager: rpm
+  - src: AppDir/usr/share/licenses/vita-desktop/LICENSE-VITA-PC
+    dst: /usr/share/licenses/vita-desktop/LICENSE-VITA-PC
+    type: license
+    packager: rpm
+  - src: AppDir/usr/share/licenses/vita-desktop/THIRD-PARTY.txt
+    dst: /usr/share/licenses/vita-desktop/THIRD-PARTY.txt
+    type: license
     packager: rpm
 
 # First what the program links to, then what it loads when it opens a window.
