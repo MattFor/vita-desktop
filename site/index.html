@@ -81,9 +81,10 @@
                     <i class="pad"></i>
                     <p class="lead">Three free programs for a modded console: a desktop app, a drive with a command line, and a server for AI agents.</p>
                     <div>
-                        <p>Vita Desktop is not released yet. Its test with a real console on the cable is open.</p>
+                        <p>Vita Desktop 1.0.0 is out for Linux, Windows and macOS.</p>
                         <p class="act">
-                            <a class="key-like next" href="/set-up/">Set up the Vita</a>
+                            <a class="key-like next" href="https://github.com/MattFor/vita-desktop/releases/latest">Download 1.0.0</a>
+                            <a class="key-like" href="/set-up/">Set up the Vita</a>
                             <a class="key-like" href="https://github.com/MattFor/vita-desktop">Source on GitHub</a>
                         </p>
                     </div>
@@ -127,7 +128,7 @@
                         <i class="stub"></i>
                         <div>
                             <h3>Screen, sound and controls</h3>
-                            <p>Up to 60 pictures a second. F2 takes a photo, F3 records a video. Keyboard, mouse and gamepad control the console.</p>
+                            <p>Up to 60 pictures a second. F2 takes a photo, F3 records a video, F4 starts FPS mode with mouse look. Keyboard, mouse and gamepad control the console.</p>
                             <p><button class="key-like" type="button" data-section="screen" hidden>Show the screen</button></p>
                         </div>
                         <div class="figure">
@@ -331,10 +332,10 @@ lr 81130015 game.elf@1+0x14  draw_level (src/game.c:14)</pre>
                             <figure class="wiring">
                                 <svg class="flat" viewBox="0 0 852 226" width="852" height="226" role="img" aria-labelledby="wires">
                                     <title id="wires">
-                                        Vita Desktop, Vita Driver and Vita MCP join one line. Over Wi-Fi it reaches VitaCompanion: this has run with a real console. Over the USB cable it reaches
-                                        VitaCompanion and vitastream: this has run only with a simulated console.
+                                        Vita Desktop, Vita Driver and Vita MCP join one line. Over Wi-Fi it reaches VitaCompanion. Over the USB cable it reaches VitaCompanion and vitastream. Both ways
+                                        have run with a real console on Linux.
                                     </title>
-                                    <path class="idle" d="M194 118H206L268 180H610M486 180L610 56" />
+                                    <path class="live" d="M194 118H206L268 180H610M486 180L610 56" />
                                     <path class="live" d="M104 40H116L194 118M104 118H194M104 196H116L194 118M194 118L256 56H610" />
                                     <g class="live">
                                         <circle cx="104" cy="40" r="5" />
@@ -342,8 +343,6 @@ lr 81130015 game.elf@1+0x14  draw_level (src/game.c:14)</pre>
                                         <circle cx="104" cy="196" r="5" />
                                         <circle cx="380" cy="56" r="5" />
                                         <circle cx="610" cy="56" r="5" />
-                                    </g>
-                                    <g class="idle">
                                         <circle cx="380" cy="180" r="5" />
                                         <circle cx="610" cy="180" r="5" />
                                     </g>
@@ -362,17 +361,15 @@ lr 81130015 game.elf@1+0x14  draw_level (src/game.c:14)</pre>
                                     <text class="small" x="628" y="198">picture and sound</text>
                                 </svg>
                                 <svg class="upright" viewBox="0 0 320 410" width="320" height="410" aria-hidden="true">
-                                    <path class="idle" d="M160 130V142L244 226V330L230 344" />
+                                    <path class="live" d="M160 130V142L244 226V330L230 344" />
                                     <path class="live" d="M50 50V62L118 130H160M160 50V130M270 50V62L202 130H160M160 130V142L76 226V344" />
-                                    <path class="idle" d="M244 290L190 344H83" />
+                                    <path class="live" d="M244 290L190 344H83" />
                                     <g class="live">
                                         <circle cx="50" cy="50" r="5" />
                                         <circle cx="160" cy="50" r="5" />
                                         <circle cx="270" cy="50" r="5" />
                                         <circle cx="76" cy="236" r="5" />
                                         <circle cx="76" cy="344" r="5" />
-                                    </g>
-                                    <g class="idle" stroke-dasharray="none">
                                         <circle cx="244" cy="236" r="5" />
                                         <circle cx="230" cy="344" r="5" />
                                     </g>
@@ -392,8 +389,7 @@ lr 81130015 game.elf@1+0x14  draw_level (src/game.c:14)</pre>
                                     <text x="258" y="242">USB</text>
                                 </svg>
                                 <figcaption class="legend">
-                                    <span class="ran">has run with a real console</span>
-                                    <span class="simulated">has run only with a simulated console</span>
+                                    <span class="ran">has run with a real console on Linux</span>
                                 </figcaption>
                             </figure>
                         </div>
@@ -419,7 +415,7 @@ lr 81130015 game.elf@1+0x14  draw_level (src/game.c:14)</pre>
                         <i class="pad"></i>
                         <i class="stub"></i>
                         <h2>What has run</h2>
-                        <p class="lead">One real console so far, from Linux.</p>
+                        <p class="lead">One real console so far (<span class="keep">PCH-1000</span> on 3.65), from Linux.</p>
                     </div>
                     <div class="wide full node">
                         <i class="contact"></i>
@@ -438,14 +434,12 @@ lr 81130015 game.elf@1+0x14  draw_level (src/game.c:14)</pre>
                                         <th scope="row"><span class="keep">Vita Desktop</span></th>
                                         <td data-is="With a real console">
                                             <ul>
-                                                <li class="ran">the picture, with the older plugin udcd_uvc</li>
-                                                <li class="ran">over <span class="keep">Wi-Fi</span>: the list of applications, and the explorer: send, copy, replace, rename and delete</li>
+                                                <li class="ran">over USB: picture and sound with vitastream 2.5, buttons, sticks, FPS mode, front touch, package installation and the file explorer</li>
+                                                <li class="ran">over <span class="keep">Wi-Fi</span>: the list of applications, and the file explorer (send, copy, replace, rename, delete)</li>
                                             </ul>
                                         </td>
                                         <td data-is="Only with a simulated console">
                                             <ul>
-                                                <li class="simulated">sound, buttons, vitastream, packages</li>
-                                                <li class="simulated">files and applications over USB</li>
                                                 <li class="simulated">all of Windows 11 and macOS 15, on macOS without the drawing of the picture</li>
                                             </ul>
                                         </td>
@@ -454,12 +448,13 @@ lr 81130015 game.elf@1+0x14  draw_level (src/game.c:14)</pre>
                                         <th scope="row">Vita Driver</th>
                                         <td data-is="With a real console">
                                             <ul>
-                                                <li class="ran">over <span class="keep">Wi-Fi</span>: files, input, screenshots, the drive</li>
+                                                <li class="ran">over <span class="keep">Wi-Fi</span>: files, input, screenshots and the drive</li>
+                                                <li class="ran">over USB: connection and commands</li>
                                             </ul>
                                         </td>
                                         <td data-is="Only with a simulated console">
                                             <ul>
-                                                <li class="simulated">packages, the start of applications, USB</li>
+                                                <li class="simulated">packages and application launch from the command line</li>
                                                 <li class="simulated">all of Windows 11 and macOS 15</li>
                                             </ul>
                                         </td>
@@ -478,11 +473,25 @@ lr 81130015 game.elf@1+0x14  draw_level (src/game.c:14)</pre>
                                             </ul>
                                         </td>
                                     </tr>
+                                    <tr>
+                                        <th scope="row">Vita Setup</th>
+                                        <td data-is="With a real console">
+                                            <ul>
+                                                <li class="ran"><span class="keep">PCH-1000</span> on 3.65: install, backup, <code>vitacompanion_usb.txt</code>, undo and restart</li>
+                                            </ul>
+                                        </td>
+                                        <td data-is="Only with a simulated console">
+                                            <ul>
+                                                <li class="simulated">other models and firmware, power-cut recovery (tested in Vita3K and the simulator)</li>
+                                            </ul>
+                                        </td>
+                                    </tr>
                                 </tbody>
                             </table>
                             <p class="note">
                                 Reports from other consoles help: <a href="https://github.com/MattFor/vita-desktop/issues/new/choose">Vita Desktop</a>,
-                                <a href="https://github.com/MattFor/vita-driver/issues/new/choose">Vita Driver</a>, <a href="https://github.com/MattFor/vita-mcp/issues/new/choose">Vita MCP</a>.
+                                <a href="https://github.com/MattFor/vita-driver/issues/new/choose">Vita Driver</a>, <a href="https://github.com/MattFor/vita-mcp/issues/new/choose">Vita MCP</a>,
+                                <a href="https://github.com/MattFor/vita-setup/issues/new/choose">Vita Setup</a>.
                             </p>
                         </div>
                     </div>
@@ -515,7 +524,7 @@ lr 81130015 game.elf@1+0x14  draw_level (src/game.c:14)</pre>
                         <i class="pad"></i>
                         <i class="stub"></i>
                         <h2>Source code</h2>
-                        <p class="lead">Written in Rust, under the MIT licence.</p>
+                        <p class="lead">Written in Rust and C, under the MIT licence.</p>
                     </div>
                     <div class="wide full node">
                         <i class="contact"></i>
@@ -533,16 +542,16 @@ lr 81130015 game.elf@1+0x14  draw_level (src/game.c:14)</pre>
                                 <tbody>
                                     <tr>
                                         <th scope="row">Vita Desktop</th>
-                                        <td data-is="Version">no release yet</td>
+                                        <td data-is="Version"><a href="https://github.com/MattFor/vita-desktop/releases/latest">1.0.0</a></td>
                                         <td data-is="Source">
                                             <a href="https://github.com/MattFor/vita-desktop">GitHub</a>,
                                             <a href="https://codeberg.org/MattFor/vita-desktop">Codeberg</a>
                                         </td>
-                                        <td data-is="Packages"><a href="https://github.com/MattFor/vita-desktop#building">built from source</a></td>
+                                        <td data-is="Packages"><a href="https://github.com/MattFor/vita-desktop/releases/latest">GitHub releases</a></td>
                                     </tr>
                                     <tr>
                                         <th scope="row">Vita Driver</th>
-                                        <td data-is="Version"><a href="https://github.com/MattFor/vita-driver/releases/latest">1.0.1</a></td>
+                                        <td data-is="Version"><a href="https://github.com/MattFor/vita-driver/releases/latest">1.1.0</a></td>
                                         <td data-is="Source">
                                             <a href="https://github.com/MattFor/vita-driver">GitHub</a>,
                                             <a href="https://codeberg.org/MattFor/vita-driver">Codeberg</a>
@@ -557,6 +566,15 @@ lr 81130015 game.elf@1+0x14  draw_level (src/game.c:14)</pre>
                                             <a href="https://codeberg.org/MattFor/vita-mcp">Codeberg</a>
                                         </td>
                                         <td data-is="Packages"><a href="https://crates.io/crates/vita-mcp">crates.io</a></td>
+                                    </tr>
+                                    <tr>
+                                        <th scope="row">Vita Setup</th>
+                                        <td data-is="Version"><a href="https://github.com/MattFor/vita-setup/releases/latest">1.0.0</a></td>
+                                        <td data-is="Source">
+                                            <a href="https://github.com/MattFor/vita-setup">GitHub</a>,
+                                            <a href="https://codeberg.org/MattFor/vita-setup">Codeberg</a>
+                                        </td>
+                                        <td data-is="Packages"><a href="https://github.com/MattFor/vita-setup/releases/latest/download/vita-setup.vpk">vita-setup.vpk</a></td>
                                     </tr>
                                 </tbody>
                             </table>
