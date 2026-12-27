@@ -29,19 +29,19 @@
     display: none;
 }
 
-.win :is(h3, h4, p, ul, pre) {
+.win :where(h3, h4, p, ul, pre) {
     max-width: none;
     margin: 0;
     padding: 0;
     list-style: none;
 }
 
-.win li {
+.win :where(li) {
     max-width: none;
     margin: 0;
 }
 
-.win button {
+.win :where(button) {
     margin: 0;
     padding: 0;
     border: 0;
@@ -667,7 +667,8 @@
 }
 
 .rows .name:has(+ .title) {
-    flex: 0 0 82px;
+    flex: none;
+    min-width: 82px;
     color: var(--dim);
 }
 
@@ -1070,11 +1071,11 @@
     background: var(--deep);
 }
 
-.checks li + li::after {
+.checks li:not(:last-child)::after {
     content: '';
     position: absolute;
     left: 5px;
-    bottom: calc(100% - 12px);
+    top: 12px;
     width: 2px;
     height: 100%;
     background: var(--edge);
@@ -1084,7 +1085,7 @@
     border-color: var(--gold);
 }
 
-.checks .good + .good::after {
+.checks .good:has(+ .good)::after {
     background: var(--gold);
 }
 
@@ -1356,10 +1357,14 @@
     border-top: 1px solid var(--line);
 }
 
+.win .key.search {
+    display: none;
+}
+
 /* Smaller windows, as the app does it: no preview, then only the glyphs of the rail, then no places. */
 @container win (max-width: 900px) {
     .previews .preview,
-    .bar > .key:last-child:nth-child(9) {
+    .bar > [data-key='Preview'] {
         display: none;
     }
 }
@@ -1390,6 +1395,11 @@
         height: 22px;
         clip-path: polygon(0 10px, 7px 10px, 7px 0, 11px 0, 11px 22px, 7px 22px, 7px 12px, 0 12px);
     }
+
+    .bar > .key:is(:nth-child(1), :nth-child(2)):has(.glyph) {
+        padding: 0 5px;
+        font-size: 0;
+    }
 }
 
 @container win (max-width: 640px) {
@@ -1398,17 +1408,21 @@
         display: none;
     }
 
-    .bar > .key:is(:nth-child(1), :nth-child(2)):has(.glyph) {
-        padding: 0 5px;
-        font-size: 0;
-    }
-
-    .way > input {
-        width: 76px;
-    }
-
-    .path button:nth-last-of-type(n + 4) {
+    .searches .path,
+    .way:not(.searches) > input {
         display: none;
+    }
+
+    .searches .steps {
+        flex: none;
+    }
+
+    .searches > input {
+        flex: 1;
+    }
+
+    .win .key.search {
+        display: inline-flex;
     }
 
     .checks li {

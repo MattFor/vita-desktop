@@ -302,8 +302,21 @@ export function files(app) {
             tool('Back', 'back', back, before.length),
             tool('Forward', 'forward', forward, after.length),
             tool('One folder up', 'up', up, parts.length > 1),
+            tool('Refresh', 'reload', () => appear(at.list), true),
+            tool('Filter', 'search', search, true),
             h('div', { class: 'path' }, segments, h('button', rest))
         );
+        const [find, bar] = [...at.way.children].slice(-2);
+        find.classList.add('search');
+        // The end of a long path is the part that matters.
+        requestAnimationFrame(() => (bar.scrollLeft = bar.scrollWidth));
+    }
+
+    /** A narrow window has room for the path or for the filter. */
+    function search() {
+        const on = at.way.parentElement.classList.toggle('searches');
+        if (on) at.filter.focus(quiet);
+        else filter('');
     }
 
     function typePath() {
@@ -330,7 +343,13 @@ export function files(app) {
         const near = all.filter(([, to]) => vita.isWithin(path, to)).sort((a, b) => b[1].length - a[1].length)[0];
         const rows = all.map((place) => {
             const [name, to, icon] = place;
-            const set = { type: 'button', class: icon, title: to, 'data-key': to, onclick: () => go(to) };
+            const set = {
+                type: 'button',
+                class: icon === 'drive' && icon,
+                title: to,
+                'data-key': to,
+                onclick: () => go(to)
+            };
             return h('button', { ...set, 'aria-current': place === near && 'true' }, glyph(icon), h('span', {}, name));
         });
         fill(at.places, at.list, rows);

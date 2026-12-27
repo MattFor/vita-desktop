@@ -2,14 +2,14 @@
 @font-face {
     font-family: 'Barlow Semi Condensed';
     font-weight: 500;
-    font-display: swap;
+    font-display: optional;
     src: url('/fonts/barlow-semi-condensed-medium.woff2') format('woff2');
 }
 
 @font-face {
     font-family: 'Barlow Semi Condensed';
     font-weight: 600;
-    font-display: swap;
+    font-display: optional;
     src: url('/fonts/barlow-semi-condensed-semibold.woff2') format('woff2');
 }
 
@@ -272,6 +272,11 @@ h1 {
     text-align: center;
 }
 
+.lead.intro {
+    max-width: 550px;
+    margin: 0 auto 72px;
+}
+
 /* The board: one trace down the middle, with the parts on it and beside it. */
 .board {
     position: relative;
@@ -331,7 +336,7 @@ h1 {
 }
 
 /* The name of a stop at one side of its pad, and what it is about at the other. */
-.name {
+.sign {
     position: relative;
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -339,14 +344,18 @@ h1 {
     padding-bottom: 48px;
 }
 
-.name h2 {
+.sign h2 {
     font-size: 36px;
     line-height: 40px;
     text-align: right;
 }
 
-.name .lead {
+.sign .lead {
     padding-top: 4px;
+}
+
+.sign .act {
+    margin: 18px 0 0;
 }
 
 .lead {
@@ -373,6 +382,11 @@ h1 {
     gap: calc(2 * var(--gutter));
     align-items: start;
     padding-bottom: 56px;
+}
+
+/* At the middle of the first line of text. */
+.pair > .pad {
+    top: 9.5px;
 }
 
 .pair p,
@@ -417,7 +431,7 @@ h1 {
 /* From the pad to the figure, with a contact at its edge. */
 .pair > .stub {
     left: var(--axis);
-    top: 19px;
+    top: 15px;
     width: var(--gutter);
     height: 22px;
     clip-path: polygon(0 0, 40px 0, 40px 0, 44px 0, 44px 22px, 40px 22px, 40px 2px, 0 2px);
@@ -435,6 +449,11 @@ h1 {
     position: relative;
     max-width: 860px;
     margin: 0 auto 56px;
+}
+
+/* A part that waits lets nothing of the trace through. */
+.wide {
+    background: var(--mask);
 }
 
 .wide.full {
@@ -464,7 +483,25 @@ h1 {
     position: relative;
     max-width: 720px;
     margin: 0 auto;
+    padding: 28px 0 24px;
     background: var(--mask);
+}
+
+.column.broad {
+    max-width: 860px;
+}
+
+.last .column {
+    padding-block: 0;
+}
+
+/* Then the trace goes to the sheet itself. */
+.column:has(> .contact + .sheet) {
+    padding-top: 0;
+}
+
+.column:has(> .sheet:last-child) {
+    padding-bottom: 0;
 }
 
 .column > :last-child {
@@ -493,7 +530,10 @@ h1 {
         transform 350ms var(--ease);
 }
 
-:is(.pad::after, .contact, .stub, .edge) {
+.pad::after,
+.contact,
+.stub,
+.edge {
     transition:
         opacity 200ms var(--ease),
         transform 350ms var(--ease);
@@ -512,10 +552,7 @@ h1 {
     opacity: var(--far-figure);
 }
 
-.traced .node:not(.on) :is(.pad::after, .contact) {
-    opacity: 0;
-}
-
+.traced .node:not(.on) > .contact,
 .traced .node:not(.on) > .pad::after {
     opacity: 0;
 }
@@ -905,9 +942,9 @@ footer {
     font-size: 15px;
 }
 
-/* The last pad has to come as high as the front of the line. */
-.board {
-    min-height: 60vh;
+/* With the foot of the page, enough for the last pad to come as high as the front of the line. */
+.stop.last {
+    min-height: calc(40vh - 200px);
 }
 
 @media (max-width: 860px) {
@@ -969,7 +1006,7 @@ footer {
         clip-path: polygon(0 10px, 22px 10px, 22px 0, 26px 0, 26px 22px, 22px 22px, 22px 12px, 0 12px);
     }
 
-    .name,
+    .sign,
     .pair,
     .halves,
     footer {
@@ -977,12 +1014,12 @@ footer {
         gap: 20px;
     }
 
-    .name {
+    .sign {
         gap: 8px;
         padding-bottom: 32px;
     }
 
-    .name h2 {
+    .sign h2 {
         font-size: 32px;
         text-align: left;
     }
@@ -992,7 +1029,7 @@ footer {
         line-height: 29px;
     }
 
-    .name > .stub,
+    .sign > .stub,
     .pair > .stub {
         display: none;
     }
@@ -1048,7 +1085,9 @@ footer {
         margin-left: -24px;
     }
 
-    .app .contact {
+    /* Between the trace and plain text there is no room for it. */
+    .app .contact,
+    .column:not(:has(> .contact + .sheet)) > .contact {
         visibility: hidden;
     }
 
@@ -1109,7 +1148,7 @@ footer {
         border-top: 1px solid var(--line);
     }
 
-    .sheet > .stack :is(th, td) {
+    .sheet > .stack :is(th, td):is(:first-child, :not(:first-child)) {
         padding: 3px 0;
     }
 

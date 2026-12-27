@@ -30,5 +30,5 @@ const watch = new IntersectionObserver(
     },
     { rootMargin: '1000000px 0px -40% 0px' }
 );
-for (const mark of document.querySelectorAll('.pad, .contact')) watch.observe(mark);
+for (const mark of document.querySelectorAll('.node > .pad, .node > .contact')) watch.observe(mark);
 calm.addEventListener('change', () => document.documentElement.classList.toggle('traced', !calm.matches));

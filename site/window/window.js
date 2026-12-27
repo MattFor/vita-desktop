@@ -229,6 +229,10 @@ function show({ title, text = [], extra, yes, skip, no = yes ? 'Cancel' : 'Close
             answer = null;
             frame.inert = false;
             cover.classList.add('gone');
+            // The next question can be there before this one has faded.
+            cover.inert = true;
+            box.removeAttribute('aria-labelledby');
+            box.querySelector('h4').removeAttribute('id');
             const leaves = move(cover, [{ opacity: 1 }, { opacity: 0 }], 150);
             if (leaves) leaves.onfinish = () => cover.remove();
             else cover.remove();

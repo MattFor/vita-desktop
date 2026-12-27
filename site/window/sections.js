@@ -66,6 +66,7 @@ export function apps(app) {
             button('Remove…', remove, { kind: 'danger', why: stays }),
             h('span', { class: 'gap' }),
             button('Install package…', () => installOne(app), { why: app.state.linked ? null : '' }),
+            button('Refresh', () => appear(at.list), { icon: 'reload', tool: true, why: app.state.linked ? null : '' }),
             h('span', { class: 'gap' }),
             button('Tiles', show(false), { icon: 'tiles', tool: true, chosen: !appList }),
             button('List', show(true), { icon: 'list', tool: true, chosen: appList })
