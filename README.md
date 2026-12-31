@@ -3,6 +3,9 @@
 [![CI](https://github.com/MattFor/vita-desktop/actions/workflows/ci.yml/badge.svg)](https://github.com/MattFor/vita-desktop/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/MattFor/vita-desktop)](https://github.com/MattFor/vita-desktop/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![|](https://img.shields.io/badge/-6e7681?style=flat)
+[![Discord](https://img.shields.io/badge/Discord-5865F2?logo=discord&logoColor=white)](https://discord.gg/T2yNra8A9x)
+[![Ko-fi](https://img.shields.io/badge/Ko--fi-FF5E5B?logo=kofi&logoColor=white)](https://ko-fi.com/mattfor)
 
 Control a modded PlayStation Vita from a computer: files and applications over Wi-Fi or USB, screen, sound and buttons over USB.
 
