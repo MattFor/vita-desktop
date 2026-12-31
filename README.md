@@ -29,7 +29,7 @@ console, on macOS without drawing the picture. `vita-desktop --demo` shows it.
 - Set-up checks cable, plugins, picture and sound, and gives the next step for each fault.
 - Follows system light or dark theme, keyboard navigable, with screen-reader labels.
 
-PlayStation and PS Vita are trademarks of Sony Interactive Entertainment Inc. Not affiliated with or endorsed by Sony.
+PlayStation and PS Vita are trademarks of [Sony Interactive Entertainment](https://sonyinteractive.com/en/) Inc. Not affiliated with or endorsed by Sony.
 
 ## Requirements
 
@@ -72,9 +72,9 @@ Building from source and contributing: [CONTRIBUTING.md](CONTRIBUTING.md). Repor
 
 ## License
 
-MIT, see [LICENSE](LICENSE). By [MattFor](https://github.com/MattFor). The font of headings and buttons is Barlow Semi
-Condensed, under the [SIL Open Font License](packaging/fonts/OFL.txt).
+MIT, see [LICENSE](LICENSE). By [MattFor](https://github.com/MattFor). The font of headings and buttons is [Barlow Semi
+Condensed](https://github.com/jpt/barlow), under the [SIL Open Font License](packaging/fonts/OFL.txt).
 
 Sound drift control, light-frame layout, recorder filters, the pad rules and the touch path of the lock screen follow
-[vita-pc](https://github.com/marcellomassardo-collab/vita-pc) ([MIT](LICENSE-VITA-PC), Marcello Massardo).
-VitaCompanion (MIT) and vitastream (GPL-3) run on the console and are not part of this repo.
+[vita-pc](https://github.com/marcellomassardo-collab/vita-pc) ([MIT](LICENSE-VITA-PC), [Marcello Massardo](https://github.com/marcellomassardo-collab)).
+[VitaCompanion](https://github.com/devnoname120/vitacompanion) (MIT) and [vitastream](https://github.com/devnoname120/vitastream) (GPL-3) run on the console and are not part of this repo.
