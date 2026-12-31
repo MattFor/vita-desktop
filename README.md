@@ -9,7 +9,7 @@
 
 Control a modded PlayStation Vita from a computer: files and applications over Wi-Fi or USB, screen, sound and buttons over USB.
 
-![The app with a simulated console: the screen, the pictures and applications in the file explorer, a copy that fills the gold line, and the question before an installation](docs/images/story.gif)
+![Chocolate Doom starts on a real PS Vita from the application list, then the first level is played with the computer keyboard; the pressed keys light up below the window](docs/images/doom.webp)
 
 **[vita.mattfor.com](https://vita.mattfor.com/)** covers this app, [Vita Driver](https://github.com/MattFor/vita-driver),
 [Vita MCP](https://github.com/MattFor/vita-mcp) and [Vita Setup](https://github.com/MattFor/vita-setup).
